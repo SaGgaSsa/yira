@@ -72,6 +72,7 @@ test('applySettings persists the complete draft before replacing the active sett
 
     const draft: UserSettings = {
       ...DEFAULT_USER_SETTINGS,
+      agents: { ...DEFAULT_USER_SETTINGS.agents, opencode: { enabled: true } },
       language: 'es',
       themeId: 'nord',
       appearance: 'light',

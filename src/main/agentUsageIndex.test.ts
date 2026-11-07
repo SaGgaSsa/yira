@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AgentUsageIndex } from './agentUsageIndex'
+import type { OpenCodeUsageStep } from './opencodeUsage'
 
 const row = (id: string, output: number, timestamp: string) => JSON.stringify({
   type: 'assistant',
@@ -139,6 +140,77 @@ test('unchanged index is not persisted again after an incremental refresh', asyn
     now += 61_000
     await index.refresh(['claude'])
     assert.equal(writes, 1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('OpenCode steps join the history as a usage source with request counts', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'yira-index-'))
+  try {
+    const now = new Date(2026, 8, 28, 12).getTime()
+    const steps: OpenCodeUsageStep[] = [
+      {
+        id: 'step-1',
+        sessionId: 'session-1',
+        directory: '/work/app',
+        model: 'opencode-go/deepseek-v4.1-flash',
+        time: now - 60_000,
+        isSubagent: false,
+        usage: { input: 10, output: 5, cacheRead: 3, cacheWrite: 1, reasoning: 2 },
+      },
+      {
+        id: 'step-2',
+        sessionId: 'session-2',
+        directory: '/work/app',
+        model: 'opencode-go/deepseek-v4.1-flash',
+        time: now - 30_000,
+        isSubagent: true,
+        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+      },
+    ]
+    let reads = 0
+    const index = new AgentUsageIndex({
+      now: () => now,
+      roots: {},
+      indexPath: join(dir, 'usage-index.json'),
+      readOpenCodeSteps: () => {
+        reads += 1
+        return steps
+      },
+    })
+    const workspaces = [{ id: 'workspace-1', rootFolderPath: '/work/app' }]
+    await index.refresh(['opencode'])
+    const snapshot = await index.getHistory({ period: 'today' }, ['opencode'], workspaces)
+
+    assert.equal(reads, 1)
+    assert.deepEqual(snapshot.providers, ['opencode'])
+    assert.equal(snapshot.totals.total, 23)
+    assert.equal(snapshot.totals.messages, 2)
+    assert.equal(snapshot.totals.sessions, 1)
+    assert.deepEqual(snapshot.byProvider, [{ provider: 'opencode', tokens: 23, requests: 2 }])
+    assert.deepEqual(snapshot.byModel, [{
+      provider: 'opencode',
+      model: 'opencode-go/deepseek-v4.1-flash',
+      tokens: 23,
+      requests: 2,
+    }])
+    assert.deepEqual(snapshot.byWorkspace, [{ workspaceId: 'workspace-1', tokens: 23 }])
+
+    let disabledReads = 0
+    const disabled = new AgentUsageIndex({
+      now: () => now,
+      roots: {},
+      indexPath: join(dir, 'disabled-index.json'),
+      readOpenCodeSteps: () => {
+        disabledReads += 1
+        return steps
+      },
+    })
+    await disabled.refresh(['claude'])
+    const history = await disabled.getHistory({ period: 'today' }, ['claude'])
+    assert.equal(disabledReads, 0)
+    assert.deepEqual(history.providers, ['claude'])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -5,7 +5,7 @@ import { join } from 'path'
 import { homedir } from 'os'
 import { is } from '@electron-toolkit/utils'
 import { YIRA_HOME } from '../paths'
-import type { AgentProvider, ClaudeStatusLineMutationResult, ClaudeStatusLineState, UserSettings } from '@shared/types'
+import type { AgentProvider, AgentUsageSource, ClaudeStatusLineMutationResult, ClaudeStatusLineState, UserSettings } from '@shared/types'
 import { CONFIGURABLE_SHORTCUT_IDS, normalizeShortcutSettings } from '@shared/shortcuts'
 import { normalizeUserSettings } from '@shared/userSettings'
 import { resolveSupportedLanguage } from '@shared/language'
@@ -13,6 +13,7 @@ import { uninstallClaudeHookConfiguration, uninstallCodexHookConfiguration, type
 import { getClaudeStatusLineState, installClaudeStatusLine, uninstallClaudeStatusLine } from '../claudeStatusLineConfiguration'
 import { setMainLanguage } from '../i18n'
 import { getAgentHomeDirectory } from '../agents/providers'
+import { getOpenCodeDataDirectory } from '../opencodeUsage'
 
 const SETTINGS_PATH = join(YIRA_HOME, 'settings.json')
 let currentSettings: UserSettings | null = null
@@ -40,6 +41,13 @@ function agentUsageSettingsChanged(previous: UserSettings | null, next: UserSett
 export function getEnabledAgentProviders(): AgentProvider[] {
   const settings = currentSettings
   return (['claude', 'codex'] as const).filter((provider) => settings?.agents[provider].enabled === true)
+}
+
+/** Usage sources follow the enabled agents, plus OpenCode when the user enabled it. */
+export function getEnabledAgentUsageSources(): AgentUsageSource[] {
+  const sources: AgentUsageSource[] = getEnabledAgentProviders()
+  if (currentSettings?.agents.opencode?.enabled === true) sources.push('opencode')
+  return sources
 }
 
 /** Folder chosen for new agent worktrees, or an empty string to use the workspace default. */
@@ -140,10 +148,15 @@ export async function loadStoredUserSettings(): Promise<UserSettings | null> {
     const hasLanguage = Object.prototype.hasOwnProperty.call(parsed, 'language')
     const normalized = normalizeSettings({
       ...parsed,
-      ...(!Object.prototype.hasOwnProperty.call(parsed, 'agents') ? { agents: {
-        claude: { enabled: existsSync(getAgentHomeDirectory('claude')) },
-        codex: { enabled: existsSync(getAgentHomeDirectory('codex')) },
-      } } : {}),
+      agents: {
+        ...(!Object.prototype.hasOwnProperty.call(parsed, 'agents') ? {
+          claude: { enabled: existsSync(getAgentHomeDirectory('claude')) },
+          codex: { enabled: existsSync(getAgentHomeDirectory('codex')) },
+        } : parsed.agents),
+        ...(!parsed.agents?.opencode
+          ? { opencode: { enabled: existsSync(getOpenCodeDataDirectory()) } }
+          : {}),
+      },
       language: hasLanguage ? parsed.language : resolveSupportedLanguage(app.getLocale()),
     })
     setMainLanguage(normalized.language)
@@ -165,6 +178,7 @@ export async function loadStoredUserSettings(): Promise<UserSettings | null> {
       parsed?.terminal?.themeId !== normalized.terminal.themeId ||
       parsed.windowBackgroundMaterial !== normalized.windowBackgroundMaterial
       || !Object.prototype.hasOwnProperty.call(parsed, 'agents')
+      || !parsed.agents?.opencode
       || typeof parsed?.notifications?.desktopAlertsEnabled !== 'boolean'
       || parsed.notifications.desktopAlertsEnabled !== normalized.notifications.desktopAlertsEnabled
       || CONFIGURABLE_SHORTCUT_IDS.some((id) => parsed?.shortcuts?.[id] !== normalized.shortcuts[id])
@@ -178,6 +192,7 @@ export async function loadStoredUserSettings(): Promise<UserSettings | null> {
       const defaults = normalizeSettings({ language: resolveSupportedLanguage(app.getLocale()) })
       defaults.agents.claude.enabled = existsSync(getAgentHomeDirectory('claude'))
       defaults.agents.codex.enabled = existsSync(getAgentHomeDirectory('codex'))
+      defaults.agents.opencode = { enabled: existsSync(getOpenCodeDataDirectory()) }
       currentSettings = defaults
       setMainLanguage(defaults.language)
       await fs.mkdir(YIRA_HOME, { recursive: true })

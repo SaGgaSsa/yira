@@ -154,6 +154,10 @@ type TranslationResources = {
     agentFilter: string
     periodFilter: string
     cacheReadAmount: string
+    requests: string
+    requestsSub: string
+    requestsValue: string
+    byAgent: string
   }
   scripts: {
     title: string
@@ -556,6 +560,7 @@ type TranslationResources = {
     enableAgent: string
     agentDisabled: string
     agentStatusRequirement: string
+    agentUsageOnly: string
     legacyHooksFound: string
     legacyHooksRemove: string
     worktreesDirectory: string
@@ -1426,6 +1431,10 @@ const en: TranslationResources = {
     agentFilter: 'Agent filter',
     periodFilter: 'Period filter',
     cacheReadAmount: '{{count}} read from cache',
+    requests: 'Requests',
+    requestsSub: 'Includes subagents',
+    requestsValue: '{{value}} req',
+    byAgent: 'By agent',
     token: { cacheRead: 'Cache read', cacheWrite: 'Cache write', input: 'Input', output: 'Output', cached: 'Cached', reasoning: 'Reasoning' },
   },
   scripts: {
@@ -1837,6 +1846,7 @@ const en: TranslationResources = {
     enableAgent: 'Enable agent',
     agentDisabled: 'Off. Yira does not read its files or show it in Activity.',
     agentStatusRequirement: 'Live status requires version {{version}} or later.',
+    agentUsageOnly: 'Shows usage in Activity. It can\'t be opened as a session yet.',
     legacyHooksFound: 'Yira no longer needs the hooks it installed earlier.',
     legacyHooksRemove: 'Remove',
     worktreesDirectory: 'Worktree folder',
@@ -2707,6 +2717,10 @@ const es: TranslationResources = {
     agentFilter: 'Filtro de agente',
     periodFilter: 'Filtro de período',
     cacheReadAmount: '{{count}} leídos de caché',
+    requests: 'Requests',
+    requestsSub: 'Incluye subagentes',
+    requestsValue: '{{value}} req',
+    byAgent: 'Por agente',
     token: { cacheRead: 'Lectura de caché', cacheWrite: 'Escritura de caché', input: 'Entrada', output: 'Salida', cached: 'En caché', reasoning: 'Razonamiento' },
   },
   scripts: {
@@ -3118,6 +3132,7 @@ const es: TranslationResources = {
     enableAgent: 'Activar agente',
     agentDisabled: 'Apagado. Yira no lee sus archivos ni lo muestra en Actividad.',
     agentStatusRequirement: 'El estado en vivo requiere la versión {{version}} o posterior.',
+    agentUsageOnly: 'Muestra el uso en Actividad. Todavía no se puede abrir como sesión.',
     legacyHooksFound: 'Yira ya no necesita los hooks que instaló antes.',
     legacyHooksRemove: 'Quitar',
     worktreesDirectory: 'Carpeta de worktrees',

@@ -20,6 +20,7 @@ import type {
   AgentUsageDetailsSnapshot,
   AgentUsageHistoryRequest,
   AgentUsageHistorySnapshot,
+  AgentUsageSource,
   AgentDetectionSnapshot,
   AgentWorktreeOption,
   WorkspaceConfig,
@@ -39,6 +40,7 @@ import {
 import { agentSessionRegistry, type AgentSessionRegistry } from '../agents/registry'
 import { readAgentSessionHistory } from '../agents/history'
 import { readAgentSessionTranscript } from '../agents/transcript'
+import { getOpenCodeDataDirectory } from '../opencodeUsage'
 import {
   appendAgentPromptImages,
   getAgentPromptImageDirectory,
@@ -107,6 +109,7 @@ export interface AgentIPCOptions {
   usageIndex?: Pick<AgentUsageIndex, 'getHistory'>
   promptImageDirectory?: string
   enabledProviders?: () => Promise<AgentProvider[]>
+  enabledUsageSources?: () => Promise<AgentUsageSource[]>
   workspaces?: () => Promise<Array<{ id: string; rootFolderPath: string }>>
   createSession?: (target: TerminalSessionTarget, spec: AgentsViewLaunchSpec) => Promise<unknown>
   destroySession?: (target: TerminalSessionTarget) => Promise<void>
@@ -847,6 +850,9 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
       } catch { /* absent or unreadable */ }
       result[provider] = { installed, hooksInstalled }
     }
+    let openCodeInstalled = false
+    try { openCodeInstalled = (await fs.stat(getOpenCodeDataDirectory(home))).isDirectory() } catch { /* absent */ }
+    result.opencode = { installed: openCodeInstalled, hooksInstalled: false }
     return result
   })
   ipcMain.handle('agents:usage:snapshot', async (): Promise<AgentUsageSnapshot | null> => {
@@ -864,7 +870,7 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
   ipcMain.handle('agents:usage:history', async (_event, request: AgentUsageHistoryRequest): Promise<AgentUsageHistorySnapshot | null> => {
     try {
       if (!usageIndex || !request || !['today', '7d', '30d'].includes(request.period)) return null
-      const enabled = await (options.enabledProviders?.() ?? Promise.resolve(['claude', 'codex'] as AgentProvider[]))
+      const enabled = await (options.enabledUsageSources?.() ?? Promise.resolve(['claude', 'codex'] as AgentUsageSource[]))
       const workspaces = await (options.workspaces?.() ?? Promise.resolve([]))
       return await usageIndex.getHistory(request, enabled, workspaces)
     } catch { return null }

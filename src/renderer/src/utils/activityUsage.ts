@@ -1,6 +1,6 @@
-import type { AgentProvider, AgentUsageHistorySnapshot, AgentUsagePeriod } from '@shared/types'
+import type { AgentUsageHistorySnapshot, AgentUsagePeriod, AgentUsageSource } from '@shared/types'
 
-export type ActivityProviderFilter = AgentProvider | 'all'
+export type ActivityProviderFilter = AgentUsageSource | 'all'
 export const ACTIVITY_FILTER_KEY = 'yira.activity.filters'
 
 export const USAGE_CHART = {
@@ -14,7 +14,7 @@ export const USAGE_CHART = {
 
 export function normalizeActivityFilter(
   filter: ActivityProviderFilter,
-  enabled: readonly AgentProvider[],
+  enabled: readonly AgentUsageSource[],
 ): ActivityProviderFilter {
   if (filter === 'all') return 'all'
   return enabled.includes(filter) ? filter : 'all'
@@ -22,9 +22,9 @@ export function normalizeActivityFilter(
 
 export function getActivityUsageRequests(
   period: AgentUsagePeriod,
-  providers: readonly AgentProvider[],
-  todayProviders: readonly AgentProvider[] = providers,
-): Array<{ period: AgentUsagePeriod; providers: AgentProvider[] }> {
+  providers: readonly AgentUsageSource[],
+  todayProviders: readonly AgentUsageSource[] = providers,
+): Array<{ period: AgentUsagePeriod; providers: AgentUsageSource[] }> {
   const selectedProviders = [...providers]
   const requests = [{ period, providers: selectedProviders }]
   const selectedTodayProviders = [...todayProviders]
@@ -46,7 +46,9 @@ export function readActivityFilters(): { provider: ActivityProviderFilter; perio
   try {
     const parsed = JSON.parse(localStorage.getItem(ACTIVITY_FILTER_KEY) ?? '{}') as Record<string, unknown>
     return {
-      provider: parsed.provider === 'claude' || parsed.provider === 'codex' ? parsed.provider : 'all',
+      provider: parsed.provider === 'claude' || parsed.provider === 'codex' || parsed.provider === 'opencode'
+        ? parsed.provider
+        : 'all',
       period: parsed.period === '7d' || parsed.period === '30d' ? parsed.period : 'today',
     }
   } catch {
@@ -72,7 +74,7 @@ export function getChartTicks(max: number): number[] {
 
 export function getStackedChartValues(
   history: AgentUsageHistorySnapshot,
-  providers: readonly AgentProvider[],
+  providers: readonly AgentUsageSource[],
 ): number[] {
   return history.series.points.map((point) => (
     providers.reduce((sum, provider) => sum + (point[provider] ?? 0), 0)
@@ -81,14 +83,14 @@ export function getStackedChartValues(
 
 export interface UsageChartModel {
   ticks: Array<{ value: number; y: number }>
-  areas: Array<{ provider: AgentProvider; points: string; lastX: number; lastY: number }>
+  areas: Array<{ provider: AgentUsageSource; points: string; lastX: number; lastY: number }>
   xLabels: Array<{ label: string; x: number }>
   plot: { left: number; right: number; top: number; bottom: number }
 }
 
 export function buildUsageChart(
   history: AgentUsageHistorySnapshot | null,
-  providers: readonly AgentProvider[],
+  providers: readonly AgentUsageSource[],
   period: AgentUsagePeriod,
   now = Date.now(),
   locale?: string,

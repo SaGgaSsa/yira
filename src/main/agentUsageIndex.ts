@@ -7,8 +7,10 @@ import type {
   AgentUsageHistoryRequest,
   AgentUsageHistorySnapshot,
   AgentUsageRecentSession,
+  AgentUsageSource,
 } from '@shared/types'
 import { getAgentHomeDirectory, getAgentProviderTranscriptRoot } from './agents/providers'
+import { readOpenCodeUsageSteps, type OpenCodeUsageStep } from './opencodeUsage'
 import { YIRA_HOME } from './paths'
 
 const VERSION = 1
@@ -62,6 +64,7 @@ export interface AgentUsageIndexOptions {
   statusLineRoot?: string
   now?: () => number
   onPersist?: () => void
+  readOpenCodeSteps?: (from: number, to: number) => OpenCodeUsageStep[]
 }
 
 export interface AgentUsageIndexWorkspace {
@@ -179,6 +182,7 @@ export class AgentUsageIndex {
   private readonly statusLineRoot: string
   private readonly now: () => number
   private readonly onPersist?: () => void
+  private readonly readOpenCodeSteps: (from: number, to: number) => OpenCodeUsageStep[]
   private saved: SavedIndex = { version: VERSION, files: {} }
   private loaded = false
   private scanned = false
@@ -195,6 +199,7 @@ export class AgentUsageIndex {
     this.statusLineRoot = options.statusLineRoot ?? join(getAgentHomeDirectory('claude', this.home), 'statusline')
     this.now = options.now ?? Date.now
     this.onPersist = options.onPersist
+    this.readOpenCodeSteps = options.readOpenCodeSteps ?? readOpenCodeUsageSteps
   }
 
   private async load(): Promise<void> {
@@ -216,7 +221,7 @@ export class AgentUsageIndex {
     }
   }
 
-  async refresh(enabled: AgentProvider[] = providers): Promise<void> {
+  async refresh(enabled: AgentUsageSource[] = providers): Promise<void> {
     const selection = [...enabled].sort().join(',')
     if (this.scanning) return this.scanning
     if (this.scanned && this.scannedProviders === selection && this.now() - this.cachedAt < 60_000) return
@@ -229,7 +234,7 @@ export class AgentUsageIndex {
     return job
   }
 
-  private async scan(enabled: AgentProvider[]): Promise<void> {
+  private async scan(enabled: AgentUsageSource[]): Promise<void> {
     await this.load()
     const now = this.now()
     const cutoff = now - RETENTION
@@ -438,7 +443,7 @@ export class AgentUsageIndex {
 
   async getHistory(
     request: AgentUsageHistoryRequest,
-    enabled: AgentProvider[],
+    enabled: AgentUsageSource[],
     workspaces: AgentUsageIndexWorkspace[] = [],
   ): Promise<AgentUsageHistorySnapshot> {
     await this.load()
@@ -448,13 +453,13 @@ export class AgentUsageIndex {
       await this.refresh(enabled)
     }
     const selected = (request.providers?.length ? request.providers : enabled)
-      .filter((provider) => providers.includes(provider) && enabled.includes(provider))
+      .filter((provider) => (provider === 'opencode' || providers.includes(provider)) && enabled.includes(provider))
     const now = this.now()
     const key = `${request.period}:${selected.join(',')}:${workspaces.map((workspace) => `${workspace.id}:${workspace.rootFolderPath}`).join('|')}`
     const cached = this.cache.get(key)
     if (cached && now - this.cachedAt < 60_000 && cached.indexing === this.indexing) return cached
     const from = request.period === 'today' ? localStart(now) : dayOffset(now, request.period === '7d' ? 6 : 29)
-    const events: Array<{ provider: AgentProvider; event: Event }> = []
+    const events: Array<{ provider: AgentUsageSource; event: Event }> = []
     for (const provider of selected) {
       for (const file of Object.values(this.saved.files)) {
         if (file[0] !== provider) continue
@@ -463,7 +468,23 @@ export class AgentUsageIndex {
         }
       }
     }
-    const dedup = new Map<string, { provider: AgentProvider; event: Event }>()
+    if (selected.includes('opencode')) {
+      for (const step of this.readOpenCodeSteps(from, now)) {
+        events.push({
+          provider: 'opencode',
+          event: {
+            id: step.id,
+            sessionId: step.sessionId,
+            cwd: step.directory,
+            model: step.model,
+            time: step.time,
+            usage: step.usage,
+            counted: !step.isSubagent,
+          },
+        })
+      }
+    }
+    const dedup = new Map<string, { provider: AgentUsageSource; event: Event }>()
     const regular: typeof events = []
     for (const entry of events) {
       if (entry.event.id) dedup.set(entry.event.id, entry)
@@ -471,11 +492,12 @@ export class AgentUsageIndex {
     }
     const all = [...regular, ...dedup.values()]
     const totals = Object.assign(emptyUsage(), { total: 0, messages: 0, sessions: 0 })
-    const models = new Map<string, number>()
+    const models = new Map<string, { tokens: number; requests: number }>()
     const workspaceTotals = new Map<string, number>()
-    const providerTotals = new Map<AgentProvider, number>()
-    const sessionMap = new Map<string, { provider: AgentProvider; event: Event }>()
-    const series = new Map<string, Partial<Record<AgentProvider, number>>>()
+    const providerTotals = new Map<AgentUsageSource, number>()
+    const providerRequests = new Map<AgentUsageSource, number>()
+    const sessionMap = new Map<string, { provider: AgentUsageSource; event: Event }>()
+    const series = new Map<string, Partial<Record<AgentUsageSource, number>>>()
     const bucket = request.period === 'today' ? 'hour' : 'day'
 
     for (const { event, provider } of all) {
@@ -484,9 +506,13 @@ export class AgentUsageIndex {
       totals.total += tokens
       totals.messages += 1
       providerTotals.set(provider, (providerTotals.get(provider) ?? 0) + tokens)
+      providerRequests.set(provider, (providerRequests.get(provider) ?? 0) + 1)
       if (event.model && tokens > 0) {
         const key = `${provider}\0${event.model}`
-        models.set(key, (models.get(key) ?? 0) + tokens)
+        const model = models.get(key) ?? { tokens: 0, requests: 0 }
+        model.tokens += tokens
+        model.requests += 1
+        models.set(key, model)
       }
       if (tokens > 0 && event.cwd) {
         const workspace = workspaces.find((candidate) => inRoot(event.cwd!, candidate.rootFolderPath))
@@ -523,7 +549,7 @@ export class AgentUsageIndex {
       const key = new Date(start).toISOString()
       if (!series.has(key)) series.set(key, {})
     }
-    const recent = new Map<string, { provider: AgentProvider; event: Event }>()
+    const recent = new Map<string, { provider: AgentUsageSource; event: Event }>()
     for (const entry of all) {
       const { event, provider } = entry
       if (now - event.time > 30 * 60_000 || event.time > now) continue
@@ -560,15 +586,19 @@ export class AgentUsageIndex {
           .map(([start, point]) => ({ start, ...point })),
       },
       byModel: [...models.entries()]
-        .map(([key, tokens]) => {
-          const [provider, model] = key.split('\0') as [AgentProvider, string]
-          return { provider, model, tokens }
+        .map(([key, value]) => {
+          const [provider, model] = key.split('\0') as [AgentUsageSource, string]
+          return { provider, model, tokens: value.tokens, requests: value.requests }
         })
         .sort((a, b) => b.tokens - a.tokens),
       byWorkspace: [...workspaceTotals.entries()]
         .map(([workspaceId, tokens]) => ({ workspaceId, tokens }))
         .sort((a, b) => b.tokens - a.tokens),
-      byProvider: selected.map((provider) => ({ provider, tokens: providerTotals.get(provider) ?? 0 })),
+      byProvider: selected.map((provider) => ({
+        provider,
+        tokens: providerTotals.get(provider) ?? 0,
+        requests: providerRequests.get(provider) ?? 0,
+      })),
       recentSessions,
     }
     if (selected.includes('claude')) {

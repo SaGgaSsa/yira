@@ -15,7 +15,7 @@ import { useUpdateStore } from '@/store/updateStore'
 import { getShortcutCatalog, SHORTCUT_LABEL_KEYS } from '@/utils/shortcutCatalog'
 import { normalizeAccelerator } from '@/utils/shortcutResolver'
 import { MOD_PANEL_PROMPT } from '@/utils/modPanelPrompt'
-import type { AgentDetectionSnapshot, AgentProvider, UpdateState, UserSettings, WindowBackgroundMaterial } from '@shared/types'
+import type { AgentDetectionSnapshot, AgentProvider, AgentUsageSource, UpdateState, UserSettings, WindowBackgroundMaterial } from '@shared/types'
 import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { TerminalThemeId } from '@shared/terminalThemes'
 import { TERMINAL_THEMES } from '@shared/terminalThemes'
@@ -291,7 +291,7 @@ export function SettingsPanel({ open, onClose, onOpenJsonEditor, initialSection 
   const attentionDelayEnabled = draft.notifications.attentionDelayEnabled
   const desktopAlertsEnabled = draft.notifications.desktopAlertsEnabled
   const tileCreationAvailability = draft.tiles.creationAvailability
-  const setAgentEnabled = (provider: AgentProvider, enabled: boolean) => setDraft((current) => ({
+  const setAgentEnabled = (provider: AgentUsageSource, enabled: boolean) => setDraft((current) => ({
     ...current,
     agents: { ...current.agents, [provider]: { enabled } },
   }))
@@ -886,6 +886,36 @@ export function SettingsPanel({ open, onClose, onOpenJsonEditor, initialSection 
                 </article>
               )
             })}
+            <article className="rounded-[20px] border border-border-visible bg-bg-primary px-4 py-4">
+              <div className="flex items-center gap-3">
+                <img
+                  className="size-7 object-contain"
+                  src={agentProviderDetails.opencode.logoPath}
+                  alt=""
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <h4 className="nd-label text-text-display">{agentProviderDetails.opencode.label}</h4>
+                  <p className="mt-1 text-xs text-text-secondary">
+                    {agentDetection
+                      ? agentDetection.opencode.installed
+                        ? t('settings.agentInstalled', { path: '~/.local/share/opencode' })
+                        : t('settings.agentNotInstalled')
+                      : t('settings.agentDetecting')}
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label={`${agentProviderDetails.opencode.label} ${t('settings.enableAgent')}`}
+                  checked={draft.agents.opencode?.enabled === true}
+                  disabled={!agentDetection?.opencode.installed && draft.agents.opencode?.enabled !== true}
+                  onChange={(event) => setAgentEnabled('opencode', event.target.checked)}
+                />
+              </div>
+              <p className="mt-3 text-xs text-text-secondary">
+                {draft.agents.opencode?.enabled === true ? t('settings.agentUsageOnly') : t('settings.agentDisabled')}
+              </p>
+            </article>
             <article className="rounded-[20px] border border-border-visible bg-bg-primary px-4 py-4">
               <div className="flex flex-wrap items-start gap-3">
                 <div className="min-w-0 flex-1">
