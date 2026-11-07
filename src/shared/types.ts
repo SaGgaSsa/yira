@@ -8,6 +8,9 @@ import { DEFAULT_SHORTCUTS, type ShortcutSettings } from './shortcuts'
 /** Providers supported by Yira's agent terminal integration. */
 export type AgentProvider = 'claude' | 'codex'
 
+/** Providers whose token usage appears in Activity. */
+export type AgentUsageSource = AgentProvider | 'opencode'
+
 export type AgentSessionSurface = 'tile' | 'agents-view'
 
 export type ClaudeStatusLineStateStatus = 'active' | 'inactive' | 'chainable' | 'outdated' | 'malformed' | 'unsupported'
@@ -323,7 +326,7 @@ export interface AgentTokenBreakdown {
 }
 
 export interface AgentUsageRecentSession {
-  provider: AgentProvider
+  provider: AgentUsageSource
   sessionId: string
   workspaceId?: string
   model?: string
@@ -353,20 +356,20 @@ export interface AgentUsageDetailsSnapshot {
   providers: Partial<Record<AgentProvider, AgentUsageProviderDetails>>
   recentSessions: AgentUsageRecentSession[]
 }
-export type AgentDetectionSnapshot = Record<AgentProvider, { installed: boolean; hooksInstalled: boolean }>
+export type AgentDetectionSnapshot = Record<AgentUsageSource, { installed: boolean; hooksInstalled: boolean }>
 
 export type AgentUsagePeriod = 'today' | '7d' | '30d'
-export interface AgentUsageHistoryRequest { period: AgentUsagePeriod; providers?: AgentProvider[] }
+export interface AgentUsageHistoryRequest { period: AgentUsagePeriod; providers?: AgentUsageSource[] }
 export interface AgentUsageHistorySnapshot {
   updatedAt: string
   period: AgentUsagePeriod
-  providers: AgentProvider[]
+  providers: AgentUsageSource[]
   indexing: boolean
   totals: AgentTokenBreakdown & { total: number; messages: number; sessions: number }
-  series: { bucket: 'hour' | 'day'; points: Array<{ start: string } & Partial<Record<AgentProvider, number>>> }
-  byModel: Array<{ provider: AgentProvider; model: string; tokens: number }>
+  series: { bucket: 'hour' | 'day'; points: Array<{ start: string } & Partial<Record<AgentUsageSource, number>>> }
+  byModel: Array<{ provider: AgentUsageSource; model: string; tokens: number; requests: number }>
   byWorkspace: Array<{ workspaceId: string; tokens: number }>
-  byProvider: Array<{ provider: AgentProvider; tokens: number }>
+  byProvider: Array<{ provider: AgentUsageSource; tokens: number; requests: number }>
   lines?: { added: number; removed: number }
   recentSessions: AgentUsageRecentSession[]
 }
@@ -672,7 +675,7 @@ export type ConfigurableTileCreationType = 'agent' | 'note' | 'browser' | 'timer
 export type TileCreationAvailability = Record<ConfigurableTileCreationType, boolean>
 
 export interface UserSettings {
-  agents: Record<AgentProvider, { enabled: boolean }>
+  agents: Record<AgentProvider, { enabled: boolean }> & { opencode?: { enabled: boolean } }
   /** Absolute folder for new agent worktrees. Empty uses `worktrees` under the Yira home. */
   worktreesDirectory: string
   language: 'en' | 'es'

@@ -1,18 +1,14 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AgentProvider, AgentUsageHistorySnapshot, AgentUsagePeriod } from '@shared/types'
+import type { AgentUsageHistorySnapshot, AgentUsagePeriod, AgentUsageSource } from '@shared/types'
 import { buildUsageChart, USAGE_CHART } from '@/utils/activityUsage'
 import { formatCompactTokens } from '@/utils/agentUsagePanel'
 import { agentProviderDetails } from '../AgentUsageIndicator'
-import { activityPanelClass, ActivityEmptyState } from './shared'
-
-function getProviderColor(provider: AgentProvider): string {
-  return provider === 'claude' ? 'var(--agent-claude)' : 'var(--agent-codex)'
-}
+import { activityPanelClass, ActivityEmptyState, getProviderColor } from './shared'
 
 export function UsageChart({ history, providers, period }: {
   history: AgentUsageHistorySnapshot | null
-  providers: AgentProvider[]
+  providers: AgentUsageSource[]
   period: AgentUsagePeriod
 }): React.ReactElement {
   const { t, i18n } = useTranslation()

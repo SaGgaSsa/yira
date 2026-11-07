@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentUsageHistorySnapshot } from '@shared/types'
 import {
+  ACTIVITY_FILTER_KEY,
   buildUsageChart,
   getActivityUsageRequests,
   getCacheHitPercent,
@@ -9,6 +10,7 @@ import {
   getStackedChartValues,
   getWorkspaceTokensToday,
   normalizeActivityFilter,
+  readActivityFilters,
 } from './activityUsage'
 
 const snapshot: AgentUsageHistorySnapshot = {
@@ -110,4 +112,24 @@ test('labels the start, middle, and end buckets for multi-day chart ranges', () 
 
 test('normalizes a filter when its provider is disabled', () => {
   assert.equal(normalizeActivityFilter('codex', ['claude']), 'all')
+  assert.equal(normalizeActivityFilter('opencode', ['claude', 'opencode']), 'opencode')
+  assert.equal(normalizeActivityFilter('opencode', ['claude', 'codex']), 'all')
+})
+
+test('reads a saved OpenCode activity filter', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => key === ACTIVITY_FILTER_KEY
+        ? JSON.stringify({ provider: 'opencode', period: '7d' })
+        : null,
+    },
+  })
+  try {
+    assert.deepEqual(readActivityFilters(), { provider: 'opencode', period: '7d' })
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete (globalThis as { localStorage?: Storage }).localStorage
+  }
 })

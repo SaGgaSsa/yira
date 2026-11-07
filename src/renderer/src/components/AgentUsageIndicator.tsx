@@ -1,7 +1,7 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
-import type { AgentProvider, AgentUsageProviderSnapshot, AgentUsageWindow, AgentUsageWindowKind } from '@shared/types'
+import type { AgentProvider, AgentUsageProviderSnapshot, AgentUsageSource, AgentUsageWindow, AgentUsageWindowKind } from '@shared/types'
 
 export interface AgentUsageIndicatorProps {
   provider: AgentProvider
@@ -37,12 +37,13 @@ const thresholdStyles: Record<UsageThreshold, ThresholdStyle> = {
 const ringRadius = 8
 const ringCircumference = 2 * Math.PI * ringRadius
 
-export const agentProviderDetails: Record<AgentProvider, {
+export const agentProviderDetails: Record<AgentUsageSource, {
   label: string
   logoPath: string
 }> = {
   codex: { label: 'Codex', logoPath: './agent-provider-logos/openai.svg' },
   claude: { label: 'Claude', logoPath: './agent-provider-logos/anthropic.svg' },
+  opencode: { label: 'OpenCode', logoPath: './agent-provider-logos/opencode.svg' },
 }
 
 export function clampUsagePercent(value: number): number | null {

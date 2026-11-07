@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { UserSettings, AgentProvider, AppearanceMode, ConfigurableTileCreationType, WindowBackgroundMaterial } from '@shared/types'
+import type { UserSettings, AgentUsageSource, AppearanceMode, ConfigurableTileCreationType, WindowBackgroundMaterial } from '@shared/types'
 import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { TerminalThemeId } from '@shared/terminalThemes'
 import { clampFontSizePx, normalizeUserSettings } from '@shared/userSettings'
@@ -26,7 +26,7 @@ export interface SettingsState extends UserSettings {
   setTerminalAttentionEnabled: (enabled: boolean) => void
   setTerminalReadingMode: (enabled: boolean) => void
   setAgentAlertsEnabled: (enabled: boolean) => void
-  setAgentEnabled: (provider: AgentProvider, enabled: boolean) => void
+  setAgentEnabled: (provider: AgentUsageSource, enabled: boolean) => void
   setTerminalThemeId: (themeId: TerminalThemeId) => void
   setNotificationAttentionDelayEnabled: (enabled: boolean) => void
   setDesktopAlertsEnabled: (enabled: boolean) => void
@@ -39,9 +39,17 @@ export interface SettingsState extends UserSettings {
 
 const autosaveTimer = { current: null as ReturnType<typeof setTimeout> | null }
 
+function cloneAgentSettings(agents: UserSettings['agents']): UserSettings['agents'] {
+  return {
+    claude: { ...agents.claude },
+    codex: { ...agents.codex },
+    ...(agents.opencode ? { opencode: { ...agents.opencode } } : {}),
+  }
+}
+
 export function createUserSettingsDraft(settings: UserSettings): UserSettings {
   return {
-    agents: { claude: { ...settings.agents.claude }, codex: { ...settings.agents.codex } },
+    agents: cloneAgentSettings(settings.agents),
     language: settings.language,
     themeId: settings.themeId,
     appearance: settings.appearance,
@@ -71,7 +79,7 @@ function scheduleSave() {
   autosaveTimer.current = setTimeout(() => {
     const state = useSettingsStore.getState()
     const settings: UserSettings = {
-      agents: { claude: { ...state.agents.claude }, codex: { ...state.agents.codex } },
+      agents: cloneAgentSettings(state.agents),
       language: state.language,
       themeId: state.themeId,
       appearance: state.appearance,
@@ -256,7 +264,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         })
         const materialState = await window.electron.window.setBackgroundMaterial(normalized.windowBackgroundMaterial)
         set({
-          agents: { claude: { ...normalized.agents.claude }, codex: { ...normalized.agents.codex } },
+          agents: cloneAgentSettings(normalized.agents),
           language: normalized.language,
           themeId: normalized.themeId,
           appearance: normalized.appearance,
@@ -313,7 +321,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   saveSettings: () => {
     const state = get()
     const settings: UserSettings = {
-      agents: { claude: { ...state.agents.claude }, codex: { ...state.agents.codex } },
+      agents: cloneAgentSettings(state.agents),
       language: state.language,
       themeId: state.themeId,
       appearance: state.appearance,

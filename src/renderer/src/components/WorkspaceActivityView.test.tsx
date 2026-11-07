@@ -3,15 +3,42 @@ import test from 'node:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { I18nextProvider } from 'react-i18next'
-import type { WorkspaceMetadata } from '@shared/types'
+import type { AgentUsageHistorySnapshot, WorkspaceMetadata } from '@shared/types'
 import { i18n, initializeI18n } from '@/i18n'
 import { buildWorkspaceActivityCards } from '@/utils/workspaceActivity'
+import { ProviderBreakdown } from './activity/ProviderBreakdown'
 import { WorkspaceActivityView } from './WorkspaceActivityView'
 
 await initializeI18n('en')
 
 const allAgents = { claude: { enabled: true }, codex: { enabled: true } }
 const claudeOnly = { claude: { enabled: true }, codex: { enabled: false } }
+const opencodeAgents = { ...allAgents, opencode: { enabled: true } }
+
+const opencodeHistory: AgentUsageHistorySnapshot = {
+  updatedAt: '2026-01-01T12:00:00.000Z',
+  period: 'today',
+  providers: ['claude', 'opencode'],
+  indexing: false,
+  totals: {
+    total: 300,
+    input: 100,
+    output: 100,
+    cacheRead: 50,
+    cacheWrite: 30,
+    reasoning: 20,
+    messages: 12,
+    sessions: 2,
+  },
+  series: { bucket: 'hour', points: [] },
+  byModel: [],
+  byWorkspace: [],
+  byProvider: [
+    { provider: 'claude', tokens: 200, requests: 4 },
+    { provider: 'opencode', tokens: 100, requests: 8 },
+  ],
+  recentSessions: [],
+}
 
 function workspace(id: string, name = id, agentProvider?: 'claude' | 'codex'): WorkspaceMetadata {
   return {
@@ -63,6 +90,25 @@ test('shows a single-line empty state for an empty visited-workspace strip', () 
   )
   assert.match(markup, /data-activity-empty="true"/)
   assert.match(markup, /Only workspaces visited in this session appear/)
+})
+
+test('shows OpenCode as a usage source with requests and a provider row', () => {
+  const markup = renderView(
+    <WorkspaceActivityView
+      agents={opencodeAgents}
+      cards={[]}
+      onOpenWorkspace={() => undefined}
+      onGoToTerminal={() => undefined}
+    />,
+  )
+  assert.match(markup, /data-agent-filter-provider="opencode"/)
+  assert.match(markup, />Requests</)
+  assert.match(markup, />Includes subagents</)
+  assert.match(markup, />By agent</)
+
+  const breakdown = renderView(<ProviderBreakdown history={opencodeHistory} />)
+  assert.match(breakdown, /OpenCode/)
+  assert.match(breakdown, /33% · 100 · 8 req/)
 })
 
 test('uses the open-workspace arrow and hides a disabled workspace agent', () => {

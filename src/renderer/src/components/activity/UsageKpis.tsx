@@ -23,6 +23,11 @@ export function UsageKpis({ history, workspaceNames }: {
       detail: t('activity.sessionsSub', { count: history?.totals.sessions ?? 0 }),
     },
     {
+      label: t('activity.requests'),
+      value: history ? formatCompactTokens(history.totals.messages) : '—',
+      detail: t('activity.requestsSub'),
+    },
+    {
       label: t('activity.inputOutput'),
       value: inputOutput === null ? '—' : formatCompactTokens(inputOutput),
       detail: t('activity.noCache'),
@@ -52,7 +57,7 @@ export function UsageKpis({ history, workspaceNames }: {
   ]
 
   return (
-    <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+    <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-7">
       {rows.map((row) => (
         <div key={row.label} className={`${activityPanelClass} px-3 py-2`}>
           <div className="text-[10px] uppercase text-text-muted">{row.label}</div>

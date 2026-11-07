@@ -3,11 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { AgentUsageHistorySnapshot } from '@shared/types'
 import { formatCompactTokens } from '@/utils/agentUsagePanel'
 import { agentProviderDetails } from '../AgentUsageIndicator'
-import { activityPanelClass, ActivityEmptyState } from './shared'
-
-function getProviderColor(provider: 'claude' | 'codex'): string {
-  return provider === 'claude' ? 'var(--agent-claude)' : 'var(--agent-codex)'
-}
+import { activityPanelClass, ActivityEmptyState, getProviderColor } from './shared'
 
 export function ModelBreakdown({ history }: {
   history: AgentUsageHistorySnapshot | null
@@ -34,7 +30,7 @@ export function ModelBreakdown({ history }: {
                   />
                   <span className="min-w-0 flex-1 truncate text-text-primary">{row.model}</span>
                   <span className="shrink-0 text-text-secondary">
-                    {Math.round(percent)}% · {formatCompactTokens(row.tokens)}
+                    {Math.round(percent)}% · {formatCompactTokens(row.tokens)} · {t('activity.requestsValue', { value: formatCompactTokens(row.requests) })}
                   </span>
                 </div>
                 <div className="mt-1 h-1 overflow-hidden rounded-sm bg-bg-secondary">

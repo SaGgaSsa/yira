@@ -19,7 +19,7 @@ type RawUserSettings = Omit<Partial<UserSettings>, 'terminal' | 'agents' | 'noti
   fontSize?: unknown
   terminal?: Partial<UserSettings['terminal']>
   notifications?: Partial<UserSettings['notifications']>
-  agents?: Partial<Record<'claude' | 'codex', { enabled?: unknown }>>
+  agents?: Partial<Record<'claude' | 'codex' | 'opencode', { enabled?: unknown }>>
   updateDiagnosticsEnabled?: unknown
   updateDiagnosticsMigrationComplete?: unknown
 }
@@ -86,6 +86,7 @@ export function normalizeUserSettings(raw: RawUserSettings = {}): UserSettings {
     agents: {
       claude: { enabled: raw.agents?.claude?.enabled !== false },
       codex: { enabled: raw.agents?.codex?.enabled !== false },
+      opencode: { enabled: raw.agents?.opencode?.enabled === true },
     },
     worktreesDirectory: normalizeWorktreesDirectory(raw.worktreesDirectory),
     language: normalizeLanguage(raw.language),

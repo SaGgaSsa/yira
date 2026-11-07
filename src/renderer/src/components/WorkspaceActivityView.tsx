@@ -5,10 +5,11 @@ import type {
   AgentUsageHistorySnapshot,
   AgentUsagePeriod,
   AgentUsageSnapshot,
+  AgentUsageSource,
   UserSettings,
   WorkspaceMetadata,
 } from '@shared/types'
-import { getEnabledAgentProviders } from '@/utils/effectiveAgent'
+import { getEnabledUsageSources } from '@/utils/effectiveAgent'
 import {
   ACTIVITY_FILTER_KEY,
   getActivityUsageRequests,
@@ -20,6 +21,7 @@ import type { WorkspaceActivityCardData } from '@/utils/workspaceActivity'
 import { ActivityToolbar } from './activity/ActivityToolbar'
 import { ModelBreakdown } from './activity/ModelBreakdown'
 import { PlanLimits } from './activity/PlanLimits'
+import { ProviderBreakdown } from './activity/ProviderBreakdown'
 import { RecentSessions } from './activity/RecentSessions'
 import { TokenMix } from './activity/TokenMix'
 import { UsageBreakdown } from './activity/UsageBreakdown'
@@ -36,7 +38,7 @@ interface CachedActivityHistory {
 // Kept for the app session so reopening Activity shows the last data while it refreshes.
 const activityHistoryCache = new Map<string, CachedActivityHistory>()
 
-function activityCacheKey(period: AgentUsagePeriod, providers: readonly AgentProvider[]): string {
+function activityCacheKey(period: AgentUsagePeriod, providers: readonly AgentUsageSource[]): string {
   return `${period}|${providers.join(',')}`
 }
 
@@ -60,10 +62,10 @@ export function WorkspaceActivityView({
   agents,
 }: WorkspaceActivityViewProps): React.ReactElement {
   const { t } = useTranslation()
-  const enabled = useMemo(() => getEnabledAgentProviders(agents), [agents])
+  const enabled = useMemo(() => getEnabledUsageSources(agents), [agents])
   const [filters, setFilters] = useState(readActivityFilters)
   const providerFilter = normalizeActivityFilter(filters.provider, enabled)
-  const providers: AgentProvider[] = providerFilter === 'all' ? enabled : [providerFilter]
+  const providers: AgentUsageSource[] = providerFilter === 'all' ? enabled : [providerFilter]
   const cacheKey = activityCacheKey(filters.period, providers)
   const [history, setHistory] = useState<AgentUsageHistorySnapshot | null>(
     () => activityHistoryCache.get(cacheKey)?.history ?? null,
@@ -180,10 +182,14 @@ export function WorkspaceActivityView({
         <UsageKpis history={history} workspaceNames={workspaceNames} />
         <div className="grid gap-4 lg:grid-cols-[1.7fr_1fr]">
           <UsageChart history={history} providers={providers} period={period} />
-          <PlanLimits providers={providers} usage={agentUsage} />
+          <PlanLimits
+            providers={providers.filter((provider): provider is AgentProvider => provider !== 'opencode')}
+            usage={agentUsage}
+          />
         </div>
         <div className="grid gap-4 lg:grid-cols-[1.7fr_1fr]">
           <div className="space-y-4">
+            <ProviderBreakdown history={history} />
             <UsageBreakdown history={history} workspaceNames={workspaceNames} />
             <ModelBreakdown history={history} />
           </div>

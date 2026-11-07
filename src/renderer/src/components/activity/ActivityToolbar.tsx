@@ -1,11 +1,11 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AgentProvider, AgentUsagePeriod } from '@shared/types'
+import type { AgentUsagePeriod, AgentUsageSource } from '@shared/types'
 import { agentProviderDetails } from '../AgentUsageIndicator'
 import type { ActivityProviderFilter } from '@/utils/activityUsage'
 
 export interface ActivityToolbarProps {
-  enabled: AgentProvider[]
+  enabled: AgentUsageSource[]
   provider: ActivityProviderFilter
   period: AgentUsagePeriod
   updatedAt?: string
