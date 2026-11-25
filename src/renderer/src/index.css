@@ -341,6 +341,12 @@
   background-color: transparent !important;
 }
 
+/* xterm rounds glyph widths when it measures them, so a full row can end a few pixels past its box and the
+   row clips the last column. The space reserved for the scrollbar has room for it; only clip vertically. */
+.xterm .xterm-rows > div {
+  overflow: visible clip !important;
+}
+
 /* BlockNote portals menus into themed `.bn-root` elements outside the note editor, so override the font at the root. */
 :root .bn-root,
 :root .bn-container {
