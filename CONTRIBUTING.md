@@ -13,7 +13,7 @@ npm run dev
 
 The development app uses a separate persistent data profile. It defaults to `~/.yira-dev`. Set `YIRA_DEV_DATA_DIR` to use another location. The app uses the selected directory as `YIRA_HOME`.
 
-Read the [repository guide](AGENTS.md) and the [domain context](docs/CONTEXT.md) before making changes.
+Read the [repository guide](CLAUDE.md) and the [domain context](docs/CONTEXT.md) before making changes.
 
 ## Required checks
 
