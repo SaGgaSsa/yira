@@ -278,19 +278,20 @@ export function TerminalRuntimeProvider({
           runtimeRootElement?.addEventListener('mousedown', interceptDown, true)
           runtimeRootElement?.addEventListener('mouseup', interceptUp, true)
 
-          const webLinksAddon = new WebLinksAddon((event, url) => {
-            if (!shouldOpenTerminalLink(event.button)) return
+          const activateWebLink = (event: MouseEvent, url: string): void => {
+            if (!shouldOpenTerminalLink(event)) return
             void window.electron.shell.openExternal(url).catch((error: unknown) => {
               console.error('[TerminalRuntime] open external failed:', getErrorMessage(error))
             })
-          }, {
-            hover: (_event, url) => setHoveredLinkTarget({ kind: 'web', value: url, activate: () => { void window.electron.shell.openExternal(url) } }),
-            leave: () => {
-              const current = hoveredLinkTargetsRef.current.get(terminalRuntimeKey(target))
-              if (current?.kind === 'web') setHoveredLinkTarget(undefined)
-            },
-          })
-          terminal.loadAddon(webLinksAddon)
+          }
+          const hoverWebLink = (_event: MouseEvent, url: string): void => setHoveredLinkTarget({ kind: 'web', value: url })
+          const leaveWebLink = (): void => {
+            const current = hoveredLinkTargetsRef.current.get(terminalRuntimeKey(target))
+            if (current?.kind === 'web') setHoveredLinkTarget(undefined)
+          }
+          terminal.loadAddon(new WebLinksAddon(activateWebLink, { hover: hoverWebLink, leave: leaveWebLink }))
+          // OSC 8 hyperlinks bypass the addon; without a handler xterm prompts on every plain click.
+          terminal.options.linkHandler = { activate: activateWebLink, hover: hoverWebLink, leave: leaveWebLink }
 
           if (
             createOptions.connection !== 'remote-ssh' &&

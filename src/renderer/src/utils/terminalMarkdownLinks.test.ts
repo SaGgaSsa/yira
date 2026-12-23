@@ -198,7 +198,7 @@ test('maps text indexes after a wide Unicode cell to xterm cell ranges', () => {
   assert.equal(links[0]?.text, 'README.md')
 })
 
-test('activates Markdown links only for a left click', () => {
+test('activates Markdown links only for a left click with the link modifier', () => {
   const text = 'docs/guide.md'
   const cells = Array.from(text, (chars) => ({ chars, width: 1 }))
   const terminal = {
@@ -218,10 +218,11 @@ test('activates Markdown links only for a left click', () => {
   const link = provideLinks(provider)[0]
   assert.ok(link)
 
-  link.activate({ button: 2 } as MouseEvent, link.text)
+  link.activate({ button: 2, ctrlKey: true, metaKey: true } as MouseEvent, link.text)
+  link.activate({ button: 0, ctrlKey: false, metaKey: false } as MouseEvent, link.text)
   assert.deepEqual(activated, [])
 
-  link.activate({ button: 0 } as MouseEvent, link.text)
+  link.activate({ button: 0, ctrlKey: true, metaKey: true } as MouseEvent, link.text)
   assert.deepEqual(activated, ['packages/app/docs/guide.md'])
 })
 
@@ -245,7 +246,7 @@ test('activates the normalized path inside backticks', () => {
   const link = provideLinks(provider)[0]
   assert.ok(link)
 
-  link.activate({ button: 0 } as MouseEvent, link.text)
+  link.activate({ button: 0, ctrlKey: true, metaKey: true } as MouseEvent, link.text)
   assert.deepEqual(activated, ['packages/app/docs/guide.md'])
 })
 

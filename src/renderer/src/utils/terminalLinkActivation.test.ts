@@ -1,7 +1,13 @@
 import { shouldInterceptTerminalLinkClick, shouldOpenTerminalLink } from './terminalLinkActivation'
 
-if (!shouldOpenTerminalLink(0)) {
-  throw new Error('the primary mouse button must open terminal links')
+const click = (patch: Partial<Parameters<typeof shouldOpenTerminalLink>[0]> = {}) => ({
+  button: 0, ctrlKey: false, metaKey: false, ...patch,
+})
+if (shouldOpenTerminalLink(click(), 'Win32') || shouldOpenTerminalLink(click(), 'MacIntel')) {
+  throw new Error('plain clicks must not open terminal links')
+}
+if (!shouldOpenTerminalLink(click({ ctrlKey: true }), 'Win32') || !shouldOpenTerminalLink(click({ metaKey: true }), 'MacIntel')) {
+  throw new Error('modifier clicks must open terminal links')
 }
 
 const interception = (patch: Partial<Parameters<typeof shouldInterceptTerminalLinkClick>[0]> = {}) => shouldInterceptTerminalLinkClick({
@@ -14,6 +20,6 @@ if (!interception({ platform: 'MacIntel', ctrlKey: false, metaKey: true })) {
   throw new Error('macOS link interception must use the Command modifier')
 }
 
-if (shouldOpenTerminalLink(2)) {
+if (shouldOpenTerminalLink(click({ button: 2, ctrlKey: true }), 'Win32')) {
   throw new Error('the secondary mouse button must not open terminal links')
 }
