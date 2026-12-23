@@ -169,7 +169,7 @@ export function createTerminalSourceLinkProvider(terminal: Terminal, options: Te
         return [{
           range: { start: { x: first.x + 1, y: row }, end: { x: last.x + last.width, y: row } },
           text: match.text,
-          activate: (event) => { if (shouldOpenTerminalLink(event.button)) safeActivate() },
+          activate: (event) => { if (shouldOpenTerminalLink(event)) safeActivate() },
           hover: () => options.onHover?.(value, safeActivate),
           leave: () => options.onLeave?.(value),
         }]

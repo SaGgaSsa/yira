@@ -1,5 +1,12 @@
-export function shouldOpenTerminalLink(button: number): boolean {
-  return button === 0
+type LinkClick = Pick<MouseEvent, 'button' | 'ctrlKey' | 'metaKey'>
+
+function isLinkModifierPressed(event: Pick<LinkClick, 'ctrlKey' | 'metaKey'>, platform: string): boolean {
+  return /Mac|iPhone|iPad/i.test(platform) ? event.metaKey : event.ctrlKey
+}
+
+// Plain clicks belong to the terminal app, for example to place the cursor in an agent prompt.
+export function shouldOpenTerminalLink(event: LinkClick, platform: string = navigator.platform): boolean {
+  return event.button === 0 && isLinkModifierPressed(event, platform)
 }
 
 export function shouldInterceptTerminalLinkClick(input: {
@@ -10,6 +17,5 @@ export function shouldInterceptTerminalLinkClick(input: {
   hasHoveredLink: boolean
   platform: string
 }): boolean {
-  const modifierPressed = /Mac|iPhone|iPad/i.test(input.platform) ? input.metaKey : input.ctrlKey
-  return input.button === 0 && modifierPressed && input.mouseTrackingMode !== 'none' && input.hasHoveredLink
+  return shouldOpenTerminalLink(input, input.platform) && input.mouseTrackingMode !== 'none' && input.hasHoveredLink
 }

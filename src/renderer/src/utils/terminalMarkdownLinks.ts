@@ -313,7 +313,7 @@ function createTerminalMarkdownLink(
     },
     text: match.text,
     activate: (event) => {
-      if (!shouldOpenTerminalLink(event.button)) return
+      if (!shouldOpenTerminalLink(event)) return
       activateTerminalMarkdownLink(match.relativePath, options.onActivate)
     },
     hover: () => {

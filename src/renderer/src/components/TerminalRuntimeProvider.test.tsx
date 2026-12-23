@@ -413,13 +413,19 @@ test('opens web links through the shell only on a primary activation', async () 
     const webLinksAddon = getWebLinksAddon(fakeTerminal)
     const url = 'https://example.com/docs'
 
-    webLinksAddon.activate({ button: 2 }, url)
+    webLinksAddon.activate({ button: 2, ctrlKey: true, metaKey: true }, url)
+    webLinksAddon.activate({ button: 0, ctrlKey: false, metaKey: false }, url)
+    fakeTerminal.options.linkHandler.activate({ button: 0, ctrlKey: false, metaKey: false }, url)
     await flushReact()
     assert.deepEqual(openedUrls, [])
 
-    webLinksAddon.activate({ button: 0 }, url)
+    webLinksAddon.activate({ button: 0, ctrlKey: true, metaKey: true }, url)
     await flushReact()
     assert.deepEqual(openedUrls, [url])
+
+    fakeTerminal.options.linkHandler.activate({ button: 0, ctrlKey: true, metaKey: true }, url)
+    await flushReact()
+    assert.deepEqual(openedUrls, [url, url])
   } finally {
     try {
       if (runtime) await runtime.dispose(false)
@@ -483,11 +489,12 @@ test('routes primary Markdown link activation to the runtime file tile callback'
     assert.equal(links.length, 1)
     const link = links[0] as AnyRecord
 
-    link.activate({ button: 2 }, link.text)
+    link.activate({ button: 2, ctrlKey: true, metaKey: true }, link.text)
+    link.activate({ button: 0, ctrlKey: false, metaKey: false }, link.text)
     await flushReact()
     assert.deepEqual(fileTileCalls, [])
 
-    link.activate({ button: 0 }, link.text)
+    link.activate({ button: 0, ctrlKey: true, metaKey: true }, link.text)
     await flushReact()
     assert.deepEqual(fileTileCalls, [{
       relativePath: 'packages/app/docs/guide.md',
