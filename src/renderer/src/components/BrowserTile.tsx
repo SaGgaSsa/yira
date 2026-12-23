@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RefreshCw } from 'lucide-react'
 import { useSettingsStore } from '@/store/settingsStore'
+import { isAgentListFocused } from '@/utils/agentListFocus'
 import { normalizeBrowserUrl } from '@/utils/browserUrl'
 import type { TileState } from '@shared/types'
 
@@ -38,7 +39,7 @@ export function BrowserTile({ tile, autoFocus = false, onUpdate }: BrowserTilePr
   }, [tile.browserUrl, initialUrl, onUpdate])
 
   useEffect(() => {
-    if (autoFocus) webviewRef.current?.focus()
+    if (autoFocus && !isAgentListFocused()) webviewRef.current?.focus()
   }, [autoFocus])
 
   useEffect(() => {

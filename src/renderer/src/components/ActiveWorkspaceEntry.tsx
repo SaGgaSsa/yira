@@ -17,6 +17,7 @@ export interface ActiveWorkspaceEntryProps extends Omit<WorkspaceListItemProps, 
   expanded: boolean
   onToggleExpanded: () => void
   onOpenAgent: (workspace: WorkspaceMetadata, session: AgentActiveSession) => void
+  onFocusAgentTerminal: (session: AgentActiveSession) => void
   /** Tile of the agent shown on screen, only set for the active workspace. */
   focusedAgentTileId?: string | null
   pinnedAgentTileIds: ReadonlySet<string>
@@ -37,6 +38,7 @@ export function ActiveWorkspaceEntry({
   expanded,
   onToggleExpanded,
   onOpenAgent,
+  onFocusAgentTerminal,
   focusedAgentTileId = null,
   pinnedAgentTileIds,
   onToggleAgentPin,
@@ -122,6 +124,7 @@ export function ActiveWorkspaceEntry({
           sessions={workspaceSessions}
           focusedTileId={focusedAgentTileId}
           onOpenAgent={onOpenAgent}
+          onFocusAgentTerminal={onFocusAgentTerminal}
           pinnedTileIds={pinnedAgentTileIds}
           onTogglePin={onToggleAgentPin}
           canDragAgent={canDragAgent}

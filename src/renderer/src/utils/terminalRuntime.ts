@@ -7,6 +7,7 @@ import type {
 import { sameTerminalSessionIdentity, type TerminalSessionIdentity, type TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 import { DEFAULT_TERMINAL_THEME_ID, type TerminalThemeId } from '@shared/terminalThemes'
 import { DEFAULT_MONO_FONT_STACK } from '@shared/userSettings'
+import { isAgentListFocused, isAgentRowFocusedForTile } from './agentListFocus'
 import { createTerminalFitScheduler, type TerminalFitAddonLike, type TerminalFitResult } from './terminalFitScheduler'
 import { createTerminalReplayController, type TerminalReplayController } from './terminalReplay'
 import { sanitizeTerminalReplayBuffer } from './terminalReplaySanitizer'
@@ -546,7 +547,9 @@ function createRuntime(
 
     if (currentViewOptions.notificationsMuted) return
     try {
-      if (isElementFocused(terminal.textarea)) dependencies.onClearActivity(target)
+      const attended = isElementFocused(terminal.textarea)
+        || (currentViewOptions.visible && isAgentRowFocusedForTile(target.tileId) && document.hasFocus())
+      if (attended) dependencies.onClearActivity(target)
       else dependencies.onActivity(target)
     } catch (error) {
       handleError('activity', error)
@@ -653,7 +656,13 @@ function createRuntime(
   }
 
   const focusIfAutoFocus = (): void => {
-    if (currentHost && currentViewOptions.visible && currentViewOptions.autoFocus) focus()
+    if (!currentHost || !currentViewOptions.visible || !currentViewOptions.autoFocus) return
+    if (isAgentListFocused()) {
+      // The user is moving through the agent list: the session counts as seen, but the list keeps the focus.
+      if (currentIdentity && document.hasFocus() && isAgentRowFocusedForTile(target.tileId)) handleTerminalFocus(currentIdentity)
+      return
+    }
+    focus()
   }
 
   const refreshTerminal = (): void => {

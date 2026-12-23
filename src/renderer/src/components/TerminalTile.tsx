@@ -8,6 +8,7 @@ import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 import { DEFAULT_MONO_FONT_STACK, buildFontStack } from '@shared/userSettings'
 import { useCanvasStore } from '@/store/canvasStore'
 import { useSettingsStore } from '@/store/settingsStore'
+import { isAgentListFocused, isAgentRowFocusedForTile } from '@/utils/agentListFocus'
 import { isTerminalInputAttended } from '@/utils/terminalAttention'
 import { buildTerminalStartupCommand } from '@/utils/terminalLaunch'
 import { getTerminalContainerBackground } from '@/utils/terminalTheme'
@@ -524,7 +525,9 @@ export function TerminalTileWrapper({
   const clearAttentionIfAttended = useCallback(() => {
     const terminalInput = activeRuntimeRef.current?.terminal?.textarea
     const isWindowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true
-    if (!isTerminalInputAttended(isWindowFocused, terminalInput, document.activeElement)) return
+    const attended = isTerminalInputAttended(isWindowFocused, terminalInput, document.activeElement)
+      || (isWindowFocused && isAgentRowFocusedForTile(tile.id))
+    if (!attended) return
     if (!attentionEnabledRef.current) return
 
     useCanvasStore.getState().clearTerminalAttention(tile.id)
@@ -759,7 +762,7 @@ export function TerminalTileWrapper({
 
   useEffect(() => {
     if (!activeRuntime) return
-    if (isFocused && !autoFocus) activeRuntime.focus()
+    if (isFocused && !autoFocus && !isAgentListFocused()) activeRuntime.focus()
   }, [activeRuntime, autoFocus, isFocused])
 
   useEffect(() => {
