@@ -4,6 +4,7 @@ import { EllipsisVertical, Pin } from 'lucide-react'
 import type { AgentActiveSession, WorkspaceMetadata } from '@shared/types'
 import { useBots } from '@/hooks/useBots'
 import { useNow } from '@/hooks/useNow'
+import { getAdjacentAgentRow, getAgentRowStep, isAgentTypingKey } from '@/utils/agentListFocus'
 import { formatActivityElapsed } from '@/utils/activityPalette'
 import { getAgentSessionTitle } from '@/utils/terminalDisplayTitle'
 import { keepAgentSessionOrder, pinAgentSessions } from '@/utils/workspaceSidebarSections'
@@ -19,6 +20,8 @@ export interface WorkspaceAgentTreeProps {
   /** Tile of the agent shown on screen; its row is marked as current. */
   focusedTileId?: string | null
   onOpenAgent: (workspace: WorkspaceMetadata, session: AgentActiveSession) => void
+  /** Moves the keyboard focus to the terminal of the agent shown on screen. */
+  onFocusAgentTerminal: (session: AgentActiveSession) => void
   /** Tiles kept at the top of their list, in pin order. */
   pinnedTileIds: ReadonlySet<string>
   onTogglePin: (tileId: string) => void
@@ -52,6 +55,7 @@ export function WorkspaceAgentTree({
   sessions,
   focusedTileId = null,
   onOpenAgent,
+  onFocusAgentTerminal,
   pinnedTileIds,
   onTogglePin,
   canDragAgent,
@@ -75,6 +79,50 @@ export function WorkspaceAgentTree({
     shownIdsRef.current = shownSessions.map(({ sessionId }) => sessionId)
   })
   if (sessions.length === 0) return null
+
+  // Releasing the row lets a session that is still opening take the focus when it is ready.
+  const enterTerminal = (row: HTMLElement, session: AgentActiveSession, shown: boolean): void => {
+    row.blur()
+    if (shown) onFocusAgentTerminal(session)
+    else onOpenAgent(workspace, session)
+  }
+
+  const handleRowClick = (event: React.MouseEvent<HTMLButtonElement>, session: AgentActiveSession, shown: boolean): void => {
+    // Enter and Space click with detail 0. They and a double click go to the terminal; a single click stays on the list.
+    if (event.detail !== 1) {
+      enterTerminal(event.currentTarget, session, shown)
+      return
+    }
+    event.currentTarget.focus()
+    onOpenAgent(workspace, session)
+  }
+
+  const handleRowKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, session: AgentActiveSession, shown: boolean): void => {
+    const step = getAgentRowStep(event)
+    if (step !== null) {
+      event.preventDefault()
+      const row = getAdjacentAgentRow(event.currentTarget, step)
+      row?.focus()
+      // The next row can belong to another workspace, so it opens through its own click handler.
+      row?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+      return
+    }
+    if (!isAgentTypingKey(event)) return
+
+    enterTerminal(event.currentTarget, session, shown)
+    const input = document.activeElement
+    if (!input?.closest('.xterm')) return
+    // xterm did not get this keydown. Replay it; keys it leaves alone reach the new focus as native text.
+    event.stopPropagation()
+    const { key, code, keyCode, location, ctrlKey, altKey, shiftKey, repeat } = event.nativeEvent
+    const replay = new KeyboardEvent('keydown', {
+      key, code, keyCode, location, ctrlKey, altKey, shiftKey, repeat,
+      modifierAltGraph: event.getModifierState('AltGraph'),
+      bubbles: true,
+      cancelable: true,
+    })
+    if (!input.dispatchEvent(replay)) event.preventDefault()
+  }
 
   return (
     <div
@@ -118,6 +166,7 @@ export function WorkspaceAgentTree({
             <button
               type="button"
               data-workspace-agent-session={session.sessionId}
+              data-agent-tile-id={session.tileId}
               aria-label={`${rowName}, ${statusText}`}
               aria-current={focused ? 'true' : undefined}
               title={`${rowName} · ${statusText}`}
@@ -127,7 +176,8 @@ export function WorkspaceAgentTree({
                 event.dataTransfer.setData(AGENT_TILE_DRAG_TYPE, session.tileId)
                 onAgentDragStart?.(session)
               } : undefined}
-              onClick={() => onOpenAgent(workspace, session)}
+              onClick={(event) => handleRowClick(event, session, focused)}
+              onKeyDown={(event) => handleRowKeyDown(event, session, focused)}
               className={`flex h-[26px] w-full min-w-0 items-center gap-2 pl-4 pr-3 text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--interactive) ${reserve}`}
             >
               <StatusDot status={session.status} />

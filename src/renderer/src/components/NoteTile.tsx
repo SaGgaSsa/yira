@@ -9,6 +9,7 @@ import '@uiw/react-md-editor/markdown-editor.css'
 import '@uiw/react-markdown-preview/markdown.css'
 import type { MarkdownViewMode, NoteBlocks, NoteColor, NoteFont, TileState } from '@shared/types'
 import { normalizeMarkdownViewMode, NOTE_COLORS } from '@shared/types'
+import { isAgentListFocused } from '@/utils/agentListFocus'
 import { createElectronClipboardPayload } from '@/utils/noteClipboard'
 import { getMarkdownEditorKey } from '@/utils/markdownEditor'
 import { MARKDOWN_NOTE_SOURCE_PATH } from '@/utils/markdownImage'
@@ -241,7 +242,7 @@ function RichNoteEditor({
   }, [editor])
 
   useEffect(() => {
-    if (autoFocus) editor.prosemirrorView.focus()
+    if (autoFocus && !isAgentListFocused()) editor.prosemirrorView.focus()
   }, [autoFocus, editor])
 
   useEffect(() => {
@@ -547,7 +548,7 @@ function MarkdownNoteTile({
   }), [markdownComponents])
 
   useEffect(() => {
-    if (autoFocus) editorRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+    if (autoFocus && !isAgentListFocused()) editorRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
   }, [autoFocus])
 
   const handleTitleChange = (event: React.ChangeEvent<HTMLInputElement>) => {

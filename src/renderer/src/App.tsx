@@ -39,6 +39,7 @@ import { useSidebarWorkspaceOrder } from './hooks/useSidebarWorkspaceOrder'
 import { useWindowWidth } from './hooks/useWindowWidth'
 import { resolveSidebarCollapsedForActivity } from './utils/emptyWorkspaceView'
 import { resolveMainView, resolvePanelLayout } from './utils/layoutState'
+import { isAgentListFocused } from './utils/agentListFocus'
 import { isShortcutCaptureTarget, matchesShortcut } from './utils/shortcutResolver'
 import { useUpdateStore } from './store/updateStore'
 import { getZenRemainingMs, shouldQueueAlertForZen, useZenStore } from './store/zenStore'
@@ -693,6 +694,8 @@ function AppContent(): React.ReactElement {
   useEffect(() => {
     const previousWorkspaceId = previousSidebarWorkspaceIdRef.current
     previousSidebarWorkspaceIdRef.current = activeWorkspaceId
+    // Moving through the agent list opens sessions in Focus; hiding the list would end the movement.
+    if (isAgentListFocused()) return
     setSidebarCollapsed((currentCollapsed) => resolveSidebarCollapsedAfterWorkspaceViewChange(
       currentCollapsed,
       previousWorkspaceId,
@@ -2140,6 +2143,10 @@ function AppContent(): React.ReactElement {
     goToWorkspaceTerminal(workspace, session.tileId)
   }, [goToWorkspaceTerminal, openAgentsViewSession])
 
+  const focusAgentTerminal = useCallback((session: AgentActiveSession) => {
+    registry.get({ workspaceId: session.workspaceId, tileId: session.tileId })?.focus()
+  }, [registry])
+
   const canOpenSessionInSplit = useCallback((session: AgentActiveSession): boolean => {
     if (session.workspaceId !== activeWorkspaceId) return false
     if (!attachedTiles.some((tile) => tile.id === session.tileId)) return false
@@ -3337,6 +3344,7 @@ function AppContent(): React.ReactElement {
                         expanded={expandedActiveWorkspaceIds.has(workspace.id)}
                         onToggleExpanded={() => toggleActiveWorkspaceExpanded(workspace.id)}
                         onOpenAgent={openAgentSession}
+                        onFocusAgentTerminal={focusAgentTerminal}
                         focusedAgentTileId={workspace.id === activeWorkspaceId ? focusedAgentTileId : null}
                         pinnedAgentTileIds={pinnedAgentTileIds}
                         onToggleAgentPin={toggleAgentPin}
