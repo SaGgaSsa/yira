@@ -215,3 +215,31 @@ test('OpenCode steps join the history as a usage source with request counts', as
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('recent Claude sessions use the context window captured by the status line', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'yira-index-'))
+  try {
+    const root = join(dir, 'claude')
+    const statusLineRoot = join(dir, 'statusline')
+    await mkdir(root, { recursive: true })
+    await mkdir(statusLineRoot, { recursive: true })
+    const now = new Date(2026, 8, 28, 12).getTime()
+    const file = join(root, 'session.jsonl')
+    await writeFile(file, `${JSON.stringify({
+      type: 'assistant',
+      timestamp: new Date(now).toISOString(),
+      sessionId: 'claude-1',
+      message: { id: 'm1', model: 'claude-opus-5-6', usage: { input_tokens: 90_000, output_tokens: 4 } },
+    })}\n`)
+    await utimes(file, now / 1000, now / 1000)
+    await writeFile(join(statusLineRoot, 'claude-1.json'), JSON.stringify({ session_id: 'claude-1', model: { id: 'claude-opus-5-6' }, context_window: { context_window_size: 1_000_000 } }))
+    const index = new AgentUsageIndex({ now: () => now, roots: { claude: root }, statusLineRoot, indexPath: join(dir, 'usage-index.json') })
+    await index.refresh(['claude'])
+    const [session] = (await index.getHistory({ period: 'today' }, ['claude'])).recentSessions
+    assert.equal(session?.contextTokens, 90_000)
+    assert.equal(session?.contextWindow, 1_000_000)
+    assert.equal(session?.contextWindowApprox, undefined)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

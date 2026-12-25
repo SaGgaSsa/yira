@@ -11,6 +11,7 @@ import type {
   AgentUsageRecentSession,
 } from '@shared/types'
 import { getAgentProviderTranscriptRoot } from './agents/providers'
+import { readClaudeContextWindows, resolveClaudeContextWindow } from './claudeContextWindow'
 
 const MAX_FILE_BYTES = 64 * 1024 * 1024
 const MAX_LINE_LENGTH = 1024 * 1024
@@ -276,10 +277,17 @@ export class AgentUsageDetailsService {
         ...(top && total > 0 ? { topModel: { name: top[0], share: top[1] / total } } : {}),
       }
     }
+    const recent = [...sessions.values()].filter((session) => now - new Date(session.lastActivityAt).getTime() <= 30 * 60_000)
+      .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, 8)
+    const windows = recent.some((session) => session.provider === 'claude') ? await readClaudeContextWindows(this.statusLineRoot) : undefined
     return {
       updatedAt: new Date(now).toISOString(), providers: details,
-      recentSessions: [...sessions.values()].filter((session) => now - new Date(session.lastActivityAt).getTime() <= 30 * 60_000)
-        .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, 8).map(({ tokens: _tokens, hourly: _hourly, modelTokens: _models, sessionCounted: _counted, cwd: _cwd, ...session }) => session),
+      recentSessions: recent.map(({ tokens: _tokens, hourly: _hourly, modelTokens: _models, sessionCounted: _counted, cwd: _cwd, ...session }) => ({
+        ...session,
+        ...(session.provider === 'claude' && windows && session.contextTokens !== undefined
+          ? resolveClaudeContextWindow(session.sessionId, session.model, session.contextTokens, windows)
+          : {}),
+      })),
     }
   }
 
@@ -316,10 +324,6 @@ export class AgentUsageDetailsService {
       session.cwd ??= string(row.cwd)
       session.model = string(row.message?.model) ?? session.model
       session.contextTokens = input + cacheWrite + cacheRead
-      // Transcripts do not record the window; a prompt above 200k implies the 1M variant.
-      const long = /(?:\[1m\]|1m)/i.test(session.model ?? '') || session.contextTokens > 200_000
-      session.contextWindow = long ? 1_000_000 : 200_000
-      if (long) session.contextWindowApprox = true
       session.sessionCounted = row.isSidechain !== true
       if (session.model) session.modelTokens.set(session.model, (session.modelTokens.get(session.model) ?? 0) + total)
       sessions.set(`claude:${sessionId}`, session)
