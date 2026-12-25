@@ -1,11 +1,10 @@
+import type { TFunction } from 'i18next'
 import {
   ROUTINE_MAX_INTERVAL_MINUTES,
   ROUTINE_MIN_INTERVAL_MINUTES,
   getNextRunAt,
 } from '@shared/routines'
 import type { Routine, RoutineSchedule } from '@shared/routines'
-
-export type Translate = (key: string, options?: Record<string, unknown>) => string
 
 /** Day values (0 = Sunday) in the order the editor shows them. */
 export const ROUTINE_WEEK_ORDER: readonly number[] = [1, 2, 3, 4, 5, 6, 0]
@@ -34,14 +33,14 @@ function sameDays(days: number[], expected: readonly number[]): boolean {
   return days.length === expected.length && expected.every((day) => days.includes(day))
 }
 
-function formatDays(days: number[], t: Translate): string {
+function formatDays(days: number[], t: TFunction): string {
   return ROUTINE_WEEK_ORDER
     .filter((day) => days.includes(day))
     .map((day) => t(`bots.routines.weekdays.${weekdayKey(day)}`))
     .join(', ')
 }
 
-export function formatSchedule(schedule: RoutineSchedule, t: Translate): string {
+export function formatSchedule(schedule: RoutineSchedule, t: TFunction): string {
   if (schedule.kind === 'manual') return t('bots.routines.scheduleManual')
   if (schedule.kind === 'interval') {
     const key = schedule.unit === 'hours' ? 'bots.routines.scheduleEveryHours' : 'bots.routines.scheduleEveryMinutes'
@@ -55,14 +54,14 @@ export function formatSchedule(schedule: RoutineSchedule, t: Translate): string 
   return t('bots.routines.scheduleDays', { days: formatDays(distinctDays, t), time })
 }
 
-function formatAgo(elapsedMs: number, t: Translate): string {
+function formatAgo(elapsedMs: number, t: TFunction): string {
   if (elapsedMs < MINUTE_MS) return t('bots.routines.agoNow')
   if (elapsedMs < HOUR_MS) return t('bots.routines.agoMinutes', { count: Math.floor(elapsedMs / MINUTE_MS) })
   if (elapsedMs < DAY_MS) return t('bots.routines.agoHours', { count: Math.floor(elapsedMs / HOUR_MS) })
   return t('bots.routines.agoDays', { count: Math.floor(elapsedMs / DAY_MS) })
 }
 
-function formatOutcome(routine: Pick<Routine, 'lastResult' | 'lastError'>, t: Translate): string {
+function formatOutcome(routine: Pick<Routine, 'lastResult' | 'lastError'>, t: TFunction): string {
   switch (routine.lastResult) {
     case 'started':
       return t('bots.routines.outcomeStarted')
@@ -82,7 +81,7 @@ function formatOutcome(routine: Pick<Routine, 'lastResult' | 'lastError'>, t: Tr
 export function formatLastRun(
   routine: Pick<Routine, 'lastRunAt' | 'lastResult' | 'lastError'>,
   now: Date,
-  t: Translate,
+  t: TFunction,
 ): string {
   const lastRun = routine.lastRunAt === undefined ? Number.NaN : new Date(routine.lastRunAt).getTime()
   if (!Number.isFinite(lastRun)) return t('bots.routines.neverRun')
@@ -105,7 +104,7 @@ function startOfDay(date: Date): number {
 export function formatNextRun(
   routine: Pick<Routine, 'schedule' | 'anchorAt' | 'lastRunAt' | 'enabled' | 'pausedAt'>,
   now: Date,
-  t: Translate,
+  t: TFunction,
 ): string {
   if (!routine.enabled || routine.pausedAt || routine.schedule.kind === 'manual') return ''
   const next = getNextRunAt(routine, now)
