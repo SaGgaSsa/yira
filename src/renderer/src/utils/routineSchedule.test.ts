@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { TFunction } from 'i18next'
 import type { Routine } from '@shared/routines'
 import { formatLastRun, formatNextRun, formatSchedule, isIntervalValid } from './routineSchedule'
 
-function t(key: string, options: Record<string, unknown> = {}): string {
+const t = ((key: string, options: Record<string, unknown> = {}): string => {
   const values = Object.entries(options).map(([name, value]) => `${name}=${String(value)}`)
   const short = key.replace('bots.routines.', '')
   return values.length > 0 ? `${short}(${values.join(',')})` : short
-}
+}) as unknown as TFunction
 
 function localIso(year: number, month: number, day: number, hours: number, minutes: number): string {
   return new Date(year, month - 1, day, hours, minutes).toISOString()

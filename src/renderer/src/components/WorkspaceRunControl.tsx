@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, ChevronDown, ChevronRight, Play, Square, SquareTerminal, X } from 'lucide-react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceConfig, WorkspaceScript, WorkspaceScriptRun, WorkspaceScriptsSnapshot } from '@shared/types'
 
@@ -211,7 +212,7 @@ function statusTextClass(status: WorkspaceScriptRunStatus): string {
   return 'text-text-disabled'
 }
 
-function getRunStatusLabel(run: WorkspaceScriptRun, t: (key: string, options?: Record<string, unknown>) => string): string {
+function getRunStatusLabel(run: WorkspaceScriptRun, t: TFunction): string {
   if (run.state === 'running') return t('scripts.running')
   if (run.exitCode === undefined) return t('scripts.exited')
   return t('scripts.exitCode', { code: run.exitCode })
