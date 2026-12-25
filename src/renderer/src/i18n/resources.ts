@@ -1,1324 +1,25 @@
 import type { SupportedLanguage } from './language'
 
-type TranslationResources = {
+const en = {
   common: {
-    add: string
-    apply: string
-    back: string
-    cancel: string
-    close: string
-    confirm: string
-    continue: string
-    create: string
-    delete: string
-    edit: string
-    error: string
-    loading: string
-    name: string
-    none: string
-    open: string
-    refresh: string
-    remove: string
-    save: string
-    search: string
-    settings: string
-    tileCount_one: string
-    tileCount_other: string
-  }
-  app: {
-    welcome: string
-    activeSurfaces: string
-    createFirstWorkspace: string
-    emptyWorkspace: string
-    firstWorkspaceSetup: string
-    newWorkspace: string
-    openFolder: string
-    manageWorkspaces: string
-    crashTitle: string
-    crashDescription: string
-    crashDetails: string
-    crashCopy: string
-    crashReload: string
-  }
-  sidebar: {
-    workspaces: string
-    workspaceCount_one: string
-    workspaceCount_other: string
-    emptyWorkspaces: string
-    workspaceActions: string
-    collapse: string
-    open: string
-    home: string
-    noActiveWorkspaces: string
-  }
-  workspaceSwitcher: {
-    label: string
-    allWorkspaces: string
-    waitingElsewhere_one: string
-    waitingElsewhere_other: string
-    failedElsewhere_one: string
-    failedElsewhere_other: string
-  }
-  workspaceHome: {
-    title: string
-    subtitle: string
-    newProject: string
-    newProjectDescription: string
-    searchPlaceholder: string
-    noResults: string
-    active: string
-    lastUsedMinute_one: string
-    lastUsedMinute_other: string
-    lastUsedHour_one: string
-    lastUsedHour_other: string
-    lastUsedDay_one: string
-    lastUsedDay_other: string
-    lastUsedWeek_one: string
-    lastUsedWeek_other: string
-  }
-  workspaceAgents: {
-    statusWaiting: string
-    statusReady: string
-    statusFailed: string
-    statusWorking: string
-    actions: string
-    pin: string
-    unpin: string
-    waitingCount_one: string
-    waitingCount_other: string
-    failedCount_one: string
-    failedCount_other: string
-    readyCount_one: string
-    readyCount_other: string
-    workingCount_one: string
-    workingCount_other: string
-  }
-  activity: {
-    activity: string
-    openWorkspace: string
-    goToTerminal: string
-    emptyTitle: string
-    emptyMessage: string
-    terminals_one: string
-    terminals_other: string
-    workingCount: string
-    noAgentsRunning: string
-    statusActive: string
-    statusUnread: string
-    statusIdle: string
-    agents: string
-    windowFiveHour: string
-    windowWeekly: string
-    tokensToday: string
-    sessionsToday: string
-    topModel: string
-    credits: string
-    limitReached: string
-    recentSessions: string
-    noUsageData: string
-    noTodayData: string
-    noData: string
-    projection: string
-    beforeReset: string
-    atReset: string
-    hourlyTokens: string
-    linesAdded: string
-    linesRemoved: string
-    showDetails: string
-    hideDetails: string
-    noCredits: string
-    unlimitedCredits: string
-    no: string
-    context: string
-    token: { cacheRead: string; cacheWrite: string; input: string; output: string; cached: string; reasoning: string }
-    noAgentsEnabled: string
-    enableAgentsHint: string
-    all: string
-    updatedAt: string
-    indexing: string
-    workspaces: string
-    totalTokens: string
-    sessionsSub: string
-    inputOutput: string
-    noCache: string
-    cacheHit: string
-    sessions: string
-    withoutSubagents: string
-    lines: string
-    claudeOnly: string
-    topWorkspace: string
-    workspaceTokens: string
-    tokensPerHour: string
-    tokensPerDay: string
-    planLimits: string
-    byWorkspace: string
-    byModel: string
-    tokenMix: string
-    period: { today: string; '7d': string; '30d': string }
-    noPeriodData: string
-    agentFilter: string
-    periodFilter: string
-    cacheReadAmount: string
-    requests: string
-    requestsSub: string
-    requestsValue: string
-    byAgent: string
-  }
-  scripts: {
-    title: string
-    packageJson: string
-    customCommands: string
-    moreScripts: string
-    editCommands: string
-    addCommand: string
-    otherProcesses: string
-    running: string
-    exited: string
-    exitCode: string
-    noPackageScripts: string
-    commandPlaceholder: string
-    commandInputLabel: string
-    recentCommands: string
-    dismissCommand: string
-    saveCommand: string
-    runScript: string
-    stopScript: string
-    showOutput: string
-    hideOutput: string
-    output: string
-    restart: string
-    closeOutput: string
-    outputUnavailable: string
-    runFailed: string
-    stopFailed: string
-    saveFailed: string
-  }
-  terminalActivity: {
-    'needs-input': string
-    working: string
-    unread: string
-    output: string
-    done: string
-    error: string
-    idle: string
-    exited: string
-    summary: string
-  }
-  agents: {
-    title: string
-    unconfigured: string
-    configureWorkspace: string
-    running: string
-    noRunning: string
-    history: string
-    loadHistory: string
-    refreshHistory: string
-    searchPlaceholder: string
-    idleHistory: string
-    loadingHistory: string
-    historyError: string
-    noHistory: string
-    noSearchResults: string
-    previousPage: string
-    nextPage: string
-    historyPage: string
-    resumeInTile: string
-    resumeInAgentsView: string
-    viewConversation: string
-    conversationTitle: string
-    loadingConversation: string
-    conversationError: string
-    conversationNotFound: string
-    conversationEmpty: string
-    loadEarlier: string
-    entries: string
-    truncatedEntry: string
-    closeConversation: string
-    you: string
-    agent: string
-    claude: string
-    codex: string
-    resumeError: string
-    unknownTitle: string
-    unknownDate: string
-    cwdUnavailable: string
-    model: string
-    messages: string
-    started: string
-    lastActivity: string
-  }
-  agentsView: {
-    title: string
-    worktreeKeptTitle: string
-    worktreeKeptMessage: string
-    worktreePathUnavailable: string
-    closeSessionErrorTitle: string
-    closeActiveSessionTitle: string
-    closeWorkingSessionMessage: string
-    closeNeedsInputSessionMessage: string
-    emptyTitle: string
-    emptyDescription: string
-    newAgentSession: string
-    agentSession: string
-    unknownTitle: string
-    closeSession: string
-    maximizeSession: string
-    temporaryBadgeTitle: string
-    pinSession: string
-    pinSessionWorktreeDisabled: string
-    pinSessionTitle: string
-    pinSessionMessage: string
-    pinSessionConfirm: string
-    pinSessionErrorTitle: string
-    statusWorking: string
-    statusNeedsInput: string
-    statusDone: string
-    statusExited: string
-    exitedMessage: string
-    provider: string
-    claude: string
-    codex: string
-    workspace: string
-    unnamedWorkspace: string
-    noUsableWorkspace: string
-    closeDialog: string
-    prompt: string
-    promptPlaceholder: string
-    bot: string
-    noBot: string
-    providerSetByBot: string
-    botPromptPlaceholder: string
-    removePromptImage: string
-    promptImageAlt: string
-    promptImageAttachError: string
-    promptImageLimit: string
-    promptImageTooLarge: string
-    promptTooLong: string
-    promptInvalidCharacters: string
-    worktree: string
-    worktreeDescription: string
-    worktreeNone: string
-    worktreeSearch: string
-    worktreeWorkspaceFolder: string
-    worktreeNew: string
-    worktreeNewDescription: string
-    worktreeNewCount_one: string
-    worktreeNewCount_other: string
-    worktreeModules_one: string
-    worktreeModules_other: string
-    worktreeExisting: string
-    worktreeLoading: string
-    worktreeLoadError: string
-    worktreeNoneFound: string
-    worktreeNoMatches: string
-    worktreeCreatedByYira: string
-    worktreeNoSharedFolder: string
-    worktreeDetached: string
-    worktreeMissing: string
-    worktreeClean: string
-    worktreeChanges_one: string
-    worktreeChanges_other: string
-    worktreeSessions_one: string
-    worktreeSessions_other: string
-    worktreeSummaryNew: string
-    worktreeName: string
-    worktreeNamePlaceholder: string
-    worktreeNameInvalid: string
-    worktreeSummaryNewNamed: string
-    worktreeSummaryNewEmpty: string
-    worktreeSummaryExisting: string
-    worktreeKeptSharedMessage: string
-    createSession: string
-    creatingSession: string
-    shortcutLabel: string
-  }
-  commandPalette: {
-    title: string
-    placeholder: string
-    actionsPlaceholder: string
-    newSession: string
-    newSessionWithPrompt: string
-    lastUsed: string
-    current: string
-    sectionAttention: string
-    sectionRecent: string
-    sectionActive: string
-    sectionSessions: string
-    sectionWorkspaces: string
-    sectionActions: string
-    sectionFiles: string
-    showMore: string
-    noResults: string
-    footerMove: string
-    footerOpen: string
-    footerSplit: string
-    footerActions: string
-    footerClose: string
-    footerRun: string
-    footerBack: string
-    prefixActions: string
-    prefixSessions: string
-    prefixWorkspaces: string
-    prefixFiles: string
-    providerClaude: string
-    providerCodex: string
-    dialogLabel: string
-    back: string
-    sessionOpen: string
-    sessionOpenSplit: string
-    sessionPin: string
-    sessionCopyBranch: string
-    sessionClose: string
-    actionViewFocus: string
-    actionViewSplit: string
-    actionViewGrid: string
-    actionViewCanvas: string
-    actionOpenHome: string
-    actionNewTerminal: string
-    actionNewAgentTile: string
-    actionNewNote: string
-    actionNewBrowser: string
-    actionToggleSidebar: string
-    actionToggleWorkspacePanel: string
-    actionOpenSettings: string
-    actionRunScript: string
-  }
-  agentAlert: {
-    completed: string
-    failed: string
-    input: string
-    permission: string
-  }
-  bots: {
-    title: string
-    listLabel: string
-    newBot: string
-    newBotDraft: string
-    emptyTitle: string
-    emptyDescription: string
-    unsavedBadge: string
-    identity: string
-    name: string
-    namePlaceholder: string
-    icon: string
-    color: string
-    preview: string
-    agent: string
-    provider: string
-    providerDisabled: string
-    model: string
-    modelPlaceholder: string
-    modelHelp: string
-    modelInvalid: string
-    purpose: string
-    purposePlaceholder: string
-    purposeHelp: string
-    role: string
-    rolePlaceholder: string
-    roleHelp: string
-    workspaces: string
-    workspacesAll: string
-    workspacesSelected: string
-    workspacesHelp: string
-    workspacesNone: string
-    workspaceUnnamed: string
-    yiraTools: string
-    yiraToolsNote: string
-    toolLabels: {
-      sessions_search: string
-      session_read: string
-      session_open: string
-      session_create: string
-      bots_call: string
-    }
-    toolHelps: {
-      sessions_search: string
-      session_read: string
-      session_open: string
-      session_create: string
-      bots_call: string
-    }
-    callable: string
-    callableHelp: string
-    callConfirmTitle: string
-    callConfirmPrompt: string
-    callConfirmNotice: string
-    callConfirmDecline: string
-    callConfirmAllow: string
-    counter: string
-    save: string
-    saving: string
-    discard: string
-    delete: string
-    confirmDelete: string
-    cancel: string
-    deleteFailed: string
-    saveFailed: string
-    icons: {
-      history: string
-      eye: string
-      activity: string
-      book: string
-      bug: string
-      search: string
-      shield: string
-      sparkles: string
-      wrench: string
-      message: string
-    }
-    colors: {
-      amber: string
-      violet: string
-      lime: string
-      sky: string
-      rose: string
-      emerald: string
-      orange: string
-      slate: string
-    }
-    routines: {
-      title: string
-      newRoutine: string
-      note: string
-      empty: string
-      paused: string
-      enabled: string
-      runNow: string
-      edit: string
-      delete: string
-      confirmDelete: string
-      cancel: string
-      save: string
-      saving: string
-      saveFailed: string
-      deleteFailed: string
-      runStarted: string
-      runSkipped: string
-      runNoUpdate: string
-      runReported: string
-      runFailed: string
-      workspaceMissing: string
-      name: string
-      namePlaceholder: string
-      workspace: string
-      workspaceChoose: string
-      noWorkspaces: string
-      instruction: string
-      instructionPlaceholder: string
-      instructionHelp: string
-      when: string
-      whenManual: string
-      whenDaily: string
-      whenInterval: string
-      time: string
-      days: string
-      daysHelp: string
-      presetEveryDay: string
-      presetWeekdays: string
-      every: string
-      unit: string
-      unitMinutes: string
-      unitHours: string
-      intervalHelp: string
-      intervalInvalid: string
-      scheduleManual: string
-      scheduleEveryDay: string
-      scheduleWeekdays: string
-      scheduleDays: string
-      scheduleEveryMinutes_one: string
-      scheduleEveryMinutes_other: string
-      scheduleEveryHours_one: string
-      scheduleEveryHours_other: string
-      agoNow: string
-      agoMinutes: string
-      agoHours: string
-      agoDays: string
-      neverRun: string
-      lastRun: string
-      lastRunWithOutcome: string
-      outcomeStarted: string
-      outcomeNoUpdate: string
-      outcomeReported: string
-      outcomeSkipped: string
-      outcomeFailed: string
-      nextSoon: string
-      nextInMinutes: string
-      nextToday: string
-      nextTomorrow: string
-      nextDay: string
-      weekdays: Record<'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun', string>
-      weekdayNames: Record<'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun', string>
-      dayLetters: Record<'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun', string>
-    }
-  }
-  settings: {
-    pageTitle: string
-    saved: string
-    saveFailed: string
-    bots: string
-    agentAlerts: string
-    agentAlertsDescription: string
-    desktopAlerts: string
-    desktopAlertsDescription: string
-    agentIntegrations: string
-    agentInstalled: string
-    agentNotInstalled: string
-    agentDetecting: string
-    enableAgent: string
-    agentDisabled: string
-    agentStatusRequirement: string
-    agentUsageOnly: string
-    legacyHooksFound: string
-    legacyHooksRemove: string
-    worktreesDirectory: string
-    worktreesDirectoryDescription: string
-    worktreesDirectoryDefault: string
-    worktreesDirectoryChoose: string
-    worktreesDirectoryReset: string
-    modPanels: string
-    modPanelsDescription: string
-    modPanelsSteps: string
-    copyModPanelPrompt: string
-    modPanelPromptCopied: string
-    showModPanelPrompt: string
-    backToAbout: string
-    configure: string
-    appThemeDescription: string
-    windowBackgroundEffect: string
-    windowBackgroundNone: string
-    windowBackgroundMica: string
-    windowBackgroundAcrylic: string
-    windowBackgroundTranslucent: string
-    windowBackgroundRequiresRestart: string
-    windowBackgroundAppliedAfterRestart: string
-    windowBackgroundBlurHelp: string
-    requiresWindows11: string
-    defaultAppearanceDescription: string
-    mode: string
-    themePreviewHint: string
-    followAppTheme: string
-    appearance: string
-    aboutAndUpdates: string
-    supportAndReports: string
-    supportDescription: string
-    publicReportsHint: string
-    privacyPolicy: string
-    reportBug: string
-    supportLinkError: string
-    termsOfUse: string
-    advanced: string
-    browser: string
-    canvas: string
-    checkForUpdates: string
-    checking: string
-    currentVersion: string
-    defaultStartPage: string
-    delayTimerNativeAttention: string
-    delayTimerNativeAttentionDescription: string
-    density: string
-    language: string
-    languageDescription: string
-    legalDocumentEnglish: string
-    legalDocumentLinkError: string
-    legalDocuments: string
-    legalDocumentsDescription: string
-    english: string
-    spanish: string
-    fonts: string
-    fontsSectionTitle: string
-    searchFonts: string
-    fontFamily: string
-    fontFamilyDescription: string
-    interfaceFontFamily: string
-    monoFontFamily: string
-    bundledFont: string
-    useCustomFont: string
-    noFontsFound: string
-    gridAndSnapping: string
-    gridSize: string
-    gridVisible: string
-    homeUrl: string
-    interfaceFontSize: string
-    keyboardShortcutCatalog: string
-    pressShortcut: string
-    resetAllShortcuts: string
-    resetToDefault: string
-    latestFound: string
-    notificationsAndCreation: string
-    openRawCanvasJson: string
-    restartToInstall: string
-    shortcuts: string
-    shortcutsHelp: string
-    shortcutClosePanelsOrClearSelection: string
-    shortcutConfirmDialogAction: string
-    shortcutCopySelection: string
-    shortcutEditor: string
-    shortcutExplorer: string
-    shortcutFocusLeftSplitPanel: string
-    shortcutFocusRightSplitPanel: string
-    shortcutNavigation: string
-    shortcutFindInTerminal: string
-    shortcutMoveToTrash: string
-    shortcutNextTab: string
-    shortcutNewAgentSession: string
-    shortcutNewlineInPrompt: string
-    shortcutOpenHome: string
-    shortcutOpenLink: string
-    shortcutPaste: string
-    shortcutPreviousTab: string
-    shortcutRename: string
-    shortcutSaveFile: string
-    shortcutIssueConflict: string
-    shortcutIssueInvalid: string
-    shortcutIssueReservedClipboard: string
-    shortcutIssueReservedEditing: string
-    shortcutIssueReservedSystem: string
-    shortcutWarningTerminal: string
-    shortcutContextual: string
-    shortcutToggleFullscreen: string
-    shortcutWindow: string
-    snapEnabled: string
-    terminal: string
-    agents: string
-    terminalActivity: string
-    terminalActivityDescription: string
-    timerNativeAttention: string
-    timerNativeAttentionDescription: string
-    themeAndActivity: string
-    tileContentFontSize: string
-    tiles: string
-    updateAvailable: string
-    updateChecking: string
-    updateDiagnostics: string
-    updateDiagnosticsDescription: string
-    updateDownloaded: string
-    updateDownloading: string
-    updateDownloadingProgress: string
-    updateStatusAvailable: string
-    updateStatusChecking: string
-    updateStatusDownloaded: string
-    updateStatusDownloading: string
-    updateStatusError: string
-    updateStatusIdle: string
-    updateStatusUnsupported: string
-    updateStatusUpToDate: string
-    updateUnsupported: string
-    updateUpToDate: string
-    updateUnable: string
-    updateWaiting: string
-    versionAndReleases: string
-    workspaceInternals: string
-    theme: string
-    light: string
-    dark: string
-    system: string
-  }
-  dialogs: {
-    closeDialog: string
-    confirmationRequired: string
-    inputRequired: string
-    value: string
-    persistedStateWarning: string
-  }
-  workspace: {
-    general: string
-    terminal: string
-    scripts: string
-    agents: string
-    sourceControl: string
-    repository: string
-    selectRepositories: string
-    gitDiffEnabled: string
-    gitDiffEnabledHelp: string
-    noRepositoriesConfigured: string
-    configureSourceControl: string
-    canvas: string
-    grid: string
-    workspace: string
-    workspaceName: string
-    workspaceSettings: string
-    workspaceType: string
-    rootFolder: string
-    noFolderSelected: string
-    initialCommand: string
-    optionalCommand: string
-    customScriptsHelp: string
-    noCustomScripts: string
-    addCustomScript: string
-    customScriptName: string
-    customScriptNamePlaceholder: string
-    customScriptCommand: string
-    customScriptCommandPlaceholder: string
-    removeCustomScript: string
-    remoteTerminal: string
-    saveWorkspace: string
-    manageWorkspaces: string
-    saveChanges: string
-    saving: string
-    untitledWorkspace: string
-    noRootFolder: string
-    selectFolder: string
-    clearFolder: string
-    remoteTerminalRequirements: string
-    remoteTerminalHelpTitle: string
-    remoteTerminalHelpMessage: string
-    hostTailscaleOrLocal: string
-    linuxUser: string
-    sshPort: string
-    wakeOnLan: string
-    wakeOnLanMacAddress: string
-    wakeOnLanBroadcastAddress: string
-    wakeOnLanUdpPort: string
-    wakeOnLanInvalidMac: string
-    wakeOnLanInvalidBroadcast: string
-    terminalHistory: string
-    agentProvider: string
-    agentProviders: string
-    noAgentProvider: string
-    agentProviderHelp: string
-    claude: string
-    codex: string
-    agentProviderArgs: string
-    agentProviderArgsPlaceholder: string
-    claudeUsageTitle: string
-    claudeUsageDescription: string
-    claudeUsageActive: string
-    claudeUsageInactive: string
-    claudeUsageChainable: string
-    claudeUsageOutdated: string
-    claudeUsageError: string
-    claudeUsageLoading: string
-    claudeUsageActivate: string
-    claudeUsageRepair: string
-    claudeUsageDeactivate: string
-    claudeUsageEnabledMessage: string
-    claudeUsageDisabledMessage: string
-    claudeUsageActionError: string
-    closeRemoteTerminalHelp: string
-    gotIt: string
-    editWorkspace: string
-    workspaceDraft: string
-    applyDraft: string
-    saveChangesFailed: string
-    willRemove: string
-    new: string
-    confirmRemovalByName: string
-    removeFromYira: string
-    undoRemoval: string
-    discardDraft: string
-    configure: string
-    focus: string
-    deactivate: string
-    actions: string
-    deactivateConfirmTitle: string
-    deactivateConfirmMessage: string
-    deactivateConfirm: string
-    deactivateWarning: string
-    gitDiffTooltip: string
-    gitDiffUnavailable: string
-  }
-  workspacePanel: {
-    explorer: string
-    agents: string
-    sourceControl: string
-    mods: string
-    noModPanels: string
-    terminalFallback: string
-  }
-  sourceControl: {
-    noChanges: string
-    noCommits: string
-    unknownDate: string
-    noSubject: string
-    commits: string
-    loadingHistory: string
-    loadHistoryError: string
-    outgoing_one: string
-    outgoing_other: string
-    latestRemote: string
-    noRemoteComparison: string
-    latestLocal: string
-    fetchRefs: string
-    behind_one: string
-    behind_other: string
-    ahead_one: string
-    ahead_other: string
-    pullThenPush: string
-    requiresUpstream: string
-    working: string
-    loading: string
-    noBranch: string
-    loadingSourceControl: string
-    notGitRepository: string
-    retry: string
-    noUpstream: string
-    stagedChanges: string
-    changes: string
-    commitMessage: string
-    commit: string
-    commitAndPush: string
-    retryOperation: string
-    openFile: string
-    openPath: string
-    noFiles: string
-    stageFile: string
-    unstageFile: string
-    stagePath: string
-    unstagePath: string
-    stageFolder: string
-    unstageFolder: string
-    discardFile: string
-    discardPath: string
-    discardAll: string
-    discardFileTitle: string
-    discardFileMessage: string
-    discardDeleteFileMessage: string
-    discardAllTitle: string
-    discardAllMessage: string
-    discardAllWithUntrackedMessage: string
-    discardAllUntrackedMessage: string
-    discardWarning: string
-    discardConfirm: string
-    loadStatusError: string
-    loadHistoryErrorFallback: string
-    onlyChanged: string
-    listView: string
-    treeView: string
-    refreshAll: string
-    noChangedRepositories: string
-    repositories: string
-    changed: string
-    actionFetch: string
-    actionSync: string
-    repositoriesSummary: string
-    recentBranches: string
-    localBranches: string
-    remoteBranches: string
-    createBranch: string
-    createBranchFrom: string
-    newBranchName: string
-    newBranchNameFrom: string
-    branchSearchPlaceholder: string
-    worktreeInUse: string
-    openInBrowser: string
-    publishBranch: string
-    publishSetUpstream: string
-    agentsWorkingInRepository: string
-    agentsInRepositoryMessage: string
-    changeAnyway: string
-    uncommittedChangesIn: string
-    changesSwitchQuestion: string
-    carryChanges: string
-    stashAndSwitch: string
-    savedChangesInBranch: string
-    savedChangesMessage: string
-    applyChanges: string
-    abortOperation: string
-    abortOperationTitle: string
-    abortOperationMessage: string
-    branchActions: string
-    continueAnyway: string
-    continueDisabledReason: string
-    continueOperation: string
-    filesWithConflicts: string
-    noConflictsContinue: string
-    mergeBadge: string
-    mergeBranchInto: string
-    mergeInProgress: string
-    operationUncommittedMessage: string
-    operationUncommittedTitle: string
-    rebaseBadge: string
-    rebaseCurrentOnto: string
-    rebaseInProgress: string
-    rebaseOperation: string
-    rebasePublishedMessage: string
-    rebasePublishedTitle: string
-  }
-  tile: {
-    terminal: string
-    agent: string
-    note: string
-    browser: string
-    timer: string
-    files: string
-    board: string
-    configure: string
-    focus: string
-    close: string
-    detach: string
-    attach: string
-    newTerminal: string
-    newAgent: string
-    newNote: string
-    newBrowser: string
-    newTile: string
-    newTimer: string
-    newFiles: string
-    tileSettings: string
-    untitled: string
-    notifications: string
-  }
-  timer: {
-    start: string
-    pause: string
-    reset: string
-    minutes: string
-    resume: string
-    stop: string
-    done: string
-    addFive: string
-    addMinute: string
-    subtractMinute: string
-    statusReady: string
-    statusRunning: string
-    statusPaused: string
-    statusDone: string
-    durationMinutes: string
-    endsAt: string
-    pausedRemaining: string
-    finished: string
-  }
-  zen: {
-    label: string
-    toggle: string
-    toggleDescription: string
-    start: string
-    stop: string
-    exit: string
-    waiting: string
-    summaryCompleted: string
-    summaryStopped: string
-    summaryEmpty: string
-    whileAway: string
-    goTo: string
-    back: string
-    ago: string
-    justNow: string
-    timer: string
-    openTimer: string
-    fullScreen: string
-    fullScreenHint: string
-    goToWorkspace: string
-  }
-  files: {
-    actions: string
-    clearFilter: string
-    copiedRelativePath: string
-    copiedCurrentPath: string
-    copyCurrentPath: string
-    copyRelativePath: string
-    directory: string
-    emptyFolder: string
-    file: string
-    fileOperationFailed: string
-    filterFolder: string
-    folder: string
-    ignored: string
-    itemCount_one: string
-    itemCount_other: string
-    loadingFiles: string
-    name: string
-    noMatches: string
-    noWorkspaceFolder: string
-    noWorkspaceFolderMessage: string
-    openFolder: string
-    path: string
-    revealInExplorer: string
-    newFile: string
-    newFolder: string
-    showHidden: string
-    hideHidden: string
-    rename: string
-    copyPath: string
-    moveToTrash: string
-    trashTitle: string
-    trashMessage: string
-    trashConfirm: string
-    entryName: string
-    nameExists: string
-    nameMissing: string
-    errorEmpty: string
-    errorInvalidSegment: string
-    errorInvalidCharacter: string
-    errorReservedName: string
-    errorTrailingDotOrSpace: string
-    errorTooLong: string
-    errorAbsolutePath: string
-    retry: string
-    size: string
-    type: string
-    editor: string
-    preview: string
-    markdownEdit: string
-    markdownSplit: string
-    markdownPreview: string
-    imageUnavailable: string
-    saved: string
-    diffSideBySide: string
-    diffInline: string
-    openDiffFile: string
-    diffLoading: string
-    diffBinary: string
-    diffTooLarge: string
-    diffNoChanges: string
-    diffStaged: string
-    diffWorkingTree: string
-    dirty: string
-    conflict: string
-    missing: string
-    unsupported: string
-    reload: string
-    overwrite: string
-  }
-  terminal: {
-    shellProfiles: string
-    command: string
-    optionalStartupCommand: string
-    refreshTerminal: string
-    restart: string
-    sshConnectionClosed: string
-    reconnect: string
-    reconnecting: string
-    wakeOnLanPreparing: string
-    wakeOnLanPacketSent: string
-    wakeOnLanHostOnline: string
-    wakeOnLanSshReady: string
-    wakeOnLanUnconfirmed: string
-    searchPlaceholder: string
-    searchNoResults: string
-    searchPrevious: string
-    searchNext: string
-    searchCaseSensitive: string
-    searchWholeWord: string
-    searchRegex: string
-    searchClose: string
-  }
-  canvas: {
-    clearSelection: string
-    showAll: string
-  }
-  board: {
-    addNote: string
-    approve: string
-    backlog: string
-    boardView: string
-    close: string
-    history: string
-    newTask: string
-    open: string
-    reject: string
-    searchHistory: string
-    workspaceBoard: string
-  }
-  update: {
-    downloading: string
-    restartToInstall: string
-    restartToInstallMessage: string
-    dismissBanner: string
-  }
-  shortcuts: {
-    focus: string
-    canvas: string
-    grid: string
-    split: string
-    toggleSidebar: string
-  }
-  ui: {
-    boardType: string
-    boardContext: string
-    boardRelated: string
-    addNote: string
-    deleteBacklogTask: string
-    copyMcpConfig: string
-    newTask: string
-    searchHistory: string
-    back: string
-    forward: string
-    reload: string
-    openExternally: string
-    webSurface: string
-    createWorkspaceContent: string
-    moveTile: string
-    resizeSplit: string
-    color: string
-    loadingNote: string
-    noteUntitled: string
-    noteEdited: string
-    noteWordCount_one: string
-    noteWordCount_other: string
-    rawState: string
-    applyJson: string
-    noItemsOpen: string
-    configureTile: string
-    focusTile: string
-    closeTile: string
-    detachTile: string
-    attachTile: string
-    hours: string
-    seconds: string
-    loadDuration: string
-    startTimer: string
-    stopTimer: string
-    resetTimer: string
-    unableToLoadDirectory: string
-    searchWorkspaceFiles: string
-    searchFiles: string
-    closeSearch: string
-    typeToSearchFiles: string
-    searching: string
-    noFilesFound: string
-    emptyFolder: string
-    shellProfiles: string
-    noteType: string
-    updates: string
-    dismissUpdateBanner: string
-    noteSuffix: string
-    closedTasks_one: string
-    closedTasks_other: string
-    taskCount_one: string
-    taskCount_other: string
-    taskFallback: string
-    boardBacklog: string
-    boardReady: string
-    boardInProgress: string
-    boardReview: string
-    boardDone: string
-    empty: string
-    tileUnavailable: string
-    loadingTile: string
-    emptyGrid: string
-    newTerminal: string
-    newBrowser: string
-    newTimer: string
-    newNote: string
-    editAction: string
-    renameAction: string
-    duplicateAction: string
-    refreshAction: string
-    muteActivity: string
-    unmuteActivity: string
-    muteNotifications: string
-    unmuteNotifications: string
-    lock: string
-    unlock: string
-    openMarkdownTile: string
-    openFileTile: string
-    copyPath: string
-    openBrowserTile: string
-    copyUrl: string
-    copyText: string
-    cut: string
-    paste: string
-    selectAll: string
-    sendToPrompt: string
-    gridFull: string
-    gridFullMessage: string
-    refreshTerminal: string
-    refreshTerminalMessage: string
-    refreshBrowser: string
-    refreshBrowserMessage: string
-    refreshNote: string
-    refreshNoteMessage: string
-    refreshTile: string
-    refreshTileMessage: string
-    captureTaskTitle: string
-    captureWork: string
-    title: string
-    task: string
-    deleteTask: string
-    deleteTaskMessage: string
-    rejectTask: string
-    rejectTaskMessage: string
-    requiredNote: string
-    show: string
-    updateReady: string
-    restartUpdateMessage: string
-    downloadingUpdate: string
-    updateFound: string
-    noteEditMode: string
-    notePreviewMode: string
-    noteSplitMode: string
-    tileTypeFile: string
-    yiraTile: string
-    tileComingSoon: string
-    saveTile: string
-    keepRunning: string
-    keepCurrent: string
-    keepEditing: string
-    keepTask: string
-    remove: string
-    updateProgress: string
-    downloadingUpdateUnknown: string
-    updateFoundUnknown: string
-    editTile: string
-    remoteSsh: string
-    configureRemoteTerminalFirst: string
-    opensshMissing: string
-    createSshTerminal: string
-    configureStatus: string
-    opensshMissingStatus: string
-    usage: string
-    unavailable: string
-    resetUnavailable: string
-    usageResets: string
-    fiveHourShort: string
-    weeklyShort: string
-    providerAgent: string
-    downloadingUpdateMessage: string
-    lockedStatus: string
-    unlockedStatus: string
-    errorStatus: string
-    richStatus: string
-    markdownStatus: string
-    taskDetails: string
-    createTask: string
-    thisTile: string
-    closeTileMessage: string
-    keepOpen: string
-    ready: string
-    missing: string
-    richNote: string
-    markdownNote: string
-    command: string
-    optionalStartupCommand: string
-    toggleZoom: string
-    focusReading: string
-  }
-}
-
-const en: TranslationResources = {
-  common: {
-    add: 'Add',
-    apply: 'Apply',
     back: 'Back',
     cancel: 'Cancel',
     close: 'Close',
     confirm: 'Confirm',
     continue: 'Continue',
-    create: 'Create',
     delete: 'Delete',
     edit: 'Edit',
-    error: 'Error',
     loading: 'Loading…',
     name: 'Name',
     none: 'None',
-    open: 'Open',
     refresh: 'Refresh',
-    remove: 'Remove',
     save: 'Save',
-    search: 'Search',
     settings: 'Settings',
-    tileCount_one: '{{count}} tile',
-    tileCount_other: '{{count}} tiles',
   },
   app: {
-    welcome: 'Welcome to {{name}}',
-    activeSurfaces: 'Active Surfaces',
     createFirstWorkspace: 'Create your first workspace',
-    emptyWorkspace: 'Create a terminal, note, browser, timer, files tile, or workspace board.',
     firstWorkspaceSetup: 'First Workspace Setup',
     newWorkspace: 'New Workspace',
-    openFolder: 'Open Folder',
     manageWorkspaces: 'Manage Workspaces',
     crashTitle: 'Something went wrong',
     crashDescription: 'The window hit an unexpected error. Terminals and agents keep running in the background; reloading the window reconnects to them.',
@@ -1328,10 +29,7 @@ const en: TranslationResources = {
   },
   sidebar: {
     workspaces: 'Workspaces',
-    workspaceCount_one: '{{count}} workspace',
-    workspaceCount_other: '{{count}} workspaces',
     emptyWorkspaces: 'Create a workspace to see it here.',
-    workspaceActions: 'Workspace actions',
     collapse: 'Collapse sidebar',
     open: 'Open sidebar',
     home: 'Home',
@@ -1383,7 +81,6 @@ const en: TranslationResources = {
     activity: 'Activity',
     openWorkspace: 'Open workspace',
     goToTerminal: 'Go to terminal',
-    emptyTitle: 'No active workspaces',
     emptyMessage: 'Open a workspace to see it here. Only workspaces visited in this session appear.',
     terminals_one: '{{count}} terminal',
     terminals_other: '{{count}} terminals',
@@ -1396,24 +93,11 @@ const en: TranslationResources = {
     windowFiveHour: '5 h window',
     windowWeekly: 'Weekly',
     tokensToday: 'Tokens today',
-    sessionsToday: 'Sessions today',
-    topModel: 'Top model',
     credits: 'Credits',
     limitReached: 'Limit reached',
     recentSessions: 'Recent sessions',
-    noUsageData: 'Usage data unavailable',
-    noTodayData: 'No data for today',
     noData: 'No data',
-    projection: 'Projection',
-    beforeReset: 'before reset',
     atReset: 'at reset',
-    hourlyTokens: 'Tokens by hour',
-    linesAdded: 'Lines added',
-    linesRemoved: 'Lines removed',
-    showDetails: 'Show details',
-    hideDetails: 'Hide details',
-    noCredits: 'None',
-    unlimitedCredits: 'Unlimited',
     no: 'No',
     context: 'Context',
     noAgentsEnabled: 'No agents enabled',
@@ -1491,7 +175,6 @@ const en: TranslationResources = {
     summary: '{{working}} working; {{needsInput}} need input; {{error}} failed; {{done}} completed; {{unread}} unreviewed output events; {{recentOutput}} terminals with recent output',
   },
   agents: {
-    title: 'Agents',
     unconfigured: 'Choose an agent provider in this workspace to view its sessions and history.',
     configureWorkspace: 'Configure workspace',
     running: 'Running sessions',
@@ -1534,7 +217,6 @@ const en: TranslationResources = {
     lastActivity: 'Last activity',
   },
   agentsView: {
-    title: 'Agents',
     worktreeKeptTitle: 'Worktree kept',
     worktreeKeptMessage: 'The worktree has changes and was kept at {{path}}.',
     worktreePathUnavailable: 'an unknown path',
@@ -1542,13 +224,8 @@ const en: TranslationResources = {
     closeActiveSessionTitle: 'Close agent session?',
     closeWorkingSessionMessage: 'The agent is still working. Closing the session interrupts it.',
     closeNeedsInputSessionMessage: 'The agent has not finished and is waiting for your input. Closing the session stops it.',
-    emptyTitle: 'No agent sessions in this view',
-    emptyDescription: 'Start a session to see its live terminal here.',
     newAgentSession: 'New agent session',
-    agentSession: 'Agent Session',
-    unknownTitle: 'Untitled session',
     closeSession: 'Close session',
-    maximizeSession: 'Maximize session',
     temporaryBadgeTitle: 'Temporary agent session. It closes with the agent and is not saved with the workspace.',
     pinSession: 'Keep as agent tile',
     pinSessionWorktreeDisabled: 'Sessions in a worktree cannot be kept as a tile',
@@ -1556,11 +233,6 @@ const en: TranslationResources = {
     pinSessionMessage: 'The session stays where it is and becomes an agent tile saved with the workspace. The agent keeps running and is not restarted. Closing the tile ends the agent.',
     pinSessionConfirm: 'Keep as tile',
     pinSessionErrorTitle: 'Could not move agent session',
-    statusWorking: 'Working',
-    statusNeedsInput: 'Needs input',
-    statusDone: 'Done',
-    statusExited: 'Exited',
-    exitedMessage: 'Session exited',
     provider: 'Provider',
     claude: 'Claude',
     codex: 'Codex',
@@ -1616,7 +288,6 @@ const en: TranslationResources = {
     worktreeKeptSharedMessage: 'Another session is still using this worktree, so it was kept at {{path}}.',
     createSession: 'Create session',
     creatingSession: 'Creating session…',
-    shortcutLabel: 'Shortcut: {{shortcut}}',
   },
   agentAlert: {
     completed: 'Finished',
@@ -1876,7 +547,6 @@ const en: TranslationResources = {
     modPanelPromptCopied: 'Prompt copied',
     showModPanelPrompt: 'Show prompt',
     backToAbout: 'Back to About',
-    configure: 'Configure',
     appThemeDescription: 'Applies to the interface and terminals that follow the application theme.',
     windowBackgroundEffect: 'Window background effect',
     windowBackgroundNone: 'None',
@@ -1909,7 +579,6 @@ const en: TranslationResources = {
     defaultStartPage: 'Default start page',
     delayTimerNativeAttention: 'Delay timer native attention',
     delayTimerNativeAttentionDescription: 'Wait 10 seconds before requesting native attention for completed timers.',
-    density: 'Density',
     language: 'Language',
     languageDescription: 'Choose the language used throughout Yira.',
     legalDocumentEnglish: 'This document is provided in English and is included in this Yira build for offline reading.',
@@ -1976,8 +645,6 @@ const en: TranslationResources = {
     agents: 'Agents',
     terminalActivity: 'Terminal activity',
     terminalActivityDescription: 'Show or hide output counters. Terminal output does not request native attention.',
-    timerNativeAttention: 'Timer native attention',
-    timerNativeAttentionDescription: 'Allow this timer to request native attention when it completes.',
     themeAndActivity: 'Theme and activity',
     tileContentFontSize: 'Tile content font size',
     tiles: 'Tiles',
@@ -2028,7 +695,6 @@ const en: TranslationResources = {
     configureSourceControl: 'Configure Source Control',
     canvas: 'Canvas',
     grid: 'Grid',
-    workspace: 'Workspace',
     workspaceName: 'Workspace name',
     workspaceSettings: 'Workspace Settings',
     workspaceType: 'Workspace type',
@@ -2067,7 +733,6 @@ const en: TranslationResources = {
     wakeOnLanInvalidBroadcast: 'Enter a valid IPv4 broadcast address.',
     terminalHistory: 'Workspace terminal history',
     agentProvider: 'Agent provider',
-    agentProviders: 'Agent providers',
     noAgentProvider: 'No agent provider',
     agentProviderHelp: 'Choose one provider for this workspace. Its arguments stay saved when you switch providers.',
     claude: 'Claude',
@@ -2109,7 +774,6 @@ const en: TranslationResources = {
     deactivateConfirm: 'Deactivate',
     deactivateWarning: 'Processes running in these terminals will be stopped.',
     gitDiffTooltip: 'Includes repositories at the workspace root, in its direct child folders, and those selected in settings. Net diff of pending commits and uncommitted changes since the common ancestor with the known remote reference (+{{additions}} −{{deletions}}). It may not represent the latest push.',
-    gitDiffUnavailable: 'Git diff unavailable for this workspace.',
   },
   workspacePanel: {
     explorer: 'Explorer',
@@ -2180,8 +844,6 @@ const en: TranslationResources = {
     treeView: 'Tree view',
     refreshAll: 'Refresh all',
     noChangedRepositories: 'No changed repositories',
-    repositories: 'repositories',
-    changed: 'changed',
     actionFetch: 'Fetch',
     actionSync: 'Sync',
     repositoriesSummary: 'Repositories ({{count}}) · {{changed}} changed',
@@ -2190,7 +852,6 @@ const en: TranslationResources = {
     remoteBranches: 'Remote',
     createBranch: "Create branch '{{name}}'",
     createBranchFrom: 'Create branch from…',
-    newBranchName: 'New branch name',
     newBranchNameFrom: 'New branch name from {{branch}}',
     branchSearchPlaceholder: 'Search branches…',
     worktreeInUse: 'in use in another worktree',
@@ -2253,32 +914,20 @@ const en: TranslationResources = {
     notifications: 'Notifications',
   },
   timer: {
-    start: 'Start',
     pause: 'Pause',
-    reset: 'Reset',
-    minutes: 'Minutes',
     resume: 'Resume',
     stop: 'Stop',
-    done: 'Done',
     addFive: '+5 min',
     addMinute: 'Add one minute',
     subtractMinute: 'Subtract one minute',
-    statusReady: 'TIMER',
-    statusRunning: 'RUNNING',
-    statusPaused: 'PAUSED',
-    statusDone: 'DONE',
     durationMinutes: '{{count}} min',
     endsAt: 'Ends at {{time}}',
     pausedRemaining: 'Paused · {{count}} min left',
-    finished: '{{count}} min session finished',
   },
   zen: {
-    label: 'ZEN',
-    toggle: 'Zen mode',
     toggleDescription: 'Other workspaces wait until the end',
     start: 'Start zen',
     stop: 'Stop zen',
-    exit: 'Exit zen mode',
     waiting: '{{count}} waiting',
     summaryCompleted: 'ZEN SESSION FINISHED',
     summaryStopped: 'ZEN SESSION STOPPED',
@@ -2288,35 +937,15 @@ const en: TranslationResources = {
     back: 'Back to work',
     ago: '{{count}} min ago',
     justNow: 'just now',
-    timer: 'Timer',
     openTimer: 'Zen timer',
     fullScreen: 'Back to full screen',
     fullScreenHint: 'Esc Esc leaves full screen',
     goToWorkspace: 'Go to workspace',
   },
   files: {
-    actions: 'Actions',
-    clearFilter: 'Clear filter',
-    copiedRelativePath: 'Copied {{path}}',
-    copiedCurrentPath: 'Copied current path',
-    copyCurrentPath: 'Copy current path',
     copyRelativePath: 'Copy relative path',
-    directory: 'Directory',
-    emptyFolder: 'Empty folder',
-    file: 'File',
     fileOperationFailed: 'File operation failed',
-    filterFolder: 'Filter folder',
-    folder: 'Folder',
-    ignored: 'Ignored',
-    itemCount_one: '{{visible}}/{{total}} item',
-    itemCount_other: '{{visible}}/{{total}} items',
-    loadingFiles: 'Loading files',
-    name: 'Name',
-    noMatches: 'No matches',
-    noWorkspaceFolder: 'No workspace folder',
-    noWorkspaceFolderMessage: 'Set a root folder in workspace settings to browse files here.',
     openFolder: 'Open folder',
-    path: 'PATH',
     revealInExplorer: 'Reveal in Explorer',
     newFile: 'New file',
     newFolder: 'New folder',
@@ -2339,10 +968,6 @@ const en: TranslationResources = {
     errorTooLong: 'The name is too long',
     errorAbsolutePath: 'The name cannot be an absolute path',
     retry: 'Retry',
-    size: 'Size',
-    type: 'Type',
-    editor: 'Editor',
-    preview: 'Preview',
     markdownEdit: 'Edit Markdown',
     markdownSplit: 'Edit and preview Markdown',
     markdownPreview: 'View rendered Markdown',
@@ -2365,11 +990,6 @@ const en: TranslationResources = {
     overwrite: 'Overwrite',
   },
   terminal: {
-    shellProfiles: 'Shell Profiles',
-    command: 'Command',
-    optionalStartupCommand: 'Optional startup command',
-    refreshTerminal: 'Refresh terminal',
-    restart: 'Restart',
     sshConnectionClosed: 'SSH connection closed',
     reconnect: 'Reconnect',
     reconnecting: 'Reconnecting…',
@@ -2392,30 +1012,24 @@ const en: TranslationResources = {
     showAll: 'Show All',
   },
   board: {
-    addNote: 'Add note',
     approve: 'Approve',
-    backlog: 'Backlog',
     boardView: 'Board View',
     close: 'Close board',
     history: 'History',
     newTask: 'New Task',
     open: 'Open board',
     reject: 'Reject',
-    searchHistory: 'Search history',
     workspaceBoard: 'Workspace Board',
   },
   update: {
     downloading: 'Yira is downloading the new version in the background.',
     restartToInstall: 'Restart to install',
-    restartToInstallMessage: 'Restart Yira to install the downloaded version.',
-    dismissBanner: 'Dismiss update banner',
   },
   shortcuts: {
     focus: 'Focus',
     canvas: 'Canvas',
     grid: 'Grid',
     split: 'Split',
-    toggleSidebar: 'Toggle sidebar',
   },
   ui: {
     boardType: 'TYPE',
@@ -2434,7 +1048,6 @@ const en: TranslationResources = {
     createWorkspaceContent: 'Create a terminal, note, browser, timer, or workspace board.',
     moveTile: 'Move tile',
     resizeSplit: 'Resize split',
-    color: 'Color',
     loadingNote: 'Loading note...',
     noteUntitled: 'Untitled',
     noteEdited: 'Edited {{time}}',
@@ -2448,12 +1061,6 @@ const en: TranslationResources = {
     closeTile: 'Close tile',
     detachTile: 'Detach tile',
     attachTile: 'Attach tile',
-    hours: 'Hours',
-    seconds: 'Seconds',
-    loadDuration: 'Load duration',
-    startTimer: 'Start timer',
-    stopTimer: 'Stop timer',
-    resetTimer: 'Reset timer',
     unableToLoadDirectory: 'Unable to load directory',
     searchWorkspaceFiles: 'Search workspace files',
     searchFiles: 'Search files',
@@ -2491,8 +1098,6 @@ const en: TranslationResources = {
     refreshAction: 'Refresh',
     muteActivity: 'Mute Activity',
     unmuteActivity: 'Unmute Activity',
-    muteNotifications: 'Mute Notifications',
-    unmuteNotifications: 'Unmute Notifications',
     lock: 'Lock',
     unlock: 'Unlock',
     openMarkdownTile: 'Open in Markdown tile',
@@ -2524,7 +1129,6 @@ const en: TranslationResources = {
     rejectTask: 'Reject task',
     rejectTaskMessage: 'Explain why "{{title}}" is returning to In Progress.',
     requiredNote: 'Required note',
-    show: 'Show',
     updateReady: 'Update {{version}} is ready',
     restartUpdateMessage: 'Restart Yira to install the downloaded version.',
     downloadingUpdate: 'Downloading update {{version}}',
@@ -2533,14 +1137,12 @@ const en: TranslationResources = {
     notePreviewMode: 'Preview',
     noteSplitMode: 'Split',
     tileTypeFile: 'File',
-    yiraTile: 'Yira Tile',
     tileComingSoon: '{{tile}} coming soon',
     saveTile: 'Save {{tile}}',
     keepRunning: 'Keep Running',
     keepCurrent: 'Keep Current',
     keepEditing: 'Keep Editing',
     keepTask: 'Keep Task',
-    remove: 'Remove',
     updateProgress: '{{percent}}% completed in the background.',
     downloadingUpdateUnknown: 'Downloading update',
     updateFoundUnknown: 'Update found',
@@ -2559,14 +1161,11 @@ const en: TranslationResources = {
     weeklyShort: 'wk.',
     providerAgent: '{{provider}} agent',
     downloadingUpdateMessage: 'The update is downloading in the background.',
-    lockedStatus: '[ LOCKED ]',
-    unlockedStatus: '[ UNLOCKED ]',
     errorStatus: '[ ERROR ]',
     richStatus: '[ RICH ]',
     markdownStatus: '[ MARKDOWN ]',
     taskDetails: 'Task Details',
     createTask: 'Create Task',
-    thisTile: 'this tile',
     closeTileMessage: 'Close "{{label}}"? Any running session or unsaved surface state may be lost.',
     keepOpen: 'Keep Open',
     ready: 'Ready',
@@ -2580,39 +1179,26 @@ const en: TranslationResources = {
   },
 }
 
-const es: TranslationResources = {
+const es: typeof en = {
   common: {
-    add: 'Añadir',
-    apply: 'Aplicar',
     back: 'Atrás',
     cancel: 'Cancelar',
     close: 'Cerrar',
     confirm: 'Confirmar',
     continue: 'Continuar',
-    create: 'Crear',
     delete: 'Eliminar',
     edit: 'Editar',
-    error: 'Error',
     loading: 'Cargando…',
     name: 'Nombre',
     none: 'Ninguno',
-    open: 'Abrir',
     refresh: 'Actualizar',
-    remove: 'Quitar',
     save: 'Guardar',
-    search: 'Buscar',
     settings: 'Configuración',
-    tileCount_one: '{{count}} panel',
-    tileCount_other: '{{count}} paneles',
   },
   app: {
-    welcome: 'Bienvenido a {{name}}',
-    activeSurfaces: 'Superficies activas',
     createFirstWorkspace: 'Crea tu primer espacio de trabajo',
-    emptyWorkspace: 'Crea una terminal, nota, navegador, temporizador, panel de archivos o tablero del espacio de trabajo.',
     firstWorkspaceSetup: 'Configuración del primer espacio de trabajo',
     newWorkspace: 'Nuevo espacio de trabajo',
-    openFolder: 'Abrir carpeta',
     manageWorkspaces: 'Administrar espacios de trabajo',
     crashTitle: 'Algo salió mal',
     crashDescription: 'La ventana tuvo un error inesperado. Las terminales y los agentes siguen corriendo en segundo plano; al recargar la ventana se vuelve a conectar a ellos.',
@@ -2622,10 +1208,7 @@ const es: TranslationResources = {
   },
   sidebar: {
     workspaces: 'Espacios de trabajo',
-    workspaceCount_one: '{{count}} espacio de trabajo',
-    workspaceCount_other: '{{count}} espacios de trabajo',
     emptyWorkspaces: 'Crea un espacio de trabajo para verlo aquí.',
-    workspaceActions: 'Acciones del espacio de trabajo',
     collapse: 'Contraer barra lateral',
     open: 'Abrir barra lateral',
     home: 'Inicio',
@@ -2677,7 +1260,6 @@ const es: TranslationResources = {
     activity: 'Actividad',
     openWorkspace: 'Abrir espacio de trabajo',
     goToTerminal: 'Ir a la terminal',
-    emptyTitle: 'Sin espacios de trabajo activos',
     emptyMessage: 'Abre un espacio de trabajo para verlo aquí. Solo aparecen los visitados en esta sesión.',
     terminals_one: '{{count}} terminal',
     terminals_other: '{{count}} terminales',
@@ -2690,24 +1272,11 @@ const es: TranslationResources = {
     windowFiveHour: 'Ventana 5 h',
     windowWeekly: 'Semanal',
     tokensToday: 'Tokens hoy',
-    sessionsToday: 'Sesiones hoy',
-    topModel: 'Modelo más usado',
     credits: 'Créditos',
     limitReached: 'Límite alcanzado',
     recentSessions: 'Sesiones recientes',
-    noUsageData: 'Sin datos de usage',
-    noTodayData: 'Sin datos de hoy',
     noData: 'Sin datos',
-    projection: 'Proyección',
-    beforeReset: 'antes del reset',
     atReset: 'al reset',
-    hourlyTokens: 'Tokens por hora',
-    linesAdded: 'Líneas añadidas',
-    linesRemoved: 'Líneas eliminadas',
-    showDetails: 'Mostrar detalle',
-    hideDetails: 'Ocultar detalle',
-    noCredits: 'Sin créditos',
-    unlimitedCredits: 'Ilimitados',
     no: 'No',
     context: 'Contexto',
     noAgentsEnabled: 'No hay agentes activados',
@@ -2785,7 +1354,6 @@ const es: TranslationResources = {
     summary: '{{working}} trabajando; {{needsInput}} requieren intervención; {{error}} con error; {{done}} finalizados; {{unread}} eventos de salida sin revisar; {{recentOutput}} terminales con salida reciente',
   },
   agentsView: {
-    title: 'Agentes',
     worktreeKeptTitle: 'Worktree conservado',
     worktreeKeptMessage: 'El worktree tiene cambios y se conservó en {{path}}.',
     worktreePathUnavailable: 'una ruta desconocida',
@@ -2793,13 +1361,8 @@ const es: TranslationResources = {
     closeActiveSessionTitle: '¿Cerrar la sesión del agente?',
     closeWorkingSessionMessage: 'El agente sigue trabajando. Cerrar la sesión lo interrumpe.',
     closeNeedsInputSessionMessage: 'El agente no terminó y está esperando tu respuesta. Cerrar la sesión lo detiene.',
-    emptyTitle: 'No hay sesiones de agentes en esta vista',
-    emptyDescription: 'Inicia una sesión para ver aquí su terminal en vivo.',
     newAgentSession: 'Nueva sesión de agente',
-    agentSession: 'Sesión de agente',
-    unknownTitle: 'Sesión sin título',
     closeSession: 'Cerrar sesión',
-    maximizeSession: 'Maximizar sesión',
     temporaryBadgeTitle: 'Sesión temporal de agente. Se cierra con el agente y no se guarda con el workspace.',
     pinSession: 'Fijar como tile de agente',
     pinSessionWorktreeDisabled: 'Las sesiones en un worktree no se pueden fijar como tile',
@@ -2807,11 +1370,6 @@ const es: TranslationResources = {
     pinSessionMessage: 'La sesión queda donde está y pasa a ser un tile de agente guardado con el workspace. El agente sigue corriendo y no se reinicia. Al cerrar el tile se termina el agente.',
     pinSessionConfirm: 'Fijar',
     pinSessionErrorTitle: 'No se pudo mover la sesión del agente',
-    statusWorking: 'Trabajando',
-    statusNeedsInput: 'Requiere intervención',
-    statusDone: 'Terminada',
-    statusExited: 'Finalizada',
-    exitedMessage: 'La sesión terminó',
     provider: 'Proveedor',
     claude: 'Claude',
     codex: 'Codex',
@@ -2867,7 +1425,6 @@ const es: TranslationResources = {
     worktreeKeptSharedMessage: 'Otra sesión sigue usando este worktree, así que se conservó en {{path}}.',
     createSession: 'Crear sesión',
     creatingSession: 'Creando sesión…',
-    shortcutLabel: 'Atajo: {{shortcut}}',
   },
   agentAlert: {
     completed: 'Terminó',
@@ -2927,7 +1484,6 @@ const es: TranslationResources = {
     actionRunScript: 'Ejecutar {{name}}',
   },
   agents: {
-    title: 'Agentes',
     unconfigured: 'Elige un proveedor de agente en este espacio de trabajo para ver sus sesiones e historial.',
     configureWorkspace: 'Configurar espacio de trabajo',
     running: 'Sesiones activas',
@@ -3170,7 +1726,6 @@ const es: TranslationResources = {
     modPanelPromptCopied: 'Prompt copiado',
     showModPanelPrompt: 'Ver prompt',
     backToAbout: 'Volver a Acerca de',
-    configure: 'Configurar',
     appThemeDescription: 'Se aplica a la interfaz y a las terminales que siguen el tema de la aplicación.',
     windowBackgroundEffect: 'Efecto de fondo de ventana',
     windowBackgroundNone: 'Ninguno',
@@ -3203,7 +1758,6 @@ const es: TranslationResources = {
     defaultStartPage: 'Página de inicio predeterminada',
     delayTimerNativeAttention: 'Demorar atención nativa de temporizadores',
     delayTimerNativeAttentionDescription: 'Espera 10 segundos antes de solicitar atención nativa para temporizadores completados.',
-    density: 'Densidad',
     language: 'Idioma',
     languageDescription: 'Elige el idioma que se usa en Yira.',
     legalDocumentEnglish: 'Este documento está disponible en inglés y está incluido en esta versión de Yira para lectura sin conexión.',
@@ -3270,8 +1824,6 @@ const es: TranslationResources = {
     agents: 'Agentes',
     terminalActivity: 'Actividad de terminal',
     terminalActivityDescription: 'Muestra u oculta los contadores de salida. La salida de terminal no solicita atención nativa.',
-    timerNativeAttention: 'Atención nativa del temporizador',
-    timerNativeAttentionDescription: 'Permite que este temporizador solicite atención nativa cuando termine.',
     themeAndActivity: 'Tema y actividad',
     tileContentFontSize: 'Tamaño de fuente del contenido del panel',
     tiles: 'Paneles',
@@ -3322,7 +1874,6 @@ const es: TranslationResources = {
     configureSourceControl: 'Configurar Source Control',
     canvas: 'Lienzo',
     grid: 'Cuadrícula',
-    workspace: 'Espacio de trabajo',
     workspaceName: 'Nombre del espacio de trabajo',
     workspaceSettings: 'Configuración del espacio de trabajo',
     workspaceType: 'Tipo de espacio de trabajo',
@@ -3361,7 +1912,6 @@ const es: TranslationResources = {
     wakeOnLanInvalidBroadcast: 'Escribe una dirección broadcast IPv4 válida.',
     terminalHistory: 'Historial de terminal del espacio de trabajo',
     agentProvider: 'Proveedor de agente',
-    agentProviders: 'Proveedores de agentes',
     noAgentProvider: 'Sin proveedor de agente',
     agentProviderHelp: 'Elige un proveedor para este espacio de trabajo. Sus argumentos se conservan al cambiar de proveedor.',
     claude: 'Claude',
@@ -3403,7 +1953,6 @@ const es: TranslationResources = {
     deactivateConfirm: 'Desactivar',
     deactivateWarning: 'Se detendrán los procesos que corren en estas terminales.',
     gitDiffTooltip: 'Incluye los repositorios de la raíz, de las carpetas hijas directas y los seleccionados en la configuración. Diff neto de commits pendientes y cambios sin commit desde el ancestro común con la referencia remota conocida (+{{additions}} −{{deletions}}). Puede no representar el último push.',
-    gitDiffUnavailable: 'El diff de Git no está disponible para este espacio de trabajo.',
   },
   workspacePanel: {
     explorer: 'Explorador',
@@ -3474,8 +2023,6 @@ const es: TranslationResources = {
     treeView: 'Vista de árbol',
     refreshAll: 'Actualizar todo',
     noChangedRepositories: 'No hay repositorios con cambios',
-    repositories: 'repositorios',
-    changed: 'con cambios',
     actionFetch: 'Obtener',
     actionSync: 'Sincronizar',
     repositoriesSummary: 'Repositorios ({{count}}) · {{changed}} con cambios',
@@ -3484,7 +2031,6 @@ const es: TranslationResources = {
     remoteBranches: 'Remotos',
     createBranch: "Crear branch '{{name}}'",
     createBranchFrom: 'Crear branch desde…',
-    newBranchName: 'Nombre del nuevo branch',
     newBranchNameFrom: 'Nombre del nuevo branch desde {{branch}}',
     branchSearchPlaceholder: 'Buscar branches…',
     worktreeInUse: 'en uso en otro worktree',
@@ -3547,32 +2093,20 @@ const es: TranslationResources = {
     notifications: 'Notificaciones',
   },
   timer: {
-    start: 'Iniciar',
     pause: 'Pausar',
-    reset: 'Restablecer',
-    minutes: 'Minutos',
     resume: 'Seguir',
     stop: 'Detener',
-    done: 'Listo',
     addFive: '+5 min',
     addMinute: 'Sumar un minuto',
     subtractMinute: 'Restar un minuto',
-    statusReady: 'TIMER',
-    statusRunning: 'EN CURSO',
-    statusPaused: 'EN PAUSA',
-    statusDone: 'TERMINADO',
     durationMinutes: '{{count}} min',
     endsAt: 'Termina a las {{time}}',
     pausedRemaining: 'En pausa · quedan {{count}} min',
-    finished: 'Sesión de {{count}} min terminada',
   },
   zen: {
-    label: 'ZEN',
-    toggle: 'Modo zen',
     toggleDescription: 'Los otros workspaces esperan al final',
     start: 'Iniciar zen',
     stop: 'Detener zen',
-    exit: 'Salir del modo zen',
     waiting: '{{count}} en espera',
     summaryCompleted: 'SESIÓN ZEN TERMINADA',
     summaryStopped: 'SESIÓN ZEN DETENIDA',
@@ -3582,35 +2116,15 @@ const es: TranslationResources = {
     back: 'Volver al trabajo',
     ago: 'hace {{count}} min',
     justNow: 'recién',
-    timer: 'Timer',
     openTimer: 'Timer zen',
     fullScreen: 'Volver a pantalla completa',
     fullScreenHint: 'Esc Esc sale de pantalla completa',
     goToWorkspace: 'Ir al workspace',
   },
   files: {
-    actions: 'Acciones',
-    clearFilter: 'Limpiar filtro',
-    copiedRelativePath: 'Se copió {{path}}',
-    copiedCurrentPath: 'Ruta actual copiada',
-    copyCurrentPath: 'Copiar ruta actual',
     copyRelativePath: 'Copiar ruta relativa',
-    directory: 'Directorio',
-    emptyFolder: 'Carpeta vacía',
-    file: 'Archivo',
     fileOperationFailed: 'La operación de archivo falló',
-    filterFolder: 'Filtrar carpeta',
-    folder: 'Carpeta',
-    ignored: 'Ignorados',
-    itemCount_one: '{{visible}}/{{total}} elemento',
-    itemCount_other: '{{visible}}/{{total}} elementos',
-    loadingFiles: 'Cargando archivos',
-    name: 'Nombre',
-    noMatches: 'Sin coincidencias',
-    noWorkspaceFolder: 'Sin carpeta de espacio de trabajo',
-    noWorkspaceFolderMessage: 'Define una carpeta raíz en la configuración del espacio de trabajo para explorar archivos aquí.',
     openFolder: 'Abrir carpeta',
-    path: 'RUTA',
     revealInExplorer: 'Mostrar en el explorador',
     newFile: 'Nuevo archivo',
     newFolder: 'Nueva carpeta',
@@ -3633,10 +2147,6 @@ const es: TranslationResources = {
     errorTooLong: 'El nombre es demasiado largo',
     errorAbsolutePath: 'El nombre no puede ser una ruta absoluta',
     retry: 'Reintentar',
-    size: 'Tamaño',
-    type: 'Tipo',
-    editor: 'Editor',
-    preview: 'Vista previa',
     markdownEdit: 'Editar Markdown',
     markdownSplit: 'Editar y previsualizar Markdown',
     markdownPreview: 'Ver Markdown renderizado',
@@ -3659,11 +2169,6 @@ const es: TranslationResources = {
     overwrite: 'Sobrescribir',
   },
   terminal: {
-    shellProfiles: 'Perfiles de shell',
-    command: 'Comando',
-    optionalStartupCommand: 'Comando de inicio opcional',
-    refreshTerminal: 'Actualizar terminal',
-    restart: 'Reiniciar',
     sshConnectionClosed: 'Conexión SSH cerrada',
     reconnect: 'Reconectar',
     reconnecting: 'Reconectando…',
@@ -3686,30 +2191,24 @@ const es: TranslationResources = {
     showAll: 'Mostrar todo',
   },
   board: {
-    addNote: 'Añadir nota',
     approve: 'Aprobar',
-    backlog: 'Pendientes',
     boardView: 'Vista de tablero',
     close: 'Cerrar tablero',
     history: 'Historial',
     newTask: 'Nueva tarea',
     open: 'Abrir tablero',
     reject: 'Rechazar',
-    searchHistory: 'Buscar en el historial',
     workspaceBoard: 'Tablero del espacio de trabajo',
   },
   update: {
     downloading: 'Yira está descargando la nueva versión en segundo plano.',
     restartToInstall: 'Reiniciar para instalar',
-    restartToInstallMessage: 'Reinicia Yira para instalar la versión descargada.',
-    dismissBanner: 'Descartar aviso de actualización',
   },
   shortcuts: {
     focus: 'Enfocar',
     canvas: 'Lienzo',
     grid: 'Cuadrícula',
     split: 'Dividir',
-    toggleSidebar: 'Alternar barra lateral',
   },
   ui: {
     boardType: 'TIPO',
@@ -3728,7 +2227,6 @@ const es: TranslationResources = {
     createWorkspaceContent: 'Crea una terminal, una nota, un navegador, un temporizador o un tablero del espacio de trabajo.',
     moveTile: 'Mover panel',
     resizeSplit: 'Cambiar tamaño de la división',
-    color: 'Color',
     loadingNote: 'Cargando nota...',
     noteUntitled: 'Sin título',
     noteEdited: 'Editado {{time}}',
@@ -3742,12 +2240,6 @@ const es: TranslationResources = {
     closeTile: 'Cerrar panel',
     detachTile: 'Separar panel',
     attachTile: 'Acoplar panel',
-    hours: 'Horas',
-    seconds: 'Segundos',
-    loadDuration: 'Cargar duración',
-    startTimer: 'Iniciar temporizador',
-    stopTimer: 'Detener temporizador',
-    resetTimer: 'Restablecer temporizador',
     unableToLoadDirectory: 'No se pudo cargar la carpeta',
     searchWorkspaceFiles: 'Buscar archivos del espacio de trabajo',
     searchFiles: 'Buscar archivos',
@@ -3785,8 +2277,6 @@ const es: TranslationResources = {
     refreshAction: 'Actualizar',
     muteActivity: 'Silenciar actividad',
     unmuteActivity: 'Reactivar actividad',
-    muteNotifications: 'Silenciar notificaciones',
-    unmuteNotifications: 'Reactivar notificaciones',
     lock: 'Bloquear',
     unlock: 'Desbloquear',
     openMarkdownTile: 'Abrir en un panel Markdown',
@@ -3818,7 +2308,6 @@ const es: TranslationResources = {
     rejectTask: 'Rechazar tarea',
     rejectTaskMessage: 'Explica por qué "{{title}}" vuelve a En curso.',
     requiredNote: 'Nota obligatoria',
-    show: 'Mostrar',
     updateReady: 'La actualización {{version}} está lista',
     restartUpdateMessage: 'Reinicia Yira para instalar la versión descargada.',
     downloadingUpdate: 'Descargando la actualización {{version}}',
@@ -3827,14 +2316,12 @@ const es: TranslationResources = {
     notePreviewMode: 'Vista previa',
     noteSplitMode: 'Dividir',
     tileTypeFile: 'Archivo',
-    yiraTile: 'Panel de Yira',
     tileComingSoon: '{{tile}} estará disponible próximamente',
     saveTile: 'Guardar {{tile}}',
     keepRunning: 'Seguir ejecutando',
     keepCurrent: 'Conservar actual',
     keepEditing: 'Seguir editando',
     keepTask: 'Conservar tarea',
-    remove: 'Quitar',
     updateProgress: '{{percent}}% completado en segundo plano.',
     downloadingUpdateUnknown: 'Descargando actualización',
     updateFoundUnknown: 'Se encontró una actualización',
@@ -3853,14 +2340,11 @@ const es: TranslationResources = {
     weeklyShort: 'sem.',
     providerAgent: 'agente de {{provider}}',
     downloadingUpdateMessage: 'La actualización se está descargando en segundo plano.',
-    lockedStatus: '[ BLOQUEADO ]',
-    unlockedStatus: '[ DESBLOQUEADO ]',
     errorStatus: '[ ERROR ]',
     richStatus: '[ FORMATO ]',
     markdownStatus: '[ MARKDOWN ]',
     taskDetails: 'Detalles de la tarea',
     createTask: 'Crear tarea',
-    thisTile: 'este panel',
     closeTileMessage: '¿Cerrar "{{label}}"? Se podría perder una sesión en curso o el estado de una superficie sin guardar.',
     keepOpen: 'Mantener abierto',
     ready: 'Disponible',
@@ -3874,9 +2358,7 @@ const es: TranslationResources = {
   },
 }
 
-export const resources: Record<SupportedLanguage, { translation: TranslationResources }> = {
+export const resources: Record<SupportedLanguage, { translation: typeof en }> = {
   en: { translation: en },
   es: { translation: es },
 }
-
-export type TranslationKeyResources = typeof en
