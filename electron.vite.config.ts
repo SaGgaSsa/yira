@@ -69,7 +69,7 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron/renderer',
             modulePreload: false,
-            minify: 'esbuild',
+            minify: true,
             reportCompressedSize: false,
           },
           optimizeDeps: {
