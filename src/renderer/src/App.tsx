@@ -58,11 +58,11 @@ import {
   type CanvasState,
   type GridWorkspaceState,
   type Workspace,
+  type WorkspaceConfig,
   type WorkspaceMetadata,
   type WorkspaceScript,
   type ViewMode,
   type SplitPanelId,
-  type SplitViewState,
   type WorkspaceManagementEntry,
   type WorkspaceType,
 } from '@shared/types'
@@ -73,11 +73,7 @@ import {
   reconcileGridStateWithSharedTiles,
 } from '@shared/workspaceTypeSwitch'
 import { getBoardReviewCount } from '@shared/board'
-import {
-  isAgentSessionTile,
-  stripAgentSessionTilesFromCanvasState,
-  stripAgentSessionTilesFromGridState,
-} from './utils/agentSessionTiles'
+import { isAgentSessionTile } from './utils/agentSessionTiles'
 import { AgentSessionTileContext, type AgentSessionTileActions } from './components/AgentSessionTileContext'
 import { getAgentSessionSurface, selectRestoredAgentSessions } from './utils/activityPalette'
 import { formatAccelerator } from '@/utils/shortcutCatalog'
@@ -86,7 +82,8 @@ import type { CommandPaletteSessionAction } from './components/CommandPalette'
 import { sanitizeAgentCwd } from './utils/agentPanel'
 import { getAttachedTiles, isTileDetached, selectFloatingTileWindowOpenRequests } from '@shared/floatingTiles'
 import { refreshGridTileContent } from './utils/gridTileRefresh'
-import { DEFAULT_SPLIT_ORIENTATION, canDropTileInSplit, placeTileBeside, placeTilesSideBySide, showTileInSplitPanel, toggleSplitOrientation } from './utils/splitViewState'
+import { areSplitViewStatesEqual, canDropTileInSplit, normalizeSplitViewForTiles, placeTileBeside, placeTilesSideBySide, showTileInSplitPanel, toggleSplitOrientation } from './utils/splitViewState'
+import { createCanvasSnapshot, createEmptyCanvasState, createGridSnapshot } from './utils/workspaceSnapshot'
 import { getActiveWindowTitle, getVisibleActiveTileId } from './utils/windowTitle'
 import { getAgentSessionTitles } from './utils/terminalDisplayTitle'
 import {
@@ -144,153 +141,32 @@ const EMPTY_BOARD_STATE: BoardState = {
   tasks: [],
 }
 
-function createEmptyCanvasState(): CanvasState {
+// Factories, so every reset and dialog gets its own objects.
+function createEmptyWorkspaceConfig(): WorkspaceConfig {
   return {
-    tiles: [],
-    viewport: { tx: 0, ty: 0, zoom: 1 },
-    nextZIndex: 1,
-    focusedTileId: null,
-    viewMode: 'fullview',
-    fullviewActiveTileId: null,
-    boardVisible: true,
-    splitViewState: {
-      leftTileIds: [],
-      rightTileIds: [],
-      activeLeftTileId: null,
-      activeRightTileId: null,
-      focusedPanel: 'left',
-      orientation: DEFAULT_SPLIT_ORIENTATION,
-    },
+    type: 'canvas',
+    workspacePanelOpen: true,
+    sourceControlViewMode: 'list',
+    sourceControlRepositoryPaths: [],
+    agentProviders: createDefaultAgentProvidersConfig(),
   }
 }
 
-type CanvasSnapshotSource = Pick<
-  ReturnType<typeof useCanvasStore.getState>,
-  'tiles' | 'viewport' | 'nextZIndex' | 'focusedTileId' | 'viewMode' | 'fullviewActiveTileId' | 'boardVisible' | 'splitViewState'
->
-type GridSnapshotSource = Pick<ReturnType<typeof useCanvasStore.getState>, 'tiles' | 'nextZIndex' | 'focusedTileId' | 'viewMode' | 'fullviewActiveTileId' | 'boardVisible' | 'gridViewState' | 'splitViewState'>
-
-// Temporary agent session tiles live only while their session runs, so they are never saved.
-function createCanvasSnapshot(source: CanvasSnapshotSource): CanvasState {
-  return stripAgentSessionTilesFromCanvasState({
-    tiles: source.tiles.map((tile) => ({ ...tile })),
-    viewport: { ...source.viewport },
-    nextZIndex: source.nextZIndex,
-    focusedTileId: source.focusedTileId,
-    viewMode: source.viewMode,
-    fullviewActiveTileId: source.fullviewActiveTileId,
-    boardVisible: source.boardVisible,
-    splitViewState: {
-      ...source.splitViewState,
-      leftTileIds: [...source.splitViewState.leftTileIds],
-      rightTileIds: [...source.splitViewState.rightTileIds],
-    },
-  })
-}
-
-function createGridSnapshot(source: GridSnapshotSource): GridWorkspaceState {
-  return stripAgentSessionTilesFromGridState({
-    tiles: source.tiles.map((tile) => ({ ...tile })),
-    nextZIndex: source.nextZIndex,
-    focusedTileId: source.focusedTileId,
-    viewMode: source.viewMode === 'fullview' || source.viewMode === 'splitview' ? source.viewMode : 'gridview',
-    splitViewState: {
-      ...source.splitViewState,
-      leftTileIds: [...source.splitViewState.leftTileIds],
-      rightTileIds: [...source.splitViewState.rightTileIds],
-    },
-    fullviewActiveTileId: source.fullviewActiveTileId,
-    boardVisible: source.boardVisible,
-    gridViewState: {
-      rootNode: source.gridViewState.rootNode ? JSON.parse(JSON.stringify(source.gridViewState.rootNode)) as GridWorkspaceState['gridViewState']['rootNode'] : null,
-    },
-  })
-}
-
-function buildInitialSplitViewState(tiles: TileState[], activeTileId: string | null): SplitViewState {
-  if (tiles.length < 2) {
-    return {
-      leftTileIds: [],
-      rightTileIds: [],
-      activeLeftTileId: null,
-      activeRightTileId: null,
-      focusedPanel: 'left',
-      orientation: DEFAULT_SPLIT_ORIENTATION,
-    }
-  }
-
-  const ordered = tiles.slice().sort((a, b) => b.zIndex - a.zIndex)
-  const existingIds = new Set(ordered.map((tile) => tile.id))
-  const leftActiveId = activeTileId && existingIds.has(activeTileId)
-    ? activeTileId
-    : ordered[0]?.id ?? null
-  const rightTileIds = ordered.map((tile) => tile.id).filter((tileId) => tileId !== leftActiveId)
-
+function createEmptyWorkspaceDialogValue(
+  extra: Pick<WorkspaceDialogValue, 'customScripts'> = {},
+): WorkspaceDialogValue {
   return {
-    leftTileIds: leftActiveId ? [leftActiveId] : [],
-    rightTileIds,
-    activeLeftTileId: leftActiveId,
-    activeRightTileId: rightTileIds[0] ?? null,
-    focusedPanel: 'left',
-    orientation: DEFAULT_SPLIT_ORIENTATION,
+    type: 'canvas',
+    name: '',
+    rootFolderPath: '',
+    initialCommand: '',
+    terminalHistoryEnabled: true,
+    remoteTerminal: { host: '', user: '' },
+    agentProvider: undefined,
+    agentProviders: createDefaultAgentProvidersConfig(),
+    sourceControlRepositoryPaths: [],
+    ...extra,
   }
-}
-
-function normalizeSplitViewForTiles(
-  splitViewState: SplitViewState,
-  tiles: TileState[],
-  activeTileId: string | null,
-): SplitViewState {
-  const existingIds = new Set(tiles.map((tile) => tile.id))
-  const seen = new Set<string>()
-  const cleanIds = (ids: string[]) => ids.filter((tileId) => {
-    if (!existingIds.has(tileId) || seen.has(tileId)) return false
-    seen.add(tileId)
-    return true
-  })
-  const leftTileIds = cleanIds(splitViewState.leftTileIds)
-  const rightTileIds = cleanIds(splitViewState.rightTileIds)
-  const missingTileIds = tiles.map((tile) => tile.id).filter((tileId) => !seen.has(tileId))
-  const missingActiveId = activeTileId && missingTileIds.includes(activeTileId)
-    ? activeTileId
-    : null
-  const missingInactiveIds = missingTileIds.filter((tileId) => tileId !== missingActiveId)
-
-  if (leftTileIds.length === 0 || rightTileIds.length === 0) {
-    return {
-      ...buildInitialSplitViewState(tiles, activeTileId),
-      orientation: splitViewState.orientation,
-    }
-  }
-
-  const nextLeftTileIds = missingActiveId
-    ? [missingActiveId, ...leftTileIds]
-    : leftTileIds
-  const nextRightTileIds = [...rightTileIds, ...missingInactiveIds]
-
-  return {
-    leftTileIds: nextLeftTileIds,
-    rightTileIds: nextRightTileIds,
-    activeLeftTileId: missingActiveId ?? (splitViewState.activeLeftTileId && nextLeftTileIds.includes(splitViewState.activeLeftTileId)
-      ? splitViewState.activeLeftTileId
-      : nextLeftTileIds[0] ?? null),
-    activeRightTileId: splitViewState.activeRightTileId && nextRightTileIds.includes(splitViewState.activeRightTileId)
-      ? splitViewState.activeRightTileId
-      : nextRightTileIds[0] ?? null,
-    focusedPanel: splitViewState.focusedPanel === 'right' ? 'right' : 'left',
-    orientation: splitViewState.orientation,
-  }
-}
-
-function areSplitViewStatesEqual(a: SplitViewState, b: SplitViewState): boolean {
-  return a.focusedPanel === b.focusedPanel &&
-    a.orientation === b.orientation &&
-    a.activeLeftTileId === b.activeLeftTileId &&
-    a.activeRightTileId === b.activeRightTileId &&
-    a.leftTileIds.length === b.leftTileIds.length &&
-    a.rightTileIds.length === b.rightTileIds.length &&
-    a.leftTileIds.every((tileId, index) => tileId === b.leftTileIds[index]) &&
-    a.rightTileIds.every((tileId, index) => tileId === b.rightTileIds[index])
 }
 
 type PromptDialogState = {
@@ -864,6 +740,21 @@ function AppContent(): React.ReactElement {
     [],
   )
 
+  const clearAutosave = useCallback((): boolean => {
+    if (!autosaveTimerRef.current) return false
+
+    clearTimeout(autosaveTimerRef.current)
+    autosaveTimerRef.current = null
+    return true
+  }, [])
+
+  // Leaves the store without a workspace. The skip flag must be set before the store changes.
+  const resetWorkspaceStore = useCallback(() => {
+    skipNextAutosaveRef.current = true
+    setWorkspace('', '', createEmptyWorkspaceConfig())
+    restoreState(createEmptyCanvasState())
+  }, [restoreState, setWorkspace])
+
   const markWorkspaceSessionActive = useCallback((workspaceId: string) => {
     setSessionActiveWorkspaceIds((current) => {
       if (current.has(workspaceId)) return current
@@ -927,15 +818,12 @@ function AppContent(): React.ReactElement {
     }
 
     await windowBufferRegistry.flush()
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-      autosaveTimerRef.current = null
-    }
+    clearAutosave()
     const state = useCanvasStore.getState()
     if (state.activeWorkspaceId) {
       await saveToDisk(state.activeWorkspaceId, state.activeWorkspaceConfig.type)
     }
-  }), [saveToDisk])
+  }), [clearAutosave, saveToDisk])
 
   const activateWorkspace = useCallback(async (
     workspace: Pick<Workspace, 'id' | 'name' | 'config'> | null,
@@ -947,10 +835,7 @@ function AppContent(): React.ReactElement {
 
     const transitionId = ++workspaceTransitionRef.current
 
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-      autosaveTimerRef.current = null
-    }
+    clearAutosave()
 
     const currentState = useCanvasStore.getState()
     const currentWorkspaceId = currentState.activeWorkspaceId
@@ -989,9 +874,7 @@ function AppContent(): React.ReactElement {
     }
 
     // Changes made while the next workspace was loading are still waiting for the debounce.
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-      autosaveTimerRef.current = null
+    if (clearAutosave()) {
       if (options?.persistCurrent !== false && currentWorkspaceId && currentWorkspaceId !== workspace.id
         && useCanvasStore.getState().activeWorkspaceId === currentWorkspaceId) {
         void saveToDisk(currentWorkspaceId)
@@ -1040,7 +923,7 @@ function AppContent(): React.ReactElement {
     }
 
     clearWorkspaceAttentionCount(workspace.id)
-  }, [clearWorkspaceAttentionCount, focusTile, markWorkspaceSessionActive, registry, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk, selectTiles, setFullviewActiveTileId, setViewMode, updateWorkspaceAttentionCount])
+  }, [clearAutosave, clearWorkspaceAttentionCount, focusTile, markWorkspaceSessionActive, registry, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk, selectTiles, setFullviewActiveTileId, setViewMode, updateWorkspaceAttentionCount])
 
   const recordWorkspaceSelection = useCallback((workspaceId: string) => {
     void window.electron.workspace.recordSelection(workspaceId)
@@ -1125,15 +1008,7 @@ function AppContent(): React.ReactElement {
     refreshWorkspaceMetadata().then((list) => {
       console.log('[App] Workspaces:', list)
 
-      skipNextAutosaveRef.current = true
-      setWorkspace('', '', {
-        type: 'canvas',
-        workspacePanelOpen: true,
-        sourceControlViewMode: 'list',
-        sourceControlRepositoryPaths: [],
-        agentProviders: createDefaultAgentProvidersConfig(),
-      })
-      restoreState(createEmptyCanvasState())
+      resetWorkspaceStore()
       setBoardState(EMPTY_BOARD_STATE)
       setHomeOpen(true)
 
@@ -1148,18 +1023,7 @@ function AppContent(): React.ReactElement {
           confirmLabel: dialogCopy.confirmLabel,
           canCancel: false,
           typeEditable: true,
-          value: {
-            name: '',
-            type: 'canvas',
-            rootFolderPath: '',
-            initialCommand: '',
-            customScripts: [],
-            terminalHistoryEnabled: true,
-            remoteTerminal: { host: '', user: '' },
-            agentProvider: undefined,
-            agentProviders: createDefaultAgentProvidersConfig(),
-            sourceControlRepositoryPaths: [],
-          },
+          value: createEmptyWorkspaceDialogValue({ customScripts: [] }),
         },
       })
     }).catch((err) => console.error('[App] Error loading workspaces:', err))
@@ -1169,7 +1033,7 @@ function AppContent(): React.ReactElement {
     }).catch((err) => console.error('[App] Error loading shell profiles:', err))
     window.electron.terminal.sshAvailable().then(setRemoteSshAvailable)
       .catch((err) => console.error('[App] Error checking SSH client:', err))
-  }, [refreshWorkspaceMetadata, restoreState, setProfiles, setWorkspace])
+  }, [refreshWorkspaceMetadata, resetWorkspaceStore, setProfiles])
 
   const switchWorkspace = useCallback(
     (workspace: WorkspaceMetadata) => {
@@ -1188,10 +1052,7 @@ function AppContent(): React.ReactElement {
     const currentType = state.activeWorkspaceConfig.type
     if (!workspaceId || currentType === nextType) return
 
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-      autosaveTimerRef.current = null
-    }
+    clearAutosave()
 
     // Session tiles come back from the running sessions once the new type is active.
     const sharedTiles = state.tiles
@@ -1230,20 +1091,20 @@ function AppContent(): React.ReactElement {
     }
     restoreWorkspaceState(workspaceId, updatedWorkspace.name, restoredConfig, restoredState)
     await window.electron.canvas.save(workspaceId, restoredState, nextType)
-  }, [restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk])
+  }, [clearAutosave, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk])
 
   // Auto-save (debounced)
   const scheduleSave = useCallback(() => {
     if (!activeWorkspaceId) return
 
-    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current)
+    clearAutosave()
     autosaveTimerRef.current = setTimeout(() => {
       autosaveTimerRef.current = null
       // saveToDisk reads the live store, which may already hold another workspace.
       if (useCanvasStore.getState().activeWorkspaceId !== activeWorkspaceId) return
       void saveToDisk(activeWorkspaceId)
     }, 500)
-  }, [activeWorkspaceId, saveToDisk])
+  }, [activeWorkspaceId, clearAutosave, saveToDisk])
 
   useEffect(() => {
     if (!activeWorkspaceId) return
@@ -1362,10 +1223,7 @@ function AppContent(): React.ReactElement {
     if (state.activeWorkspaceId !== workspaceId) return false
 
     const transitionId = ++workspaceTransitionRef.current
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current)
-      autosaveTimerRef.current = null
-    }
+    clearAutosave()
 
     await saveToDisk(workspaceId, state.activeWorkspaceConfig.type)
     if (transitionId !== workspaceTransitionRef.current
@@ -1376,23 +1234,15 @@ function AppContent(): React.ReactElement {
       || useCanvasStore.getState().activeWorkspaceId !== workspaceId) return false
 
     floatingRestoreRef.current = { workspaceId: null, detachedTileIds: new Set() }
-    skipNextAutosaveRef.current = true
     setBoardState(EMPTY_BOARD_STATE)
-    setWorkspace('', '', {
-      type: 'canvas',
-      workspacePanelOpen: true,
-      sourceControlViewMode: 'list',
-      sourceControlRepositoryPaths: [],
-      agentProviders: createDefaultAgentProvidersConfig(),
-    })
-    restoreState(createEmptyCanvasState())
+    resetWorkspaceStore()
     agentsView.closeSessionDialog()
     setActivityOpen(false)
     setShowProfilePicker(false)
     setShowNotePicker(false)
     setHomeOpen(true)
     return true
-  }, [agentsView.closeSessionDialog, restoreState, saveToDisk, setWorkspace])
+  }, [agentsView.closeSessionDialog, clearAutosave, resetWorkspaceStore, saveToDisk])
 
   const deactivateWorkspace = useCallback(async (workspace: WorkspaceMetadata) => {
     if (pendingWorkspaceDeactivationIds.has(workspace.id)) return
@@ -2264,41 +2114,21 @@ function AppContent(): React.ReactElement {
   const requestRefreshTileConfirmation = useCallback((tile: TileState) => {
     const label = tile.label ?? getTileTypeLabel(tile.type, t)
 
-    if (tile.type === 'terminal') {
-      return requestConfirm({
-        title: t('ui.refreshTerminal'),
-        message: t('ui.refreshTerminalMessage', { label }),
-        confirmLabel: t('common.refresh'),
-        cancelLabel: t('ui.keepRunning'),
-        danger: true,
-      })
-    }
-
-    if (tile.type === 'browser') {
-      return requestConfirm({
-        title: t('ui.refreshBrowser'),
-        message: t('ui.refreshBrowserMessage', { label }),
-        confirmLabel: t('common.refresh'),
-        cancelLabel: t('ui.keepCurrent'),
-      })
-    }
-
-    if (tile.type === 'note') {
-      return requestConfirm({
-        title: t('ui.refreshNote'),
-        message: t('ui.refreshNoteMessage', { label }),
-        confirmLabel: t('common.refresh'),
-        cancelLabel: t('ui.keepEditing'),
-        danger: true,
-      })
-    }
+    const [title, message, cancelLabel] = tile.type === 'terminal'
+      ? [t('ui.refreshTerminal'), t('ui.refreshTerminalMessage', { label }), t('ui.keepRunning')]
+      : tile.type === 'browser'
+        ? [t('ui.refreshBrowser'), t('ui.refreshBrowserMessage', { label }), t('ui.keepCurrent')]
+        : tile.type === 'note'
+          ? [t('ui.refreshNote'), t('ui.refreshNoteMessage', { label }), t('ui.keepEditing')]
+          : [t('ui.refreshTile'), t('ui.refreshTileMessage', { label }), t('ui.keepEditing')]
 
     return requestConfirm({
-      title: t('ui.refreshTile'),
-      message: t('ui.refreshTileMessage', { label }),
+      title,
+      message,
       confirmLabel: t('common.refresh'),
-      cancelLabel: t('ui.keepEditing'),
-      danger: true,
+      cancelLabel,
+      // Reloading a browser tile discards nothing.
+      danger: tile.type !== 'browser',
     })
   }, [requestConfirm, t])
 
@@ -2325,10 +2155,7 @@ function AppContent(): React.ReactElement {
 
     if (workspaceEditor.mode === 'create') {
       if (activeWorkspaceId) {
-        if (autosaveTimerRef.current) {
-          clearTimeout(autosaveTimerRef.current)
-          autosaveTimerRef.current = null
-        }
+        clearAutosave()
 
         await saveToDisk(activeWorkspaceId)
       }
@@ -2376,14 +2203,11 @@ function AppContent(): React.ReactElement {
       const refreshed = list.find((workspace) => workspace.id === updated.id) ?? updated
       void activateWorkspace(refreshed, { persistCurrent: false, updateMain: false })
     }
-  }, [activateWorkspace, activeWorkspaceId, refreshWorkspaceMetadata, saveToDisk, setWorkspace, workspaceEditor])
+  }, [activateWorkspace, activeWorkspaceId, clearAutosave, refreshWorkspaceMetadata, saveToDisk, setWorkspace, workspaceEditor])
 
   const handleSaveWorkspaceManagement = useCallback(async (entries: WorkspaceManagementEntry[]) => {
     if (activeWorkspaceId) {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current)
-        autosaveTimerRef.current = null
-      }
+      clearAutosave()
 
       await saveToDisk(activeWorkspaceId)
     }
@@ -2399,9 +2223,7 @@ function AppContent(): React.ReactElement {
     setShowWorkspaceManager(false)
 
     if (!result.activeWorkspace) {
-      skipNextAutosaveRef.current = true
-      setWorkspace('', '', { type: 'canvas', workspacePanelOpen: true, sourceControlViewMode: 'list', sourceControlRepositoryPaths: [], agentProviders: createDefaultAgentProvidersConfig() })
-      restoreState(createEmptyCanvasState())
+      resetWorkspaceStore()
       const dialogCopy = getWorkspaceDialogCopy('first', t)
       setWorkspaceEditor({
         mode: 'create',
@@ -2411,17 +2233,7 @@ function AppContent(): React.ReactElement {
           confirmLabel: dialogCopy.confirmLabel,
           canCancel: false,
           typeEditable: true,
-          value: {
-            name: '',
-            type: 'canvas',
-            rootFolderPath: '',
-            initialCommand: '',
-            terminalHistoryEnabled: true,
-            remoteTerminal: { host: '', user: '' },
-            agentProvider: undefined,
-            agentProviders: createDefaultAgentProvidersConfig(),
-            sourceControlRepositoryPaths: [],
-          },
+          value: createEmptyWorkspaceDialogValue(),
         },
       })
       return
@@ -2433,7 +2245,7 @@ function AppContent(): React.ReactElement {
     }
 
     await activateWorkspace(result.activeWorkspace, { persistCurrent: false, updateMain: false })
-  }, [activeWorkspaceId, activateWorkspace, pruneSessionActiveWorkspaceIds, pruneWorkspaceAttentionCounts, registry, restoreState, saveToDisk, setWorkspace, t])
+  }, [activeWorkspaceId, activateWorkspace, clearAutosave, pruneSessionActiveWorkspaceIds, pruneWorkspaceAttentionCounts, registry, resetWorkspaceStore, saveToDisk, setWorkspace, t])
 
   const openCreateWorkspaceDialog = useCallback(() => {
     const dialogCopy = getWorkspaceDialogCopy('new', t)
@@ -2444,18 +2256,7 @@ function AppContent(): React.ReactElement {
         eyebrow: dialogCopy.eyebrow,
         confirmLabel: dialogCopy.confirmLabel,
         typeEditable: true,
-        value: {
-          type: 'canvas',
-          name: '',
-          rootFolderPath: '',
-          initialCommand: '',
-          customScripts: [],
-          terminalHistoryEnabled: true,
-          remoteTerminal: { host: '', user: '' },
-          agentProvider: undefined,
-          agentProviders: createDefaultAgentProvidersConfig(),
-          sourceControlRepositoryPaths: [],
-        },
+        value: createEmptyWorkspaceDialogValue({ customScripts: [] }),
       },
     })
   }, [t])
