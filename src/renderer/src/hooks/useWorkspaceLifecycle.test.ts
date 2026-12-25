@@ -383,7 +383,49 @@ test('changes nothing in the store when the type change is refused', async () =>
   assert.equal(metadata.find((entry) => entry.id === 'one')?.config.type, 'canvas')
 })
 
-test('keeps the workspace the user moved to while the type change was pending', { todo: 'type switch restores a workspace the user already left' }, async () => {
+/** "two" stays on screen, and "one" finishes its type change on disk only. */
+function assertLeftAsGrid(): void {
+  assert.equal(activeId(), 'two')
+  assert.deepEqual(storeTileIds(), ['two-1', 'two-2'])
+  assert.equal(useCanvasStore.getState().activeWorkspaceConfig.type, 'canvas')
+  assert.deepEqual(ipc.file('two'), canvasFixture('two'))
+  assert.equal(ipc.disk.has('two:grid'), false)
+  assert.equal(metadata.find((entry) => entry.id === 'one')?.config.type, 'grid')
+  assert.deepEqual(fileTileIds('one', 'grid'), ['one-1', 'one-2'])
+}
+
+test('keeps a tile created while the type change was pending', async () => {
+  await open(one)
+  const release = ipc.hold('setType:one:grid')
+  const typeSwitch = lifecycle.switchWorkspaceType('grid')
+  await settleReact()
+  useCanvasStore.getState().addTile(tileFixture('one-3'))
+  await settleReact()
+
+  release()
+  await typeSwitch
+  await idle()
+
+  assert.deepEqual(storeTileIds(), ['one-1', 'one-2', 'one-3'])
+  assert.deepEqual(fileTileIds('one', 'grid'), ['one-1', 'one-2', 'one-3'])
+})
+
+test('saves later edits of the workspace the user moved to', async () => {
+  await open(one)
+  const release = ipc.hold('setType:one:grid')
+  const typeSwitch = lifecycle.switchWorkspaceType('grid')
+  await settleReact()
+  await lifecycle.activateWorkspace(two)
+  await settleReact()
+  release()
+  await typeSwitch
+
+  await rename('two-1', 'edited')
+  await idle()
+  assert.equal(ipc.file('two').tiles[0].label, 'edited')
+})
+
+test('keeps the workspace the user moved to while the type change was pending', async () => {
   await open(one)
   const release = ipc.hold('setType:one:grid')
   const typeSwitch = lifecycle.switchWorkspaceType('grid')
@@ -395,12 +437,11 @@ test('keeps the workspace the user moved to while the type change was pending', 
   await typeSwitch
   await idle()
 
-  assert.equal(activeId(), 'two')
+  assertLeftAsGrid()
 })
 
-// The order reproduced in the app. The switch starts after the activation, so a transition count taken
-// by the switch would not change: the fix also has to look at which workspace is on screen.
-test('keeps the workspace that finishes loading while a later type change is pending', { todo: 'type switch restores a workspace the user already left' }, async () => {
+// The switch starts after the activation, so only the workspace on screen tells that the user left.
+test('keeps the workspace that finishes loading while a later type change is pending', async () => {
   await open(one)
   const releaseLoad = ipc.hold('load:two:canvas')
   const activation = lifecycle.activateWorkspace(two)
@@ -418,5 +459,5 @@ test('keeps the workspace that finishes loading while a later type change is pen
   await typeSwitch
   await idle()
 
-  assert.equal(activeId(), 'two')
+  assertLeftAsGrid()
 })

@@ -233,10 +233,6 @@ export function useWorkspaceLifecycle({
 
     clearAutosave()
 
-    // Session tiles come back from the running sessions once the new type is active.
-    const sharedTiles = state.tiles
-      .filter((tile) => !isAgentSessionTile(tile))
-      .map((tile) => ({ ...tile }))
     await saveToDisk(workspaceId, currentType)
     const targetRawState = await window.electron.canvas.load(workspaceId, nextType)
     const updatedWorkspace = await window.electron.workspace.setType(workspaceId, nextType)
@@ -248,27 +244,37 @@ export function useWorkspaceLifecycle({
         ? { ...workspace, name: updatedWorkspace.name, config: updatedWorkspace.config }
         : workspace
     )))
-    skipNextAutosave()
+
+    // The user may have moved to another workspace meanwhile: the new type is saved, the screen is left alone.
+    const currentState = useCanvasStore.getState()
+    const stillOnScreen = currentState.activeWorkspaceId === workspaceId
+    // While it is on screen, take the tiles as they are now, with the changes made during the waits above.
+    const { tiles, boardVisible } = stillOnScreen ? currentState : state
+    // Session tiles come back from the running sessions once the new type is active.
+    const sharedTiles = tiles
+      .filter((tile) => !isAgentSessionTile(tile))
+      .map((tile) => ({ ...tile }))
+    if (stillOnScreen) skipNextAutosave()
 
     if (nextType === 'grid') {
-      const nextState = reconcileGridStateWithSharedTiles(targetRawState as GridWorkspaceState | null, sharedTiles, state.boardVisible)
+      const nextState = reconcileGridStateWithSharedTiles(targetRawState as GridWorkspaceState | null, sharedTiles, boardVisible)
       const restoredState: GridWorkspaceState = {
         ...nextState,
         viewMode: nextViewMode === 'fullview' ? 'fullview' : 'gridview',
       }
-      restoreGridWorkspaceState(workspaceId, updatedWorkspace.name, restoredConfig, restoredState)
+      if (stillOnScreen) restoreGridWorkspaceState(workspaceId, updatedWorkspace.name, restoredConfig, restoredState)
       await window.electron.canvas.save(workspaceId, restoredState, nextType)
       return
     }
 
-    const nextState = reconcileCanvasStateWithSharedTiles(targetRawState as CanvasState | null, sharedTiles, state.boardVisible)
+    const nextState = reconcileCanvasStateWithSharedTiles(targetRawState as CanvasState | null, sharedTiles, boardVisible)
     const restoredState: CanvasState = {
       ...nextState,
       viewMode: nextViewMode === 'fullview' || nextViewMode === 'splitview' || nextViewMode === 'board'
         ? nextViewMode
         : 'canvas',
     }
-    restoreWorkspaceState(workspaceId, updatedWorkspace.name, restoredConfig, restoredState)
+    if (stillOnScreen) restoreWorkspaceState(workspaceId, updatedWorkspace.name, restoredConfig, restoredState)
     await window.electron.canvas.save(workspaceId, restoredState, nextType)
   }, [clearAutosave, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk, setWorkspaceMetadata, skipNextAutosave])
 
