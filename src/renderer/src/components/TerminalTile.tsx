@@ -528,10 +528,11 @@ export function TerminalTileWrapper({
     const attended = isTerminalInputAttended(isWindowFocused, terminalInput, document.activeElement)
       || (isWindowFocused && isAgentRowFocusedForTile(tile.id))
     if (!attended) return
+    // The setting below only rules the output counter, not the agent alert.
+    void activeRuntimeRef.current?.acknowledgeAgentAlert()
     if (!attentionEnabledRef.current) return
 
     useCanvasStore.getState().clearTerminalAttention(tile.id)
-    void activeRuntimeRef.current?.acknowledgeAgentAlert()
   }, [tile.id])
 
   const focusTerminal = useCallback(() => {

@@ -6,6 +6,7 @@ import {
   buildCommandPaletteHome,
   buildCommandPaletteResults,
   fileItemKey,
+  getCommandPalettePendingKeys,
   matchCommandPaletteText,
   parseCommandPaletteQuery,
   resolveCommandPaletteRecent,
@@ -136,6 +137,7 @@ test('home without recents starts with a new session and previews active agents'
       ],
     }),
     recents: [],
+    pendingKeys: [],
     activeExpanded: false,
   })
 
@@ -161,6 +163,7 @@ test('home without recents starts with a new session and previews active agents'
       ],
     }),
     recents: [],
+    pendingKeys: [],
     activeExpanded: true,
   })
   assert.deepEqual(
@@ -185,6 +188,7 @@ test('orders active agents working first, then done, each by start time and tile
       ],
     }),
     recents: [],
+    pendingKeys: [],
     activeExpanded: true,
   })
 
@@ -209,6 +213,7 @@ test('keeps a failed session among the active agents, ordered with the finished 
       ],
     }),
     recents: [],
+    pendingKeys: [],
     activeExpanded: true,
   })
 
@@ -238,6 +243,7 @@ test('home puts the last used item first and never repeats it below', () => {
       ],
     }),
     recents,
+    pendingKeys: [],
     activeExpanded: false,
   })
 
@@ -279,6 +285,7 @@ test('limits the recent group to five resolved items', () => {
   const sections = buildCommandPaletteHome({
     catalog: catalog({ sessions, workspaces: [workspace('workspace-a', 'Alpha')] }),
     recents,
+    pendingKeys: [],
     activeExpanded: false,
   })
 
@@ -422,11 +429,89 @@ test('home section items are built from live sessions only', () => {
       ],
     }),
     recents: [{ key: sessionItemKey('exited') }],
+    pendingKeys: [],
     activeExpanded: false,
   })
 
   assert.deepEqual(sectionKeys(sections), {
     top: ['new-session'],
     active: [sessionItemKey('done')],
+  })
+})
+
+function pendingFixture(): AgentActiveSession[] {
+  const at = (minute: number): string => `2026-01-01T00:0${minute}:00.000Z`
+  return [
+    session({ sessionId: 'done-new', tileId: 'tile-1', status: 'done', unseen: true, lastActivityAt: at(5) }),
+    session({ sessionId: 'done-old', tileId: 'tile-2', status: 'done', unseen: true, lastActivityAt: at(1) }),
+    session({ sessionId: 'failed', tileId: 'tile-3', status: 'error', unseen: true, lastActivityAt: at(2) }),
+    session({ sessionId: 'input-b', tileId: 'tile-b', status: 'needs-input', unseen: true, lastActivityAt: at(4) }),
+    session({ sessionId: 'input-a', tileId: 'tile-a', status: 'needs-input', unseen: true, lastActivityAt: at(4) }),
+    session({ sessionId: 'busy', tileId: 'tile-4', status: 'working', unseen: true }),
+    session({ sessionId: 'seen', tileId: 'tile-5', status: 'done' }),
+    session({ sessionId: 'gone', tileId: 'tile-6', status: 'exited', unseen: true }),
+  ]
+}
+
+const PENDING_ORDER = ['input-a', 'input-b', 'failed', 'done-old', 'done-new'].map(sessionItemKey)
+
+test('pending sessions are the unseen stopped ones, by status and longest waiting', () => {
+  assert.deepEqual(getCommandPalettePendingKeys(pendingFixture()), PENDING_ORDER)
+  assert.deepEqual(getCommandPalettePendingKeys([session({ status: 'needs-input' })]), [])
+})
+
+test('home puts what was pending at opening first, without repeating it below', () => {
+  const sections = buildCommandPaletteHome({
+    catalog: catalog({ sessions: pendingFixture() }),
+    recents: [{ key: sessionItemKey('done-old') }, { key: sessionItemKey('failed') }],
+    pendingKeys: PENDING_ORDER,
+    activeExpanded: true,
+  })
+
+  assert.deepEqual(sections.map((section) => section.id), ['attention', 'top', 'active'])
+  assert.deepEqual(sectionKeys(sections), {
+    attention: PENDING_ORDER,
+    top: ['new-session'],
+    active: [sessionItemKey('busy'), sessionItemKey('seen')],
+  })
+})
+
+test('the frozen order holds when states change, and later arrivals go after it', () => {
+  const sessions = [
+    session({ sessionId: 'first', tileId: 'tile-1', status: 'working', startedAt: '2026-01-01T00:05:00.000Z' }),
+    session({ sessionId: 'second', tileId: 'tile-2', status: 'needs-input', startedAt: '2026-01-01T00:04:00.000Z' }),
+    session({ sessionId: 'waiting', tileId: 'tile-3', status: 'needs-input', startedAt: '2026-01-01T00:02:00.000Z' }),
+    session({ sessionId: 'finished', tileId: 'tile-4', status: 'done', unseen: true, startedAt: '2026-01-01T00:01:00.000Z' }),
+  ]
+  const sections = buildCommandPaletteHome({
+    catalog: catalog({ sessions }),
+    recents: [{ key: actionItemKey('open-settings') }],
+    pendingKeys: [sessionItemKey('closed'), sessionItemKey('first'), sessionItemKey('second')],
+    activeExpanded: false,
+  })
+
+  assert.deepEqual(sectionKeys(sections), {
+    attention: ['first', 'second', 'finished', 'waiting'].map(sessionItemKey),
+    top: [actionItemKey('open-settings'), 'new-session'],
+  })
+})
+
+test('with nothing pending at opening the order stays and arrivals join attention', () => {
+  const sections = buildCommandPaletteHome({
+    catalog: catalog({
+      sessions: [
+        session({ sessionId: 'finished', tileId: 'tile-1', status: 'done', unseen: true }),
+        session({ sessionId: 'last', tileId: 'tile-2', status: 'needs-input', unseen: true }),
+      ],
+    }),
+    recents: [{ key: sessionItemKey('last') }],
+    pendingKeys: [sessionItemKey('closed')],
+    activeExpanded: false,
+  })
+
+  assert.deepEqual(sections.map((section) => section.id), ['top', 'attention'])
+  assert.deepEqual(sectionKeys(sections), {
+    top: [sessionItemKey('last'), 'new-session'],
+    attention: [sessionItemKey('finished')],
   })
 })

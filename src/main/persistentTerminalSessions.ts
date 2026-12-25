@@ -654,6 +654,8 @@ export class PersistentTerminalSessions {
         this.applyExit(record)
       }
     }
+    // The alert may have reached the record before its agent was registered.
+    this.syncUnseen(record)
     return true
   }
 
@@ -722,7 +724,13 @@ export class PersistentTerminalSessions {
     const previous = record.alert
     if (sameAlertOrNull(previous, alert)) return
     record.alert = alert ? { ...alert } : null
+    this.syncUnseen(record)
     this.onAgentAlert?.(record.identity, alert)
+  }
+
+  /** A session stays unseen while its alert exists; terminals without an agent are ignored. */
+  private syncUnseen(record: SessionRecord): void {
+    this.registry.updateUnseen(record.identity.workspaceId, record.identity.tileId, Boolean(record.alert))
   }
 
   private applyExit(record: SessionRecord): void {
@@ -902,6 +910,7 @@ export class PersistentTerminalSessions {
     const record = this.sessions.get(identityKey(identity))
     if (!record) return
     record.alert = alert
+    this.syncUnseen(record)
     for (const renderer of [...record.renderers]) this.sendAlert(renderer, identity, alert)
   }
 

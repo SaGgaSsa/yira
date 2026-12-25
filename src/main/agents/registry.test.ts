@@ -126,6 +126,42 @@ test('re-registering the same live session keeps its status and detail', () => {
   assert.equal(current !== null && 'statusDetail' in current, false)
 })
 
+test('marks a session unseen and seen again, emitting only on a change', () => {
+  let now = 1_000
+  const registry = new AgentSessionRegistry({ now: () => now })
+  registry.register(session)
+  const flags: Array<boolean | undefined> = []
+  registry.subscribe((snapshot) => flags.push(snapshot.sessions[0]?.unseen))
+
+  now += 100
+  assert.equal(registry.updateUnseen('workspace-1', 'tile-1', false), false)
+  assert.equal(registry.updateUnseen('workspace-1', 'tile-1', true), true)
+  assert.equal(registry.updateUnseen('workspace-1', 'tile-1', true), false)
+  assert.equal(registry.get('workspace-1', 'tile-1')?.lastActivityAt, new Date(1_000).toISOString())
+  assert.equal(registry.updateUnseen('workspace-1', 'tile-1', false), true)
+
+  const current = registry.get('workspace-1', 'tile-1')
+  assert.equal(current !== null && 'unseen' in current, false)
+  assert.deepEqual(flags, [undefined, true, undefined])
+  assert.equal(registry.updateUnseen('workspace-1', 'missing', true), false)
+})
+
+test('keeps the unseen mark across re-registering and drops it on exit', () => {
+  const registry = new AgentSessionRegistry()
+  registry.register(session)
+  registry.updateUnseen('workspace-1', 'tile-1', true)
+  registry.register(session)
+  assert.equal(registry.get('workspace-1', 'tile-1')?.unseen, true)
+
+  registry.register({ ...session, sessionId: 'session-new' })
+  assert.equal(registry.get('workspace-1', 'tile-1')?.unseen, undefined)
+
+  registry.updateUnseen('workspace-1', 'tile-1', true)
+  assert.equal(registry.markExited('workspace-1', 'tile-1'), true)
+  assert.equal(registry.get('workspace-1', 'tile-1')?.unseen, undefined)
+  assert.equal(registry.updateUnseen('workspace-1', 'tile-1', true), false)
+})
+
 test('keeps exited sessions exited when late activity or state arrive', () => {
   const registry = new AgentSessionRegistry()
   registry.register(session)

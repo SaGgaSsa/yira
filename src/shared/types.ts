@@ -93,6 +93,8 @@ export interface AgentActiveSession {
   worktrees?: Array<{ path: string; baseSha: string }>
   /** Bot the session was launched with; the UI shows its icon. */
   botId?: string
+  /** The agent waits, failed or finished and the user has not focused its terminal since then. */
+  unseen?: boolean
 }
 
 export type ActiveAgentSession = AgentActiveSession

@@ -575,6 +575,76 @@ test('terminal protocol replies keep the state and alert until the user types', 
   })
 })
 
+test('a session stays unseen while its alert exists', async () => {
+  const transport = new FakeTransport()
+  const registry = new AgentSessionRegistry({ now: () => 1_700_000_000_000 })
+  const agent = { provider: 'claude' as const, sessionId: 'resume-unseen', startedAt: '2024-01-01T00:00:00.000Z' }
+  transport.setHandler('attach', () => snapshot({ agent }))
+  transport.setHandler('write', () => null)
+  transport.setHandler('acknowledge', () => null)
+  const sessions = createSessions(transport, { registry })
+  await sessions.attach(target)
+  const unseen = (): boolean | undefined => registry.get(identity.workspaceId, identity.tileId)?.unseen
+  let sequence = 1
+  const alert = (event: TerminalDaemonAlert['event'] | null): void => {
+    sequence += 1
+    transport.emitEvent({
+      event: 'alert',
+      identity: { ...identity },
+      sequence,
+      alert: event ? { provider: 'claude', event, tileId: identity.tileId } : null,
+    })
+  }
+
+  alert('completed')
+  assert.equal(unseen(), true)
+  await sessions.acknowledge(identity)
+  assert.equal(unseen(), undefined)
+
+  alert('permission')
+  assert.equal(unseen(), true)
+  await sessions.write(identity, '\u001b[I')
+  assert.equal(unseen(), true)
+  await sessions.write(identity, 'y')
+  assert.equal(unseen(), undefined)
+
+  alert('failed')
+  assert.equal(unseen(), true)
+  alert(null)
+  assert.equal(unseen(), undefined)
+})
+
+test('adopting a session with a pending alert marks it unseen', async () => {
+  const transport = new FakeTransport()
+  const registry = new AgentSessionRegistry({ now: () => 1_700_000_000_000 })
+  const agent = { provider: 'codex' as const, sessionId: 'resume-pending', startedAt: '2024-01-01T00:00:00.000Z' }
+  const alert: TerminalDaemonAlert = { provider: 'codex', event: 'completed', tileId: identity.tileId }
+  transport.setHandler('attach', () => snapshot({ agent, alert }))
+  const sessions = createSessions(transport, { registry })
+
+  await sessions.attach(target)
+
+  assert.equal(registry.get(identity.workspaceId, identity.tileId)?.unseen, true)
+})
+
+test('an alert received before the agent is registered still marks it unseen', async () => {
+  const transport = new FakeTransport()
+  const registry = new AgentSessionRegistry({ now: () => 1_700_000_000_000 })
+  const agent = { provider: 'codex' as const, sessionId: 'resume-early', startedAt: '2024-01-01T00:00:00.000Z' }
+  const alert: TerminalDaemonAlert = { provider: 'codex', event: 'input', tileId: identity.tileId }
+  transport.setHandler('attach', () => snapshot({ agent, alert, sequence: 2 }))
+  const sessions = createSessions(transport, { registry })
+  // The first request opens the transport, so the event below is received.
+  transport.setHandler('list', () => [])
+  await sessions.hydrate()
+  transport.emitEvent({ event: 'alert', identity: { ...identity }, sequence: 2, alert })
+  assert.equal(registry.get(identity.workspaceId, identity.tileId), null)
+
+  await sessions.attach(target)
+
+  assert.equal(registry.get(identity.workspaceId, identity.tileId)?.unseen, true)
+})
+
 test('startsWithPrompt decides the initial status of a new session', async () => {
   const transport = new FakeTransport()
   const registry = new AgentSessionRegistry({ now: () => 1_700_000_000_000 })

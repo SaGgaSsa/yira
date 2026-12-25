@@ -291,12 +291,37 @@ export function resolveCommandPaletteRecent(
   return null
 }
 
+const PENDING_STATUS_ORDER: Partial<Record<AgentActiveSession['status'], number>> = {
+  'needs-input': 0,
+  error: 1,
+  done: 2,
+}
+
+/** The agent stopped and the user has not looked at it yet; a working agent is not waiting for anyone. */
+function isPendingSession(session: AgentActiveSession): boolean {
+  return session.unseen === true && PENDING_STATUS_ORDER[session.status] !== undefined
+}
+
+/** Keys of the pending sessions: by status, and the longest waiting first inside each one. */
+export function getCommandPalettePendingKeys(sessions: readonly AgentActiveSession[]): string[] {
+  return sessions
+    .filter(isPendingSession)
+    .sort((left, right) => (
+      PENDING_STATUS_ORDER[left.status]! - PENDING_STATUS_ORDER[right.status]!
+      || left.lastActivityAt.localeCompare(right.lastActivityAt)
+      || left.tileId.localeCompare(right.tileId)
+    ))
+    .map((session) => sessionItemKey(session.sessionId))
+}
+
 export function buildCommandPaletteHome(input: {
   catalog: CommandPaletteCatalog
   recents: readonly CommandPaletteRecent[]
+  /** Pending sessions when the palette opened, already in the order to show them. */
+  pendingKeys: readonly string[]
   activeExpanded: boolean
 }): CommandPaletteSection[] {
-  const { catalog, recents, activeExpanded } = input
+  const { catalog, recents, pendingKeys, activeExpanded } = input
   const liveSessions = catalog.sessions
     .filter(isActivityPaletteSession)
     .slice()
@@ -304,9 +329,27 @@ export function buildCommandPaletteHome(input: {
   const seen = new Set<string>()
   const sections: CommandPaletteSection[] = []
 
+  const liveByKey = new Map(liveSessions.map((session) => [sessionItemKey(session.sessionId), session]))
+  const pendingSessions = pendingKeys.flatMap((key) => liveByKey.get(key) ?? [])
+
+  const pushAttention = (first: readonly AgentActiveSession[]): void => {
+    for (const session of first) seen.add(sessionItemKey(session.sessionId))
+    const others = liveSessions.filter((session) => (
+      (session.status === 'needs-input' || isPendingSession(session))
+      && !seen.has(sessionItemKey(session.sessionId))
+    ))
+    const items = [...first, ...others]
+      .map((session): CommandPaletteItem => ({ key: sessionItemKey(session.sessionId), kind: 'session', session }))
+    for (const item of items) seen.add(item.key)
+    if (items.length > 0) sections.push({ id: 'attention', items, total: items.length })
+  }
+
+  // With something pending at opening it goes first, so Enter reaches it.
+  if (pendingSessions.length > 0) pushAttention(pendingSessions)
+
   const top: CommandPaletteItem[] = []
   const lastUsed = recents[0] ? resolveCommandPaletteRecent(recents[0], catalog) : null
-  if (lastUsed) {
+  if (lastUsed && !seen.has(lastUsed.key)) {
     top.push(lastUsed)
     seen.add(lastUsed.key)
   }
@@ -317,13 +360,7 @@ export function buildCommandPaletteHome(input: {
   }
   sections.push({ id: 'top', items: top, total: top.length })
 
-  const attentionItems = liveSessions
-    .filter((session) => session.status === 'needs-input' && !seen.has(sessionItemKey(session.sessionId)))
-    .map((session): CommandPaletteItem => ({ key: sessionItemKey(session.sessionId), kind: 'session', session }))
-  for (const item of attentionItems) seen.add(item.key)
-  if (attentionItems.length > 0) {
-    sections.push({ id: 'attention', items: attentionItems, total: attentionItems.length })
-  }
+  if (pendingSessions.length === 0) pushAttention([])
 
   const recentItems: CommandPaletteItem[] = []
   for (const recent of recents.slice(1)) {
