@@ -293,12 +293,14 @@ interface RenderOptions {
   recents?: CommandPaletteRecent[]
   canOpenSessionInSplit?: (session: AgentActiveSession) => boolean
   searchFiles?: ((query: string) => Promise<FileSearchEntry[]>) | null
+  sessions?: AgentActiveSession[]
 }
 
 function renderPalette(options: RenderOptions = {}): {
   container: any
   root: { unmount: () => void }
   calls: Calls
+  update: (next: { open?: boolean; sessions?: AgentActiveSession[] }) => void
 } {
   const store = useCommandPaletteStore.getState()
   store.reset()
@@ -316,13 +318,14 @@ function renderPalette(options: RenderOptions = {}): {
   const container = document.createElement('div')
   renderedContainer = container
   const root = ReactDOM.createRoot(container)
-  root.render(
+  const props = { open: true, sessions: options.sessions ?? sessions }
+  const render = (): void => root.render(
     <CommandPalette
-      open={true}
+      open={props.open}
       focusRequestId={1}
       workspaces={workspaces}
       activeWorkspaceId="alpha"
-      sessions={sessions}
+      sessions={props.sessions}
       actions={actions}
       newSessionDetail="yira · Claude"
       newSessionShortcut="Ctrl+N"
@@ -367,7 +370,12 @@ function renderPalette(options: RenderOptions = {}): {
       onRunAction={(actionId) => { calls.actions.push(actionId) }}
     />,
   )
-  return { container, root, calls }
+  render()
+  const update = (next: { open?: boolean; sessions?: AgentActiveSession[] }): void => {
+    Object.assign(props, next)
+    render()
+  }
+  return { container, root, calls, update }
 }
 
 function findAll(container: any, tagName: string): any[] {
@@ -476,6 +484,75 @@ test('opens on the new session row and Enter starts a session', async () => {
     assert.deepEqual(calls.newSessions, [undefined])
     assert.equal(calls.closed, 0)
     assert.deepEqual(useCommandPaletteStore.getState().recents, [{ key: 'new-session' }])
+  } finally {
+    root.unmount()
+  }
+})
+
+function markUnseen(sessionId: string): AgentActiveSession[] {
+  return sessions.map((entry) => (entry.sessionId === sessionId ? { ...entry, unseen: true } : entry))
+}
+
+function selectedKeys(container: any): string[] {
+  return findByAttribute(container, 'div', 'data-command-palette-item')
+    .filter((element) => element.getAttribute('aria-selected') === 'true')
+    .map((element) => element.getAttribute('data-command-palette-item'))
+}
+
+test('opens on the pending session, in medium weight, and Enter opens it', async () => {
+  const done = sessionItemKey('session-done')
+  const { container, root, calls } = renderPalette({
+    sessions: markUnseen('session-done'),
+    recents: [{ key: done }],
+  })
+
+  try {
+    await settle()
+    assert.deepEqual(sectionIds(container), ['attention', 'top', 'active'])
+    assert.deepEqual(optionKeys(container).slice(0, 3), [done, sessionItemKey('session-input'), 'new-session'])
+    assert.deepEqual(selectedKeys(container), [done])
+    const row = findOption(container, done)
+    assert.doesNotMatch(row.textContent, /última/)
+    const boldTitles = findAll(container, 'div')
+      .filter((element) => (element.getAttribute('class') ?? '').includes('font-medium'))
+      .map((element) => element.textContent)
+    assert.deepEqual(boldTitles, ['Finished task'])
+
+    pressKey('Enter')
+    await settle()
+    assert.deepEqual(calls.sessions, [{ sessionId: 'session-done', split: false }])
+  } finally {
+    root.unmount()
+  }
+})
+
+test('a session that becomes unseen while open keeps the preselected row, and reopening takes it', async () => {
+  const done = sessionItemKey('session-done')
+  const { container, root, update } = renderPalette()
+
+  try {
+    await settle()
+    assert.deepEqual(selectedKeys(container), ['new-session'])
+
+    update({ sessions: markUnseen('session-done') })
+    await settle()
+    assert.deepEqual(selectedKeys(container), ['new-session'])
+    assert.equal(optionKeys(container)[0], 'new-session')
+    assert.ok(findSection(container, 'attention').textContent.includes('Finished task'))
+
+    update({ open: false })
+    await settle()
+    update({ open: true })
+    await settle()
+    assert.equal(optionKeys(container)[0], done)
+    assert.deepEqual(selectedKeys(container), [done])
+
+    update({ open: false })
+    await settle()
+    update({ open: true, sessions })
+    await settle()
+    assert.equal(optionKeys(container)[0], 'new-session')
+    assert.deepEqual(selectedKeys(container), ['new-session'])
   } finally {
     root.unmount()
   }

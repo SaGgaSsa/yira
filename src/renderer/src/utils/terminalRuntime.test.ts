@@ -342,6 +342,7 @@ interface BridgeHarness {
   readonly onAgentAlert: (tileId: string, callback: (state: unknown) => void) => () => void
   readonly emitData: (data: string) => void
   readonly emitExit: (event: TerminalExitEvent) => void
+  readonly alertCallbacks: Array<(state: unknown) => void>
   readonly dataCallbacks: Array<{ identity: TerminalSessionIdentity; callback: (data: string) => void }>
   readonly exitCallbacks: Array<{ identity: TerminalSessionIdentity; callback: (event: TerminalExitEvent) => void }>
   readonly resizeCalls: Array<{ identity: TerminalSessionIdentity; cols: number; rows: number }>
@@ -429,6 +430,7 @@ function createRuntimeHarness(overrides: {
   const fontResolvers: Array<() => void> = []
   const dataCallbacks: BridgeHarness['dataCallbacks'] = []
   const exitCallbacks: BridgeHarness['exitCallbacks'] = []
+  const alertCallbacks: BridgeHarness['alertCallbacks'] = []
   const resizeCalls: BridgeHarness['resizeCalls'] = []
   const writeCalls: BridgeHarness['writeCalls'] = []
   const destroyCalls: TerminalSessionIdentity[] = []
@@ -484,8 +486,9 @@ function createRuntimeHarness(overrides: {
         if (index >= 0) exitCallbacks.splice(index, 1)
       }
     },
-    onAgentAlert: (_tileId, _callback) => {
+    onAgentAlert: (_tileId, callback) => {
       events.push('bridge:onAgentAlert')
+      alertCallbacks.push(callback)
       return () => {}
     },
     emitData: (data) => {
@@ -494,6 +497,7 @@ function createRuntimeHarness(overrides: {
     emitExit: (event) => {
       for (const entry of [...exitCallbacks]) entry.callback(event)
     },
+    alertCallbacks,
     dataCallbacks,
     exitCallbacks,
     resizeCalls,
@@ -2102,6 +2106,43 @@ test('onOutput reports output while the focused terminal suppresses activity', a
     assert.equal(harness.events.includes('output:workspace-a:tile-a'), true)
     assert.equal(harness.events.includes('clear:workspace-a:tile-a'), true)
     assert.equal(harness.events.includes('activity:workspace-a:tile-a'), false)
+  } finally {
+    if (previousDocument === undefined) delete globalRef.document
+    else globalRef.document = previousDocument
+    await runtime.dispose(false)
+  }
+})
+
+test('an alert on the terminal the user is looking at is acknowledged', async () => {
+  const harness = createRuntimeHarness()
+  const runtime = await createReadyRuntime(harness)
+  const [emitAlert] = harness.bridge.alertCallbacks
+  const alert = { provider: 'claude', event: 'completed', tileId: 'tile-a', priority: 'normal' }
+  const globalRef = globalThis as { document?: unknown }
+  const previousDocument = globalRef.document
+  const view = { focused: true, activeElement: harness.terminals[0].textarea as unknown }
+  globalRef.document = {
+    hasFocus: () => view.focused,
+    get activeElement() { return view.activeElement },
+  }
+
+  try {
+    view.activeElement = null
+    emitAlert(alert)
+    view.activeElement = harness.terminals[0].textarea
+    view.focused = false
+    emitAlert(alert)
+    view.focused = true
+    emitAlert(null)
+    assert.deepEqual(harness.bridge.acknowledgeCalls, [])
+
+    emitAlert(alert)
+    assert.deepEqual(harness.bridge.acknowledgeCalls, [harness.identity])
+
+    // A disposed runtime keeps no claim over the session.
+    await runtime.dispose(false)
+    emitAlert(alert)
+    assert.deepEqual(harness.bridge.acknowledgeCalls, [harness.identity])
   } finally {
     if (previousDocument === undefined) delete globalRef.document
     else globalRef.document = previousDocument

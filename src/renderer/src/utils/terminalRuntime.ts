@@ -547,14 +547,16 @@ function createRuntime(
 
     if (currentViewOptions.notificationsMuted) return
     try {
-      const attended = isElementFocused(terminal.textarea)
-        || (currentViewOptions.visible && isAgentRowFocusedForTile(target.tileId) && document.hasFocus())
-      if (attended) dependencies.onClearActivity(target)
+      if (isAttended()) dependencies.onClearActivity(target)
       else dependencies.onActivity(target)
     } catch (error) {
       handleError('activity', error)
     }
   }
+
+  /** True while the user is looking at this terminal in the focused window. */
+  const isAttended = (): boolean => isElementFocused(terminal.textarea)
+    || (currentViewOptions.visible && isAgentRowFocusedForTile(target.tileId) && document.hasFocus())
 
   const acknowledgeAgentAlert = async (): Promise<void> => {
     const identity = currentIdentity
@@ -1375,10 +1377,17 @@ function createRuntime(
 
   if (dependencies.bridge.onAgentAlert) {
     try {
-      dataDisposers.push(dependencies.bridge.onAgentAlert(target.tileId, () => {
-        // Agent alerts are handled by the main process. This listener only
-        // remains identity-scoped so an obsolete runtime cannot acknowledge it.
-        if (!isCurrentIdentity(identity)) return
+      dataDisposers.push(dependencies.bridge.onAgentAlert(target.tileId, (alert) => {
+        // The main process handles agent alerts. One that arrives while the
+        // user is already looking at this terminal gets no focus event, so it
+        // is acknowledged here. Identity-scoped so an obsolete runtime cannot
+        // acknowledge it.
+        if (!alert || !isCurrentIdentity(identity)) return
+        try {
+          if (isAttended()) void acknowledgeAgentAlert()
+        } catch (error) {
+          handleError('agentAlert', error)
+        }
       }))
     } catch (error) {
       report(dependencies, target, 'onAgentAlert', error)

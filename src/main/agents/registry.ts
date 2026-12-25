@@ -145,6 +145,7 @@ export class AgentSessionRegistry {
       ? previous.status
       : undefined
     const keptStatusDetail = keptStatus !== undefined ? previous?.statusDetail : undefined
+    const keptUnseen = keptStatus !== undefined && previous?.unseen === true
     const session: AgentActiveSession = {
       sessionId: normalized.sessionId,
       tileId: normalized.tileId,
@@ -161,6 +162,7 @@ export class AgentSessionRegistry {
       ...(normalized.worktreeBranch !== undefined ? { worktreeBranch: normalized.worktreeBranch } : {}),
       ...(normalized.worktrees !== undefined ? { worktrees: normalized.worktrees } : {}),
       ...(normalized.botId !== undefined ? { botId: normalized.botId } : {}),
+      ...(keptUnseen ? { unseen: true } : {}),
     }
     this.sessions.set(key, session)
     this.emit()
@@ -224,7 +226,10 @@ export class AgentSessionRegistry {
     const session = this.sessions.get(sessionKey(workspace, tile))
     if (!session || session.status === 'exited' || session.status === status) return false
     session.status = status
-    if (status === 'exited') delete session.statusDetail
+    if (status === 'exited') {
+      delete session.statusDetail
+      delete session.unseen
+    }
     session.lastActivityAt = timestamp(this.now)
     this.emit()
     return true
@@ -252,6 +257,19 @@ export class AgentSessionRegistry {
     const session = this.sessions.get(sessionKey(workspace, tile))
     if (!session || session.status === 'exited' || session.surface === surface) return false
     session.surface = surface
+    this.emit()
+    return true
+  }
+
+  /** Record whether the user still has to look at what the agent reached. */
+  updateUnseen(workspaceId: string, tileId: string, unseen: boolean): boolean {
+    const workspace = normalizeAgentOpaqueId(workspaceId)
+    const tile = normalizeAgentOpaqueId(tileId)
+    if (!workspace || !tile) return false
+    const session = this.sessions.get(sessionKey(workspace, tile))
+    if (!session || session.status === 'exited' || (session.unseen === true) === unseen) return false
+    if (unseen) session.unseen = true
+    else delete session.unseen
     this.emit()
     return true
   }

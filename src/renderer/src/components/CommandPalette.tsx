@@ -31,6 +31,7 @@ import { formatActivityElapsed } from '@/utils/activityPalette'
 import {
   buildCommandPaletteHome,
   buildCommandPaletteResults,
+  getCommandPalettePendingKeys,
   matchCommandPaletteText,
   parseCommandPaletteQuery,
   sessionItemKey,
@@ -303,6 +304,10 @@ export function CommandPalette({
   const [recents, setRecents] = useState<readonly CommandPaletteRecent[]>(
     () => useCommandPaletteStore.getState().recents,
   )
+  // Frozen too: the row under Enter must not move when another agent stops.
+  const [pendingKeys, setPendingKeys] = useState<readonly string[]>(
+    () => getCommandPalettePendingKeys(sessions),
+  )
   // Files belong to the query that produced them so an old response never flashes.
   const [fileResults, setFileResults] = useState<{ query: string; entries: FileSearchEntry[] }>({
     query: '',
@@ -334,8 +339,8 @@ export function CommandPalette({
   ), [t])
 
   const homeSections = useMemo(
-    () => buildCommandPaletteHome({ catalog, recents, activeExpanded }),
-    [activeExpanded, catalog, recents],
+    () => buildCommandPaletteHome({ catalog, recents, pendingKeys, activeExpanded }),
+    [activeExpanded, catalog, pendingKeys, recents],
   )
   const resultSections = useMemo(
     () => (
@@ -464,8 +469,11 @@ export function CommandPalette({
     setSelectedKey(selectable[nextIndex].key)
   }, [rows, selectedRow])
 
+  // Only `open` as dependency: later snapshots must not reorder an open palette.
   useLayoutEffect(() => {
-    if (open) setRecents(useCommandPaletteStore.getState().recents)
+    if (!open) return
+    setRecents(useCommandPaletteStore.getState().recents)
+    setPendingKeys(getCommandPalettePendingKeys(sessions))
   }, [open])
 
   useEffect(() => {
@@ -475,6 +483,8 @@ export function CommandPalette({
     setActionFilter('')
     setActiveExpanded(false)
     setSelectedKey(null)
+    // So the next opening never renders what was pending in this one.
+    setPendingKeys([])
     setFileResults({ query: '', entries: [] })
     setPendingFileQuery(null)
   }, [open])
@@ -611,8 +621,9 @@ export function CommandPalette({
     return <Icon size={16} className={iconClass} aria-hidden="true" />
   }
 
-  const renderTrailing = (item: CommandPaletteItem): React.ReactNode => {
-    const lastUsed = !isSearching && item.key === recents[0]?.key
+  const renderTrailing = (item: CommandPaletteItem, sectionId: CommandPaletteSectionId): React.ReactNode => {
+    // Only the `top` section holds the last used row; a pending one never does.
+    const lastUsed = sectionId === 'top' && item.key === recents[0]?.key
 
     if (item.kind === 'session') {
       return (
@@ -672,7 +683,7 @@ export function CommandPalette({
       const meta = sessionMeta(item.session)
       return (
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13.5px] leading-5">
+          <div className={`truncate text-[13.5px] leading-5${item.session.unseen ? ' font-medium' : ''}`}>
             <HighlightedLabel label={sessionLabel(item.session)} ranges={match?.ranges ?? []} />
           </div>
           <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-text-secondary">
@@ -717,7 +728,11 @@ export function CommandPalette({
     )
   }
 
-  const renderItemRow = (item: CommandPaletteItem, match?: CommandPaletteMatch): React.ReactElement => {
+  const renderItemRow = (
+    item: CommandPaletteItem,
+    sectionId: CommandPaletteSectionId,
+    match?: CommandPaletteMatch,
+  ): React.ReactElement => {
     const selected = item.key === selectedRowKey
     return (
       <div
@@ -735,7 +750,7 @@ export function CommandPalette({
       >
         {renderMeta(item, selected)}
         {renderItemLabel(item, match)}
-        {renderTrailing(item)}
+        {renderTrailing(item, sectionId)}
       </div>
     )
   }
@@ -876,16 +891,16 @@ export function CommandPalette({
               })}
             </div>
           ) : (
-            sections.map((section) => (
+            sections.map((section, index) => (
               <div
                 key={section.id}
                 data-command-palette-section={section.id}
                 role="group"
                 aria-label={section.id === 'top' || section.id === 'create' ? undefined : t(SECTION_TITLE_KEYS[section.id] ?? '')}
-                className={section.id === 'create' ? 'mt-1 border-t border-border pt-1' : undefined}
+                className={section.id === 'create' || (section.id === 'top' && index > 0) ? 'mt-1 border-t border-border pt-1' : undefined}
               >
                 {renderSectionHeader(section.id, section.total)}
-                {section.items.map((item) => renderItemRow(item, section.matches?.[item.key]))}
+                {section.items.map((item) => renderItemRow(item, section.id, section.matches?.[item.key]))}
                 {section.id === 'active' && section.items.length < section.total
                   ? renderMoreRow(section.total - section.items.length)
                   : null}
