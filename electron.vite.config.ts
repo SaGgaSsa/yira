@@ -69,6 +69,7 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron/renderer',
             modulePreload: false,
+            minify: 'esbuild',
             reportCompressedSize: false,
           },
           optimizeDeps: {
@@ -83,7 +84,6 @@ export default defineConfig({
               '@blocknote/mantine',
               '@mantine/core',
               '@mantine/hooks',
-              '@mantine/utils',
               '@uiw/react-md-editor',
               '@uiw/react-markdown-preview',
               'rehype-prism-plus',
