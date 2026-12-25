@@ -1,110 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DOMImplementation } from '@xmldom/xmldom'
 import React from 'react'
 import { initializeI18n } from '../i18n'
+import { clickButton as click, flushReact, installTestDom, TestEvent } from '../testing/testDom'
 
 type AnyRecord = Record<PropertyKey, any>
-type TestListener = (event: TestEvent) => void
 
-const document = new DOMImplementation().createDocument(null, 'html', null) as any
-const ElementClass = document.createElement('div').constructor
-const elementPrototype = ElementClass.prototype as AnyRecord
-const nodePrototype = Object.getPrototypeOf(elementPrototype) as AnyRecord
-const documentPrototype = Object.getPrototypeOf(document) as AnyRecord
-const listenerStore = Symbol('listeners')
-
-function patchEventTarget(prototype: AnyRecord): void {
-  prototype.addEventListener = function addEventListener(type: string, listener: TestListener): void {
-    const listeners = this[listenerStore] ?? new Map<string, TestListener[]>()
-    listeners.set(type, [...(listeners.get(type) ?? []), listener])
-    this[listenerStore] = listeners
-  }
-  prototype.removeEventListener = function removeEventListener(type: string, listener: TestListener): void {
-    const listeners = this[listenerStore]
-    if (!listeners) return
-    listeners.set(type, (listeners.get(type) ?? []).filter((entry: TestListener) => entry !== listener))
-  }
-  prototype.dispatchEvent = function dispatchEvent(event: TestEvent): boolean {
-    event.target = this
-    let currentTarget: AnyRecord | null = this
-    while (currentTarget) {
-      event.currentTarget = currentTarget
-      for (const listener of currentTarget[listenerStore]?.get(event.type) ?? []) listener.call(currentTarget, event)
-      if (!event.bubbles || event.cancelBubble) break
-      currentTarget = currentTarget.parentNode ?? null
-    }
-    return !event.defaultPrevented
-  }
-}
-
-patchEventTarget(elementPrototype)
-patchEventTarget(nodePrototype)
-patchEventTarget(documentPrototype)
-patchEventTarget(globalThis as AnyRecord)
-
-const originalCreateElement = document.createElement.bind(document)
-document.createElement = ((tagName: string) => {
-  const element = originalCreateElement(tagName) as AnyRecord
-  element.style = {
-    removeProperty: (property: string) => { delete element.style[property] },
-    setProperty: (property: string, value: string) => { element.style[property] = value },
-  }
-  element.ownerDocument = document
-  return element
-}) as typeof document.createElement
-document.documentElement.style = {}
-document.defaultView = globalThis
-document.activeElement = null
-document.body = document.createElement('body')
-document.documentElement.appendChild(document.body)
-
-class TestEvent {
-  type: string
-  bubbles: boolean
-  defaultPrevented = false
-  cancelBubble = false
-  target: AnyRecord | null = null
-  currentTarget: AnyRecord | null = null
-
-  constructor(type: string, init: AnyRecord = {}) {
-    this.type = type
-    this.bubbles = Boolean(init.bubbles)
-    Object.assign(this, init)
-  }
-
-  preventDefault(): void {
-    this.defaultPrevented = true
-  }
-
-  stopPropagation(): void {
-    this.cancelBubble = true
-  }
-}
-
-Object.defineProperty(globalThis, 'document', { value: document, configurable: true, writable: true })
-Object.defineProperty(globalThis, 'window', { value: globalThis, configurable: true, writable: true })
-Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'node' }, configurable: true, writable: true })
-Object.assign(globalThis, {
-  Element: ElementClass,
-  Event: TestEvent,
-  HTMLElement: ElementClass,
-  HTMLIFrameElement: class {},
-  Node: nodePrototype.constructor,
-  SVGElement: ElementClass,
-  Text: document.createTextNode('text').constructor,
-  requestAnimationFrame: () => 0,
-})
+const document = installTestDom()
 
 await initializeI18n('en')
 const ReactDOM = await import('react-dom/client')
 const { AppDialogHost, cancelAppDialog, requestConfirm, requestPrompt } = await import('./AppDialogHost')
-
-async function flushReact(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  // On a busy machine the timer can fire before React's queued setImmediate work, so let that run too.
-  for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setImmediate(resolve))
-}
 
 const root = ReactDOM.createRoot(document.createElement('div') as HTMLElement)
 root.render(React.createElement(AppDialogHost))
@@ -117,14 +23,6 @@ test.after(async () => {
 
 function dialogText(): string {
   return document.body.textContent ?? ''
-}
-
-async function click(label: string): Promise<void> {
-  const button = Array.from(document.body.getElementsByTagName('button') as ArrayLike<AnyRecord>)
-    .find((entry) => entry.textContent === label)
-  assert.ok(button, `missing button ${label}`)
-  button.dispatchEvent(new TestEvent('click', { bubbles: true, button: 0 }))
-  await flushReact()
 }
 
 async function pressKey(key: string): Promise<void> {

@@ -29,9 +29,13 @@ import { useAgentsView } from './hooks/useAgentsView'
 import { useAgentSessionSnapshot } from './hooks/useAgentSessionSnapshot'
 import { useAgentSessionTiles } from './hooks/useAgentSessionTiles'
 import { useBots } from '@/hooks/useBots'
-import type { BotCallConfirmRequest } from '@shared/bots'
-import { BotCallConfirmDialog } from './components/BotCallConfirmDialog'
+import { BotCallConfirmHost } from './components/BotCallConfirmHost'
 import { useTheme } from './hooks/useTheme'
+import { useAgentUsage } from './hooks/useAgentUsage'
+import { useWindowTitle } from './hooks/useWindowTitle'
+import { useZenEffects } from './hooks/useZenEffects'
+import { useFloatingWindows } from './hooks/useFloatingWindows'
+import { useAgentAlerts } from './hooks/useAgentAlerts'
 import { useFontSize } from './hooks/useFontSize'
 import { useSidePanelWidth } from './hooks/useSidePanelWidth'
 import { useSidebarWorkspaceOrder } from './hooks/useSidebarWorkspaceOrder'
@@ -41,14 +45,13 @@ import { resolveMainView, resolvePanelLayout } from './utils/layoutState'
 import { isAgentListFocused } from './utils/agentListFocus'
 import { isShortcutCaptureTarget, matchesShortcut } from './utils/shortcutResolver'
 import { useUpdateStore } from './store/updateStore'
-import { getZenRemainingMs, shouldQueueAlertForZen, useZenStore } from './store/zenStore'
+import { useZenStore } from './store/zenStore'
 import {
   GRID_MAX_TILES,
   getDefaultTileSize,
   type AgentActiveSession,
   type AgentSessionCreateResult,
   type AgentSessionHistoryItem,
-  type AgentUsageSnapshot,
   type BoardState,
   type BoardTask,
   type FileSearchEntry,
@@ -79,17 +82,12 @@ import { formatAccelerator } from '@/utils/shortcutCatalog'
 import type { CommandPaletteAction } from './utils/commandPalette'
 import type { CommandPaletteSessionAction } from './components/CommandPalette'
 import { sanitizeAgentCwd } from './utils/agentPanel'
-import { getAttachedTiles, isTileDetached, selectFloatingTileWindowOpenRequests } from '@shared/floatingTiles'
+import { getAttachedTiles, isTileDetached } from '@shared/floatingTiles'
 import { refreshGridTileContent } from './utils/gridTileRefresh'
 import { areSplitViewStatesEqual, canDropTileInSplit, normalizeSplitViewForTiles, placeTileBeside, placeTilesSideBySide, showTileInSplitPanel, toggleSplitOrientation } from './utils/splitViewState'
 import { createCanvasSnapshot, createEmptyCanvasState, createGridSnapshot } from './utils/workspaceSnapshot'
-import { getActiveWindowTitle, getVisibleActiveTileId } from './utils/windowTitle'
+import { getVisibleActiveTileId } from './utils/windowTitle'
 import { getAgentSessionTitles } from './utils/terminalDisplayTitle'
-import {
-  buildAgentAlertNotificationText,
-  decideAgentAlertNotification,
-} from './utils/agentAlertNotifications'
-import { playAgentAlertSound } from './utils/agentAlertSound'
 import { resolveViewModeTransition } from './utils/viewModeTransition'
 import {
   resolveSidebarCollapsedAfterWorkspaceViewChange,
@@ -215,7 +213,6 @@ function AppContent(): React.ReactElement {
     clearAllWorkspaceAttentionCounts,
   } = useTerminalRuntimeApi()
   const { t } = useTranslation()
-  const [agentUsage, setAgentUsage] = useState<AgentUsageSnapshot | null>(null)
   // Keep startup copy stable: this effect must stay mount-only to avoid reloading persisted workspace state on language changes.
   const startupFirstWorkspaceDialogCopyRef = useRef(getInitialWorkspaceDialogCopy(t))
 
@@ -283,17 +280,7 @@ function AppContent(): React.ReactElement {
   const agentSessionSnapshotRef = useRef(agentsView.snapshot)
   agentSessionSnapshotRef.current = agentsView.snapshot
 
-  useEffect(() => {
-    let active = true
-    void window.electron.agents.usageSnapshot().then((snapshot) => {
-      if (active) setAgentUsage(snapshot)
-    }).catch(() => {
-      if (active) setAgentUsage(null)
-    })
-    return window.electron.agents.onUsageChanged((snapshot) => {
-      if (active) setAgentUsage(snapshot)
-    })
-  }, [activeWorkspaceConfig.agentProvider])
+  const agentUsage = useAgentUsage(activeWorkspaceConfig.agentProvider)
   const attachedTiles = useMemo(() => getAttachedTiles(tiles), [tiles])
   const shouldKeepSidebarOpen = shouldKeepSidebarOpenForWorkspace(attachedTiles)
   const sortedAttachedTiles = useMemo(
@@ -457,10 +444,6 @@ function AppContent(): React.ReactElement {
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const workspaceTransitionRef = useRef(0)
   const previousSidebarWorkspaceIdRef = useRef(activeWorkspaceId)
-  const floatingRestoreRef = useRef<{ workspaceId: string | null; detachedTileIds: Set<string> }>({
-    workspaceId: null,
-    detachedTileIds: new Set(),
-  })
   const skipNextAutosaveRef = useRef(false)
   const prevZoomRef = useRef(1)
   const footerRef = useRef<HTMLDivElement | null>(null)
@@ -541,91 +524,10 @@ function AppContent(): React.ReactElement {
     return getVisibleActiveTileId({ tiles, viewMode, focusedTileId, fullviewActiveTileId, splitViewState })
   }, [activityOpen, focusedTileId, fullviewActiveTileId, splitViewState, tiles, viewMode])
 
-  const windowTitleTileId = getVisibleActiveTileId({ tiles, viewMode, focusedTileId, fullviewActiveTileId, splitViewState })
-  const windowTitleTerminalTitle = useCanvasStore((s) => (
-    windowTitleTileId ? s.terminalTitles[windowTitleTileId] : undefined
-  ))
-  const windowTitleTerminalTitles = useMemo(
-    () => windowTitleTileId && windowTitleTerminalTitle
-      ? { [windowTitleTileId]: windowTitleTerminalTitle }
-      : {},
-    [windowTitleTerminalTitle, windowTitleTileId],
-  )
-
-  const windowTitle = useMemo(() => getActiveWindowTitle({
-    tiles,
-    terminalTitles: windowTitleTerminalTitles,
-    activeWorkspaceName,
-    viewMode,
-    focusedTileId,
-    fullviewActiveTileId,
-    splitViewState,
-    agentTitles,
-  }), [activeWorkspaceName, agentTitles, focusedTileId, fullviewActiveTileId, splitViewState, tiles, viewMode, windowTitleTerminalTitles])
-
-  useEffect(() => {
-    void window.electron.window.setTitle(windowTitle)
-  }, [windowTitle])
+  useWindowTitle(agentTitles)
 
   const zenSummary = useZenStore((state) => state.summary)
-  const zenFullScreen = useZenStore((state) => state.fullScreen)
-  const zenSessionRunning = useZenStore((state) => state.session?.status === 'running')
-  const zenSessionEndsAt = useZenStore((state) => state.session?.endsAt ?? null)
-
-  useEffect(() => {
-    return useZenStore.subscribe((state, previousState) => {
-      if (state.fullScreen === previousState.fullScreen) return
-      void window.electron.window.setFullScreen(state.fullScreen).catch((error: unknown) => {
-        console.error('[App] Failed to change full screen for zen mode:', error)
-      })
-    })
-  }, [])
-
-  useEffect(() => {
-    if (!zenFullScreen) return
-
-    let lastEscapeAt = 0
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-
-      const now = Date.now()
-      if (now - lastEscapeAt <= 500) {
-        event.preventDefault()
-        event.stopPropagation()
-        useZenStore.getState().setFullScreen(false)
-        lastEscapeAt = 0
-        return
-      }
-
-      lastEscapeAt = now
-    }
-
-    window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [zenFullScreen])
-
-  useEffect(() => {
-    if (!zenSessionRunning) return
-
-    const finishIfElapsed = () => {
-      const session = useZenStore.getState().session
-      if (!session || session.status !== 'running') return
-      if (getZenRemainingMs(session, Date.now()) === 0) useZenStore.getState().finish('completed')
-    }
-
-    finishIfElapsed()
-    const interval = window.setInterval(finishIfElapsed, 1000)
-    return () => window.clearInterval(interval)
-  }, [zenSessionEndsAt, zenSessionRunning])
-
-  useEffect(() => {
-    if (zenSummary?.reason !== 'completed') return
-
-    playAgentAlertSound('completed')
-    void window.electron.notifications.requestAttention().catch((error: unknown) => {
-      console.error('[App] Failed to request attention for zen summary:', error)
-    })
-  }, [zenSummary])
+  useZenEffects()
 
   const currentCanvasState = useMemo(
     () => showJsonEditor && activeWorkspaceType === 'canvas'
@@ -872,71 +774,7 @@ function AppContent(): React.ReactElement {
       })
   }, [])
 
-  useEffect(() => {
-    return window.electron.floating.onSnapshotRequest(({ workspaceId, tileId }) => {
-      const state = useCanvasStore.getState()
-      if (workspaceId !== state.activeWorkspaceId) return null
-      const tile = state.tiles.find((entry) => entry.id === tileId)
-      if (!tile) return null
-
-      return {
-        workspaceId: state.activeWorkspaceId,
-        workspaceName: state.activeWorkspaceName,
-        workspaceConfig: state.activeWorkspaceConfig,
-        tile,
-        terminalTitle: state.terminalTitles[tileId],
-      }
-    })
-  }, [])
-
-  useEffect(() => {
-    return window.electron.floating.onUpdateTile(({ workspaceId, tileId, patch }) => {
-      if (workspaceId !== useCanvasStore.getState().activeWorkspaceId) return
-      if (!patch || typeof patch !== 'object') return
-      updateTile(tileId, patch as Partial<TileState>)
-    })
-  }, [updateTile])
-
-  useEffect(() => {
-    return window.electron.floating.onBoundsChanged(({ workspaceId, tileId, bounds }) => {
-      if (workspaceId !== useCanvasStore.getState().activeWorkspaceId) return
-      const tile = useCanvasStore.getState().tiles.find((entry) => entry.id === tileId)
-      if (!tile || !isTileDetached(tile)) return
-      updateTile(tileId, {
-        floating: {
-          detached: true,
-          bounds,
-          gridPlacement: tile.floating?.gridPlacement,
-        },
-      })
-    })
-  }, [updateTile])
-
-  useEffect(() => {
-    return window.electron.floating.onAttachRequested(({ workspaceId, tileId }) => {
-      if (workspaceId !== useCanvasStore.getState().activeWorkspaceId) return
-      attachFloatingTile(tileId)
-    })
-  }, [attachFloatingTile])
-
-  useEffect(() => {
-    if (!activeWorkspaceId) return
-    const previous = floatingRestoreRef.current
-    const openRequests = selectFloatingTileWindowOpenRequests({
-      previousWorkspaceId: previous.workspaceId,
-      previousDetachedTileIds: previous.detachedTileIds,
-      workspaceId: activeWorkspaceId,
-      tiles,
-    })
-    floatingRestoreRef.current = {
-      workspaceId: activeWorkspaceId,
-      detachedTileIds: new Set(tiles.filter(isTileDetached).map((tile) => tile.id)),
-    }
-
-    for (const request of openRequests) {
-      void window.electron.floating.open(activeWorkspaceId, request.tileId, request.bounds)
-    }
-  }, [activeWorkspaceId, tiles])
+  const resetFloatingRestore = useFloatingWindows()
 
   // Load workspaces on mount
   useEffect(() => {
@@ -1169,7 +1007,7 @@ function AppContent(): React.ReactElement {
     if (transitionId !== workspaceTransitionRef.current
       || useCanvasStore.getState().activeWorkspaceId !== workspaceId) return false
 
-    floatingRestoreRef.current = { workspaceId: null, detachedTileIds: new Set() }
+    resetFloatingRestore()
     setBoardState(EMPTY_BOARD_STATE)
     resetWorkspaceStore()
     agentsView.closeSessionDialog()
@@ -1178,7 +1016,7 @@ function AppContent(): React.ReactElement {
     setShowNotePicker(false)
     setHomeOpen(true)
     return true
-  }, [agentsView.closeSessionDialog, clearAutosave, resetWorkspaceStore, saveToDisk])
+  }, [agentsView.closeSessionDialog, clearAutosave, resetFloatingRestore, resetWorkspaceStore, saveToDisk])
 
   const deactivateWorkspace = useCallback(async (workspace: WorkspaceMetadata) => {
     if (pendingWorkspaceDeactivationIds.has(workspace.id)) return
@@ -1783,21 +1621,6 @@ function AppContent(): React.ReactElement {
     })
   }, [])
 
-  // Bot calls wait here until the user answers, one dialog at a time.
-  const [botCallConfirmQueue, setBotCallConfirmQueue] = useState<BotCallConfirmRequest[]>([])
-  useEffect(() => {
-    if (!window.electron.bots?.onCallConfirmRequest) return
-    return window.electron.bots.onCallConfirmRequest((request) => {
-      setBotCallConfirmQueue((queue) => [...queue, request])
-    })
-  }, [])
-  const respondToBotCall = useCallback((allowed: boolean) => {
-    const current = botCallConfirmQueue[0]
-    if (!current) return
-    void window.electron.bots.respondCallConfirm(current.requestId, allowed)
-    setBotCallConfirmQueue((queue) => queue.filter((request) => request.requestId !== current.requestId))
-  }, [botCallConfirmQueue])
-
   // 'focus' opens the tile in Focus; 'current-view' focuses it and leaves the view as it is.
   const goToWorkspaceTerminal = useCallback((workspace: WorkspaceMetadata, tileId: string | null, reveal: 'current-view' | 'focus' = 'focus') => {
     agentsView.closeSessionDialog()
@@ -1837,68 +1660,8 @@ function AppContent(): React.ReactElement {
     })()
   }, [activateWorkspace, agentsView.closeSessionDialog, focusTile, focusTileInFullview, recordWorkspaceSelection, revealTile, selectTiles, setFullviewActiveTileId])
 
-  useEffect(() => {
-    return window.electron.agents.onAlert((event) => {
-      if (shouldQueueAlertForZen(useZenStore.getState().session, event.workspaceId)) {
-        useZenStore.getState().queueAlert(event)
-        return
-      }
-
-      const canvasState = useCanvasStore.getState()
-      const tile = canvasState.tiles.find((entry) => entry.id === event.tileId)
-      const decision = decideAgentAlertNotification({
-        enabled: useSettingsStore.getState().notifications.desktopAlertsEnabled,
-        windowFocused: document.hasFocus(),
-        activeWorkspaceId: canvasState.activeWorkspaceId,
-        alertWorkspaceId: event.workspaceId,
-        tileMuted: tile?.type === 'terminal' && tile.notificationsMuted === true,
-      })
-
-      if (decision.sound) {
-        playAgentAlertSound(event.priority === 'intervention' ? 'intervention' : 'completed')
-      }
-      if (!decision.toast) return
-
-      const workspace = workspaceMetadata.find((entry) => entry.id === event.workspaceId)
-      const providerLabel = t(event.provider === 'claude' ? 'agentsView.claude' : 'agentsView.codex')
-      const eventLabel = t({
-        completed: 'agentAlert.completed',
-        failed: 'agentAlert.failed',
-        input: 'agentAlert.input',
-        permission: 'agentAlert.permission',
-      }[event.event])
-      const notificationText = buildAgentAlertNotificationText({
-        providerLabel,
-        workspaceName: workspace?.name ?? null,
-        sessionTitle: event.sessionTitle,
-        eventLabel,
-        detail: event.detail,
-      })
-
-      void window.electron.notifications.showAgentAlert({
-        ...notificationText,
-        workspaceId: event.workspaceId,
-        tileId: event.tileId,
-        surface: event.surface,
-      }).catch((error) => {
-        console.error('[App] Failed to show agent alert notification:', error)
-      })
-    })
-  }, [t, workspaceMetadata])
-
-  useEffect(() => {
-    return window.electron.notifications.onAgentAlertClicked(({ workspaceId, tileId, surface }) => {
-      if (!workspaceId) return
-      setTileMenu(null)
-      if (surface === 'agents-view') {
-        openAgentsViewSession(workspaceId, tileId, 'current-view')
-        return
-      }
-      const workspace = workspaceMetadata.find((entry) => entry.id === workspaceId)
-      if (!workspace) return
-      goToWorkspaceTerminal(workspace, tileId, 'current-view')
-    })
-  }, [goToWorkspaceTerminal, openAgentsViewSession, workspaceMetadata])
+  const closeTileMenu = useCallback(() => setTileMenu(null), [])
+  useAgentAlerts({ workspaceMetadata, goToWorkspaceTerminal, openAgentsViewSession, closeTileMenu })
 
   const openAgentSession = useCallback((workspace: WorkspaceMetadata, session: AgentActiveSession) => {
     if (getAgentSessionSurface(session) === 'agents-view') {
@@ -3348,7 +3111,7 @@ function AppContent(): React.ReactElement {
           />
         </Suspense>
       )}
-      <BotCallConfirmDialog request={botCallConfirmQueue[0] ?? null} onRespond={respondToBotCall} />
+      <BotCallConfirmHost />
       {hasOpenedJsonEditor && (
         <Suspense fallback={null}>
           <RawJsonEditor
