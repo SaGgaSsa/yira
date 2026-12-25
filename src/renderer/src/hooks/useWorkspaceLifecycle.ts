@@ -102,6 +102,19 @@ export function useWorkspaceLifecycle({
     restoreState(createEmptyCanvasState())
   }, [restoreState, setWorkspace, skipNextAutosave])
 
+  /** Takes over saved settings. Another workspace may be on screen by the time they arrive. */
+  const applyWorkspaceConfig = useCallback((updated: Pick<Workspace, 'id' | 'name' | 'config'>) => {
+    // setWorkspace keeps the tiles: with another workspace on screen, its tiles would be saved as this one's.
+    if (useCanvasStore.getState().activeWorkspaceId === updated.id) {
+      setWorkspace(updated.id, updated.name, updated.config)
+    }
+    setWorkspaceMetadata((current) => current.map((workspace) => (
+      workspace.id === updated.id
+        ? { ...workspace, name: updated.name, config: updated.config }
+        : workspace
+    )))
+  }, [setWorkspace, setWorkspaceMetadata])
+
   const activateWorkspace = useCallback(async (
     workspace: Pick<Workspace, 'id' | 'name' | 'config'> | null,
     options?: WorkspaceActivationOptions,
@@ -282,6 +295,7 @@ export function useWorkspaceLifecycle({
     saveToDisk,
     clearAutosave,
     resetWorkspaceStore,
+    applyWorkspaceConfig,
     activateWorkspace,
     unloadActiveWorkspace,
     switchWorkspaceType,
