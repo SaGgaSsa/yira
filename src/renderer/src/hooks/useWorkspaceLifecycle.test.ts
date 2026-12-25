@@ -331,6 +331,36 @@ for (const point of ['save:one:canvas', 'closeFloating:one']) {
   })
 }
 
+test('applies saved settings to the workspace on screen without reloading it', async () => {
+  await open(one)
+  // Not saved yet when the settings arrive.
+  await rename('one-1', 'edited')
+
+  lifecycle.applyWorkspaceConfig({ ...one, name: 'Renamed' })
+  await idle()
+
+  assert.equal(useCanvasStore.getState().activeWorkspaceName, 'Renamed')
+  assert.equal(metadata.find((entry) => entry.id === 'one')?.name, 'Renamed')
+  assert.equal(useCanvasStore.getState().tiles[0].label, 'edited')
+  assert.equal(ipc.file('one').tiles[0].label, 'edited')
+  assert.equal(count('load:one:canvas'), 0)
+})
+
+test('keeps the workspace on screen when the settings of another one arrive late', async () => {
+  await open(one)
+  await lifecycle.activateWorkspace(two)
+  await settleReact()
+
+  lifecycle.applyWorkspaceConfig({ ...one, name: 'Renamed' })
+  await idle()
+
+  assert.equal(activeId(), 'two')
+  assert.equal(useCanvasStore.getState().activeWorkspaceName, 'TWO')
+  assert.equal(metadata.find((entry) => entry.id === 'one')?.name, 'Renamed')
+  assert.deepEqual(fileTileIds('one'), ['one-1', 'one-2'])
+  assert.deepEqual(ipc.file('two'), canvasFixture('two'))
+})
+
 test('turns a canvas workspace into a grid, without the agent session tiles', async () => {
   await open(one)
   useCanvasStore.getState().addTile({

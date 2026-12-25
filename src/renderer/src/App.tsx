@@ -209,7 +209,6 @@ function AppContent(): React.ReactElement {
   const updateTile = useCanvasStore((s) => s.updateTile)
   const focusTile = useCanvasStore((s) => s.focusTile)
   const selectTiles = useCanvasStore((s) => s.selectTiles)
-  const setWorkspace = useCanvasStore((s) => s.setWorkspace)
   const restoreWorkspaceState = useCanvasStore((s) => s.restoreWorkspaceState)
   const restoreGridWorkspaceState = useCanvasStore((s) => s.restoreGridWorkspaceState)
   const setProfiles = useCanvasStore((s) => s.setProfiles)
@@ -555,6 +554,7 @@ function AppContent(): React.ReactElement {
     saveToDisk,
     clearAutosave,
     resetWorkspaceStore,
+    applyWorkspaceConfig,
     activateWorkspace,
     unloadActiveWorkspace,
     switchWorkspaceType,
@@ -759,15 +759,6 @@ function AppContent(): React.ReactElement {
     return activeTile?.type === 'files' ? activeTile.filePath ?? null : null
   }, [focusedTileId, fullviewActiveTileId, splitViewState, tiles, viewMode])
 
-  const handleWorkspaceConfigUpdated = useCallback((updatedWorkspace: WorkspaceMetadata) => {
-    setWorkspace(updatedWorkspace.id, updatedWorkspace.name, updatedWorkspace.config)
-    setWorkspaceMetadata((current) => current.map((workspace) => (
-      workspace.id === updatedWorkspace.id
-        ? { ...workspace, name: updatedWorkspace.name, config: updatedWorkspace.config }
-        : workspace
-    )))
-  }, [setWorkspace])
-
   const openSettings = useCallback((section: SettingsSectionId = 'appearance') => {
     setSettingsSection(section)
     setShowSettings(true)
@@ -829,10 +820,8 @@ function AppContent(): React.ReactElement {
     if (!updated) return
 
     await refreshWorkspaceMetadata()
-    if (useCanvasStore.getState().activeWorkspaceId === updated.id) {
-      setWorkspace(updated.id, updated.name, updated.config)
-    }
-  }, [activeWorkspaceConfig.customScripts, activeWorkspaceId, refreshWorkspaceMetadata, setWorkspace, workspaceMetadata])
+    applyWorkspaceConfig(updated)
+  }, [activeWorkspaceConfig.customScripts, activeWorkspaceId, applyWorkspaceConfig, refreshWorkspaceMetadata, workspaceMetadata])
 
   const toggleWorkspacePanel = useCallback(() => {
     if (!activeWorkspaceId || !hasWorkspacePanel) return
@@ -863,9 +852,9 @@ function AppContent(): React.ReactElement {
       config: { workspacePanelOpen: !workspacePanelVisible },
     }).then((updatedWorkspace) => {
       if (!updatedWorkspace) return
-      handleWorkspaceConfigUpdated(updatedWorkspace)
+      applyWorkspaceConfig(updatedWorkspace)
     })
-  }, [activeWorkspaceConfig.workspacePanelOpen, activeWorkspaceId, handleWorkspaceConfigUpdated, hasWorkspacePanel, mainView, narrowWindow, workspacePanelHiddenByWidth, workspacePanelRevealedInFocus, workspacePanelRevealedInNarrowWindow, workspacePanelSuppressed, workspacePanelVisible])
+  }, [activeWorkspaceConfig.workspacePanelOpen, activeWorkspaceId, applyWorkspaceConfig, hasWorkspacePanel, mainView, narrowWindow, workspacePanelHiddenByWidth, workspacePanelRevealedInFocus, workspacePanelRevealedInNarrowWindow, workspacePanelSuppressed, workspacePanelVisible])
 
   // Zoom toggle: switch between 100% and previous zoom
   const handleZoomToggle = useCallback(() => {
@@ -1498,15 +1487,13 @@ function AppContent(): React.ReactElement {
     })
     if (!updated) return
 
-    const list = await refreshWorkspaceMetadata()
+    await refreshWorkspaceMetadata()
     setWorkspaceEditor(null)
 
-    if (updated.id === activeWorkspaceId) {
-      setWorkspace(updated.id, updated.name, updated.config)
-      const refreshed = list.find((workspace) => workspace.id === updated.id) ?? updated
-      void activateWorkspace(refreshed, { persistCurrent: false, updateMain: false })
-    }
-  }, [activateWorkspace, activeWorkspaceId, clearAutosave, refreshWorkspaceMetadata, saveToDisk, setWorkspace, workspaceEditor])
+    // Do not reload the workspace here: its latest changes may not be on disk yet.
+    applyWorkspaceConfig(updated)
+    if (useCanvasStore.getState().activeWorkspaceId === updated.id) setHomeOpen(false)
+  }, [activateWorkspace, activeWorkspaceId, applyWorkspaceConfig, clearAutosave, refreshWorkspaceMetadata, saveToDisk, workspaceEditor])
 
   const handleSaveWorkspaceManagement = useCallback(async (entries: WorkspaceManagementEntry[]) => {
     if (activeWorkspaceId) {
@@ -1542,13 +1529,13 @@ function AppContent(): React.ReactElement {
       return
     }
 
-    if (result.activeWorkspace.id === activeWorkspaceId) {
-      setWorkspace(result.activeWorkspace.id, result.activeWorkspace.name, result.activeWorkspace.config)
+    if (result.activeWorkspace.id === useCanvasStore.getState().activeWorkspaceId) {
+      applyWorkspaceConfig(result.activeWorkspace)
       return
     }
 
     await activateWorkspace(result.activeWorkspace, { persistCurrent: false, updateMain: false })
-  }, [activeWorkspaceId, activateWorkspace, clearAutosave, pruneSessionActiveWorkspaceIds, pruneWorkspaceAttentionCounts, registry, resetWorkspaceStore, saveToDisk, setWorkspace, t])
+  }, [activeWorkspaceId, activateWorkspace, applyWorkspaceConfig, clearAutosave, pruneSessionActiveWorkspaceIds, pruneWorkspaceAttentionCounts, registry, resetWorkspaceStore, saveToDisk, t])
 
   const openCreateWorkspaceDialog = useCallback(() => {
     const dialogCopy = getWorkspaceDialogCopy('new', t)
@@ -2186,7 +2173,7 @@ function AppContent(): React.ReactElement {
                 workspaceId={activeWorkspaceId}
                 sourceControlRepositoryPaths={activeWorkspaceConfig.sourceControlRepositoryPaths}
                 sourceControlViewMode={activeWorkspaceConfig.sourceControlViewMode}
-                onWorkspaceUpdated={handleWorkspaceConfigUpdated}
+                onWorkspaceUpdated={applyWorkspaceConfig}
                 activeFilePath={activeFilePath}
                 onOpenFile={openFileTile}
                 onEntryRenamed={handleExplorerEntryRenamed}
