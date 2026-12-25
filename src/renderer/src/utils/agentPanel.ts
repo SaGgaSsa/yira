@@ -22,18 +22,6 @@ export interface AgentHistoryRefreshScheduler {
   cancel: () => void
 }
 
-/** Gate an agent session when its provider configuration and availability are known. */
-export function canLaunchAgent(
-  provider: AgentProvider,
-  providers: AgentProvidersConfig,
-  availability: AgentProviderAvailabilitySnapshot | null,
-  hasAvailableProfile: boolean,
-): boolean {
-  return hasAvailableProfile &&
-    providers[provider]?.enabled !== false &&
-    availability?.[provider]?.available === true
-}
-
 /** Resume only the selected provider through an available shell profile. */
 export function canResumeAgent(
   provider: AgentProvider,

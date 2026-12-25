@@ -3,7 +3,7 @@ import { useLightAppearance } from '@/hooks/useLightAppearance'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { RefreshCw, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import type { FileTileOpenOptions, RemotePreparationResult, RemotePreparationStatus, TerminalCreateOptions, TerminalExitEvent, TileState, WorkspaceConfig } from '@shared/types'
+import type { FileTileOpenOptions, RemotePreparationStatus, TerminalCreateOptions, TerminalExitEvent, TileState, WorkspaceConfig } from '@shared/types'
 import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 import { DEFAULT_MONO_FONT_STACK, buildFontStack } from '@shared/userSettings'
 import { useCanvasStore } from '@/store/canvasStore'
@@ -89,21 +89,6 @@ export function RemoteTerminalReconnectNotice({
   )
 }
 
-export async function restartTerminalAfterExit(
-  destroy: () => Promise<void>,
-  restart: () => void,
-): Promise<void> {
-  await destroy()
-  restart()
-}
-
-export function getRemoteTerminalExitEvent(
-  connection: TileState['terminalConnection'],
-  exitEvent: TerminalExitEvent | undefined,
-): TerminalExitEvent | null {
-  return connection === 'remote-ssh' && exitEvent ? exitEvent : null
-}
-
 /** Exit codes from a user-requested agent exit: normal exit, SIGINT, and Windows Ctrl+C. */
 const AGENT_USER_EXIT_CODES = new Set([0, 130, 0xC000013A])
 
@@ -117,22 +102,6 @@ export function shouldCloseExitedAgentTile(
 ): boolean {
   if (!tile.agent || tile.terminalConnection === 'remote-ssh' || !exitEvent) return false
   return AGENT_USER_EXIT_CODES.has(exitEvent.exitCode)
-}
-
-export interface RemoteTerminalPreparationOptions {
-  isCancelled: () => boolean
-  prepare: () => Promise<RemotePreparationResult>
-  create: () => Promise<void>
-}
-
-export async function prepareRemoteTerminal({
-  isCancelled,
-  prepare,
-  create,
-}: RemoteTerminalPreparationOptions): Promise<void> {
-  await prepare()
-  if (isCancelled()) return
-  await create()
 }
 
 export type RemotePreparationProgressSubscription = (
@@ -214,86 +183,6 @@ export function RemoteTerminalPreparingNotice({
       </div>
     </div>
   )
-}
-
-export interface TerminalOutputHandlerOptions {
-  data: string
-  term: {
-    textarea?: Element | null
-    write: (data: string) => void
-  }
-  attentionEnabled: boolean
-  notificationsMuted: boolean
-  isWindowFocused: boolean
-  activeElement: Element | null
-  markActivity: () => void
-  clearActivity: () => void
-}
-
-export interface TerminalInputFocusListenerOptions {
-  terminalInput: EventTarget | null | undefined
-  textarea: Element | null | undefined
-  isWindowFocused: () => boolean
-  getActiveElement: () => Element | null
-  attentionEnabled: () => boolean
-  clearActivity: () => void
-}
-
-export function handleTerminalOutput({
-  data,
-  term,
-  attentionEnabled,
-  notificationsMuted,
-  isWindowFocused,
-  activeElement,
-  markActivity,
-  clearActivity,
-}: TerminalOutputHandlerOptions): void {
-  term.write(data)
-
-  if (!attentionEnabled || notificationsMuted) return
-
-  if (isTerminalInputAttended(isWindowFocused, term.textarea, activeElement)) {
-    clearActivity()
-    return
-  }
-
-  markActivity()
-}
-
-/**
- * Agent alerts are handled semantically by the main process. Keep them out of
- * the PTY stream so Yira never appends its own status text to the terminal.
- */
-export function handleTerminalAgentAlert(
-  _state: unknown,
-  _term: { write: (data: string) => void },
-): void {}
-
-export function registerTerminalInputFocusListener({
-  terminalInput,
-  textarea,
-  isWindowFocused,
-  getActiveElement,
-  attentionEnabled,
-  clearActivity,
-}: TerminalInputFocusListenerOptions): () => void {
-  const handleFocus = () => {
-    if (!isTerminalInputAttended(isWindowFocused(), textarea, getActiveElement())) return
-    if (!attentionEnabled()) return
-    clearActivity()
-  }
-
-  terminalInput?.addEventListener('focus', handleFocus)
-  return () => terminalInput?.removeEventListener('focus', handleFocus)
-}
-
-export function shouldRegisterTerminalMarkdownLinks(
-  connection: TileState['terminalConnection'],
-  workspaceRootPath: string | undefined,
-  hasOpenFileTile: boolean,
-): boolean {
-  return connection !== 'remote-ssh' && Boolean(workspaceRootPath?.trim()) && hasOpenFileTile
 }
 
 const EMPTY_RUNTIME_SNAPSHOT: TerminalRuntimeSnapshot = {

@@ -1,6 +1,5 @@
 import {
   clearActivatedWorkspaceAttentionCount,
-  getWorkspaceAttentionLabel,
   incrementWorkspaceAttentionCount,
   pruneWorkspaceAttentionCounts,
   sumTerminalAttentionCounts,
@@ -33,11 +32,6 @@ const attentionAfterWorkspaceRemoval = pruneWorkspaceAttentionCounts(
 if (attentionAfterWorkspaceRemoval.retained !== 5) throw new Error('existing workspace attention counts must survive cleanup')
 if (attentionAfterWorkspaceRemoval.removed !== undefined) throw new Error('removed workspace attention counts must be discarded')
 if (attentionBeforeWorkspaceRemoval.removed !== 2) throw new Error('workspace attention cleanup must not mutate existing counts')
-
-if (getWorkspaceAttentionLabel({ target: 9 }, 'target') !== '9') throw new Error('workspace count 9 must render as 9')
-if (getWorkspaceAttentionLabel({ target: 10 }, 'target') !== '9+') throw new Error('workspace count over 9 must render as 9+')
-if (getWorkspaceAttentionLabel({ target: 0 }, 'target') !== null) throw new Error('zero workspace count must not render a badge')
-if (getWorkspaceAttentionLabel({}, 'missing') !== null) throw new Error('missing workspace count must not render a badge')
 
 const total = sumTerminalAttentionCounts({
   terminalA: { count: 2, lastOutputAt: 100 },

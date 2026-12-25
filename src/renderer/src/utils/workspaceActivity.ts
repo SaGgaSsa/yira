@@ -140,8 +140,3 @@ export function buildWorkspaceActivityCards({
 
   return cards
 }
-
-/** Cards in this list need attention: unreviewed output. */
-export function hasWorkspaceActivityAttention(card: WorkspaceActivityCardData): boolean {
-  return card.status === 'unread'
-}

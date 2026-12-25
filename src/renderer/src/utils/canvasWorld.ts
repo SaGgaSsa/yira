@@ -1,7 +1,5 @@
 import type { TileState, Viewport } from '@shared/types'
 
-const FULL_HD_SCREEN_AREA = 1920 * 1080
-const CANVAS_WORLD_SCREEN_COUNT = 10
 const GRID_ROUNDED_WORLD_SIZE = 4560
 const MIN_TILE_SIZE = 1
 
@@ -13,7 +11,6 @@ export const CANVAS_WORLD_BOUNDS = {
   maxY: CANVAS_WORLD_SIZE / 2,
 } as const
 
-export const CANVAS_WORLD_AREA = FULL_HD_SCREEN_AREA * CANVAS_WORLD_SCREEN_COUNT
 export const MIN_CANVAS_ZOOM = 0.1
 export const MAX_CANVAS_ZOOM = 5
 

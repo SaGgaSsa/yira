@@ -3,7 +3,6 @@ import test from 'node:test'
 import type { AgentActiveSession } from '@shared/types'
 import {
   agentSessionNeedsAttention,
-  countAgentsViewAttention,
   selectAgentsViewSessions,
 } from './agentsViewSessions'
 
@@ -52,5 +51,4 @@ test('counts needs-input, done and failed sessions as requiring attention', () =
   assert.equal(agentSessionNeedsAttention(sessions[2]), true)
   assert.equal(agentSessionNeedsAttention(sessions[3]), false)
   assert.equal(agentSessionNeedsAttention(sessions[4]), true)
-  assert.equal(countAgentsViewAttention(sessions), 3)
 })

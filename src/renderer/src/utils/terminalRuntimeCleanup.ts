@@ -7,14 +7,6 @@ export type TerminalRuntimeCleanupRegistry = Pick<
   'destroy' | 'destroyWorkspace' | 'pruneWorkspace'
 >
 
-export function buildTerminalRuntimeTarget(
-  workspaceId: string | null | undefined,
-  tileId: string | null | undefined,
-): TerminalSessionTarget | null {
-  if (!workspaceId || !tileId) return null
-  return { workspaceId, tileId }
-}
-
 export async function destroyTerminalRuntime(
   registry: TerminalRuntimeCleanupRegistry,
   target: TerminalSessionTarget | null | undefined,

@@ -495,7 +495,3 @@ export function useTerminalRuntimeApi(): TerminalRuntimeApi {
   if (!context) throw new Error('useTerminalRuntimeApi must be used inside TerminalRuntimeProvider')
   return context
 }
-
-export function useTerminalRuntimeRegistry(): TerminalRuntimeRegistry<TerminalRuntime> {
-  return useTerminalRuntimeContext().registry
-}
