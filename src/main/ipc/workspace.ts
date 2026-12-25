@@ -1,7 +1,7 @@
 import * as electron from 'electron'
-import { promises as fs, readFileSync } from 'fs'
+import { promises as fs } from 'fs'
 import { isAbsolute, join, relative, resolve } from 'path'
-import type { AgentProvider, Config, Workspace, AppSettings, RemoteTerminalConfig, WorkspaceConfig, WorkspaceCreateInput, WorkspaceManagementCommitInput, WorkspaceOpenFolderResult, WorkspaceType, WorkspaceUpdatePatch } from '@shared/types'
+import type { Config, Workspace, RemoteTerminalConfig, WorkspaceConfig, WorkspaceCreateInput, WorkspaceManagementCommitInput, WorkspaceType, WorkspaceUpdatePatch } from '@shared/types'
 import { DEFAULT_SETTINGS } from '@shared/types'
 import {
   mergeAgentProvidersConfig,
@@ -17,14 +17,8 @@ import {
 } from '@shared/workspaceSelection'
 import { applyWorkspaceManagementChanges, setWorkspaceType } from '@shared/workspaceManagement'
 import { YIRA_HOME, CONFIG_PATH, WORKSPACES_DIR } from '../paths'
-import { mainText } from '../i18n'
-import {
-  buildUnknownWorkspaceFolderResult,
-  canonicalizeRootFolderPath,
-  findWorkspaceByRootFolder,
-} from '../workspace-root'
 
-const { ipcMain, dialog, BrowserWindow } = electron
+const { ipcMain } = electron
 const configMutationQueue = createSerialTaskQueue()
 let lastSelectionTimestamp = 0
 
@@ -150,16 +144,6 @@ async function readConfig(): Promise<Config> {
   return config
 }
 
-export function readSettingsSync(): AppSettings {
-  try {
-    const raw = readFileSync(CONFIG_PATH, 'utf8')
-    const parsed = JSON.parse(raw)
-    return { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) }
-  } catch {
-    return { ...DEFAULT_SETTINGS }
-  }
-}
-
 async function writeConfig(config: Config): Promise<void> {
   await writeFileAtomic(CONFIG_PATH, JSON.stringify(config, null, 2))
   const stats = await fs.stat(CONFIG_PATH)
@@ -205,12 +189,6 @@ export async function getWorkspaceAgentConfigById(workspaceId: string): Promise<
     agentProvider: workspace.config.agentProvider,
     agentProviders: workspace.config.agentProviders,
   }
-}
-
-/** Returns the selected providers once per workspace; callers own deduplication. */
-export async function getConfiguredAgentProviders(): Promise<AgentProvider[]> {
-  const config = await readConfig()
-  return config.workspaces.flatMap((workspace) => workspace.config.agentProvider ? [workspace.config.agentProvider] : [])
 }
 
 export async function getWorkspaceRootFolders(): Promise<Array<{ id: string; rootFolderPath: string }>> {
@@ -341,12 +319,6 @@ export function registerWorkspaceIPC(
     return config.workspaces
   })
 
-  ipcMain.handle('workspace:getActive', async () => {
-    const config = await readConfig()
-    // Metadata only. The renderer decides when to restore the active workspace canvas.
-    return config.workspaces.find(w => w.id === config.activeWorkspaceId) ?? config.workspaces[0] ?? null
-  })
-
   ipcMain.handle('workspace:create', async (_, input: string | WorkspaceCreateInput) => {
     return configMutationQueue.run(async () => {
       const config = await readConfig()
@@ -368,46 +340,6 @@ export function registerWorkspaceIPC(
       const updated = updateWorkspace(workspace, patch)
       await writeConfig(config)
       return updated
-    })
-  })
-
-  ipcMain.handle('workspace:rename', async (_, id: string, name: string) => {
-    return configMutationQueue.run(async () => {
-      const config = await readConfig()
-      const workspace = config.workspaces.find((w) => w.id === id)
-      if (!workspace) return null
-
-      const updated = updateWorkspace(workspace, { name })
-      await writeConfig(config)
-      return updated
-    })
-  })
-
-  ipcMain.handle('workspace:delete', async (_, id: string) => {
-    return configMutationQueue.run(async () => {
-      const config = await readConfig()
-      const workspace = config.workspaces.find((w) => w.id === id)
-      if (!workspace) return
-
-      await options.beforeDelete?.(id)
-
-      config.workspaces = config.workspaces.filter((w) => w.id !== id)
-
-      if (workspace.path.startsWith(WORKSPACES_DIR)) {
-        try {
-          await fs.rm(workspace.path, { recursive: true, force: true })
-        } catch {
-          // ignore delete failures for local workspace dir cleanup
-        }
-      }
-
-      if (config.workspaces.length === 0) {
-        config.activeWorkspaceId = ''
-      } else if (config.activeWorkspaceId === id) {
-        config.activeWorkspaceId = config.workspaces[0].id
-      }
-
-      await writeConfig(config)
     })
   })
 
@@ -453,30 +385,6 @@ export function registerWorkspaceIPC(
     })
   })
 
-  ipcMain.handle('workspace:openFolder', async (): Promise<WorkspaceOpenFolderResult> => {
-    const win = BrowserWindow.getFocusedWindow()
-    const result = await dialog.showOpenDialog(win!, {
-      properties: ['openDirectory'],
-      title: mainText('openProjectFolder'),
-    })
-    if (result.canceled || result.filePaths.length === 0) {
-      return { workspace: null, canceled: true }
-    }
-
-    const folderPath = await canonicalizeRootFolderPath(result.filePaths[0])
-    return configMutationQueue.run(async () => {
-      const config = await readConfig()
-      const existing = findWorkspaceByRootFolder(config.workspaces, folderPath)
-      if (existing) {
-        config.activeWorkspaceId = existing.id
-        await writeConfig(config)
-        return { workspace: existing, canceled: false }
-      }
-
-      return buildUnknownWorkspaceFolderResult(folderPath)
-    })
-  })
-
   ipcMain.handle('workspace:recordSelection', async (_, id: string) => {
     return configMutationQueue.run(async () => {
       const config = await readConfig()
@@ -484,18 +392,6 @@ export function registerWorkspaceIPC(
       if (!workspace) return null
 
       workspace.lastSelectedAt = nextSelectionTimestamp(config.workspaces)
-      await writeConfig(config)
-      return workspace
-    })
-  })
-
-  ipcMain.handle('workspace:setPinned', async (_, id: string, pinned: boolean) => {
-    return configMutationQueue.run(async () => {
-      const config = await readConfig()
-      const workspace = config.workspaces.find((entry) => entry.id === id)
-      if (!workspace) return null
-
-      workspace.pinned = pinned === true
       await writeConfig(config)
       return workspace
     })
@@ -520,20 +416,6 @@ export function registerWorkspaceIPC(
       config.workspaces = workspaces
       await writeConfig(config)
       return config.workspaces.find((workspace) => workspace.id === id) ?? null
-    })
-  })
-
-  ipcMain.handle('settings:get', async () => {
-    const config = await readConfig()
-    return config.settings
-  })
-
-  ipcMain.handle('settings:set', async (_, settings: AppSettings) => {
-    return configMutationQueue.run(async () => {
-      const config = await readConfig()
-      config.settings = { ...DEFAULT_SETTINGS, ...settings }
-      await writeConfig(config)
-      return config.settings
     })
   })
 }

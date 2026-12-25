@@ -101,10 +101,6 @@ export interface TerminalDaemonRequest {
   params?: unknown
 }
 
-export type TerminalDaemonResponse =
-  | { id: number; result: unknown }
-  | { id: number; error: string }
-
 export type TerminalDaemonEvent =
   | { event: 'data'; identity: TerminalSessionIdentity; sequence: number; data: string }
   | { event: 'exit'; identity: TerminalSessionIdentity; sequence: number; exitEvent: TerminalExitEvent }

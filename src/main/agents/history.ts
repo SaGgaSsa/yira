@@ -750,10 +750,4 @@ export async function readAgentSessionHistory(
   }
 }
 
-// Short names are convenient for service and test callers while preserving a
-// descriptive API for IPC integrations.
-export const readClaudeHistory = readClaudeSessionHistory
-export const readCodexHistory = readCodexSessionHistory
-export const readAgentHistory = readAgentSessionHistory
-
 export { MAX_TRANSCRIPT_FILES }

@@ -6,7 +6,7 @@ type MainTextKey =
   | 'unsavedFileDrafts' | 'collectDraftsFailed' | 'saveWorkspaceFailed'
   | 'closeTerminalsFailed' | 'retry' | 'closeWithoutSaving' | 'cancel'
   | 'remoteHostUnresolved' | 'wakeOnLanFailed' | 'hostRespondedSshUnavailable'
-  | 'wakeUnconfirmed' | 'sshOutsideDeadline' | 'selectWorkspaceRootFolder' | 'openProjectFolder'
+  | 'wakeUnconfirmed' | 'sshOutsideDeadline' | 'selectWorkspaceRootFolder'
   | 'automaticUpdatesUnavailable' | 'newVersionAvailable' | 'alreadyLatestVersion'
   | 'downloadingLatestUpdate' | 'updateReady' | 'checkingUpdatesBackground' | 'checkingUpdates'
   | 'startupUpdateTimeout' | 'manualUpdateTimeout'
@@ -34,7 +34,6 @@ const texts: Record<SupportedLanguage, Record<MainTextKey, string>> = {
     wakeUnconfirmed: 'No response; wake-up was not confirmed after 60 seconds',
     sshOutsideDeadline: 'SSH responded outside the 60-second deadline',
     selectWorkspaceRootFolder: 'Select Workspace Root Folder',
-    openProjectFolder: 'Open Project Folder',
     automaticUpdatesUnavailable: 'Automatic updates are only available in installed builds.',
     newVersionAvailable: 'A new version is available. Downloading in the background.',
     alreadyLatestVersion: 'You are already on the latest version.',
@@ -71,7 +70,6 @@ const texts: Record<SupportedLanguage, Record<MainTextKey, string>> = {
     wakeUnconfirmed: 'Sin respuesta; no se confirmó la activación tras 60 segundos',
     sshOutsideDeadline: 'SSH respondió fuera del plazo de 60 segundos',
     selectWorkspaceRootFolder: 'Seleccionar carpeta raíz del espacio de trabajo',
-    openProjectFolder: 'Abrir carpeta del proyecto',
     automaticUpdatesUnavailable: 'Las actualizaciones automáticas solo están disponibles en las versiones instaladas.',
     newVersionAvailable: 'Hay una versión nueva disponible. Se está descargando en segundo plano.',
     alreadyLatestVersion: 'Ya tienes la versión más reciente.',

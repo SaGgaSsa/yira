@@ -38,7 +38,6 @@ import { RoutineScheduler } from './bots/routineScheduler'
 import { configureAgentHistoryIndex, flushAgentHistoryIndex } from './agents/historyIndex'
 import { registerScriptsIPC } from './ipc/scripts'
 import { AgentUsageService } from './agentUsage'
-import { AgentUsageDetailsService } from './agentUsageDetails'
 import { AgentUsageIndex } from './agentUsageIndex'
 import { readClaudeUsageStatusLinePayload } from './claudeUsageStatusLinePayload'
 import {
@@ -332,10 +331,6 @@ async function createWindow(): Promise<BrowserWindow> {
 app.whenReady().then(async () => {
   app.setName(appDisplayName)
 
-  app.on('browser-window-created', (_, window) => {
-    // Shortcuts handled by renderer
-  })
-
   // Ensure app dirs
   await initWorkspaces()
   await loadStoredUserSettings()
@@ -356,10 +351,6 @@ app.whenReady().then(async () => {
       },
     },
   })
-  const agentUsageDetailsService = new AgentUsageDetailsService({
-    getWorkspaces: getWorkspaceRootFolders,
-    getConfiguredProviders: async () => getEnabledAgentProviders(),
-  })
   const agentUsageIndex = new AgentUsageIndex()
   void agentUsageService.start().catch(() => undefined)
 
@@ -371,7 +362,6 @@ app.whenReady().then(async () => {
   configureAgentHistoryIndex(join(YIRA_HOME, 'history-index.json'))
   registerAgentsIPC({
     usageService: agentUsageService,
-    usageDetailsService: agentUsageDetailsService,
     usageIndex: agentUsageIndex,
     enabledProviders: async () => getEnabledAgentProviders(),
     enabledUsageSources: async () => getEnabledAgentUsageSources(),
@@ -397,7 +387,6 @@ app.whenReady().then(async () => {
     console.warn('[main] terminal session hydration failed:', error instanceof Error ? error.message : String(error))
   })
   registerSettingsIPC({ onSave: () => {
-    agentUsageDetailsService.invalidate()
     void agentUsageService.refresh()
   } })
   registerNotesIPC()

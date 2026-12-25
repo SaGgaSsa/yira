@@ -963,7 +963,7 @@ function AppContent(): React.ReactElement {
       await window.electron.floating.closeWorkspace(currentWorkspaceId)
     }
 
-    // Canvas/Grid and Board state are active-workspace-only data. Workspace list/getActive stay metadata-only.
+    // Canvas/Grid and Board state are active-workspace-only data. The workspace list stays metadata-only.
     const workspaceType = workspace.config.type
     const [state, board] = await Promise.all([
       window.electron.canvas.load(workspace.id, workspaceType),

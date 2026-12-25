@@ -48,10 +48,6 @@ export function normalizeResumeId(value: unknown): string | null {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(normalized) ? normalized : null
 }
 
-export function isValidResumeId(value: unknown): value is string {
-  return normalizeResumeId(value) !== null
-}
-
 export function getAgentHomeDirectory(provider: AgentProvider, homeDirectory = homedir()): string {
   return provider === 'claude'
     ? process.env.CLAUDE_CONFIG_DIR || join(homeDirectory, '.claude')
@@ -228,12 +224,3 @@ export async function getAgentProviderAvailability(
 export function getAgentProviderTranscriptRoot(provider: AgentProvider, homeDirectory = homedir()): string {
   return getAgentProviderAdapter(provider).transcriptRoot(homeDirectory)
 }
-
-// Stable aliases for callers that use the provider/adapter terminology in
-// their integration layer.
-export const buildProviderCommand = buildAgentCommand
-export const detectProviderAvailability = detectInstalledAgentProviders
-export const normalizeAgentResumeId = normalizeResumeId
-export const validateResumeId = normalizeResumeId
-export const claudeAgentAdapter = ADAPTERS.claude
-export const codexAgentAdapter = ADAPTERS.codex
