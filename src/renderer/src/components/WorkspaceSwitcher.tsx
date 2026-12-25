@@ -36,6 +36,16 @@ export function WorkspaceSwitcher({
   const waitingElsewhere = workspaces.reduce((total, workspace, index) => (
     workspace.id === activeWorkspaceId ? total : total + summaries[index].needsInputCount
   ), 0)
+  // A failure stops asking for attention once its terminal was looked at; a question does so when it is answered.
+  const failedElsewhere = workspaces.reduce((total, workspace) => (
+    workspace.id === activeWorkspaceId
+      ? total
+      : total + getWorkspaceAgentEntries(workspace.id, sessions).filter((entry) => entry.status === 'error' && entry.unseen).length
+  ), 0)
+  const elsewhereTitle = [
+    ...(waitingElsewhere > 0 ? [t('workspaceSwitcher.waitingElsewhere', { count: waitingElsewhere })] : []),
+    ...(failedElsewhere > 0 ? [t('workspaceSwitcher.failedElsewhere', { count: failedElsewhere })] : []),
+  ].join(' · ')
 
   const closeMenu = useCallback((): void => {
     setIsOpen(false)
@@ -111,9 +121,7 @@ export function WorkspaceSwitcher({
         type="button"
         className="inline-flex h-7 max-w-40 items-center gap-1.5 rounded-md px-2 text-xs text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-primary"
         aria-label={t('workspaceSwitcher.label')}
-        title={waitingElsewhere > 0
-          ? t('workspaceSwitcher.waitingElsewhere', { count: waitingElsewhere })
-          : currentWorkspace.name}
+        title={elsewhereTitle || currentWorkspace.name}
         aria-haspopup="listbox"
         aria-controls={isOpen ? listboxId : undefined}
         aria-expanded={isOpen}
@@ -125,8 +133,11 @@ export function WorkspaceSwitcher({
         }}
       >
         <span className="min-w-0 truncate text-text-primary">{currentWorkspace.name}</span>
-        {waitingElsewhere > 0 && (
-          <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-warning" aria-hidden="true" />
+        {elsewhereTitle && (
+          <span
+            className={`h-[7px] w-[7px] shrink-0 rounded-full ${waitingElsewhere > 0 ? 'bg-warning' : 'bg-danger'}`}
+            aria-hidden="true"
+          />
         )}
         <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
       </button>

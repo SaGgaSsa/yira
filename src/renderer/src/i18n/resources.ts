@@ -56,6 +56,8 @@ type TranslationResources = {
     allWorkspaces: string
     waitingElsewhere_one: string
     waitingElsewhere_other: string
+    failedElsewhere_one: string
+    failedElsewhere_other: string
   }
   workspaceHome: {
     title: string
@@ -1339,6 +1341,8 @@ const en: TranslationResources = {
     allWorkspaces: 'All workspaces',
     waitingElsewhere_one: '{{count}} agent waiting in another workspace',
     waitingElsewhere_other: '{{count}} agents waiting in other workspaces',
+    failedElsewhere_one: '{{count}} agent failed in another workspace',
+    failedElsewhere_other: '{{count}} agents failed in other workspaces',
   },
   workspaceHome: {
     title: 'What are you working on?',
@@ -2630,6 +2634,8 @@ const es: TranslationResources = {
     allWorkspaces: 'Todos los workspaces',
     waitingElsewhere_one: '{{count}} agente esperando en otro workspace',
     waitingElsewhere_other: '{{count}} agentes esperando en otros workspaces',
+    failedElsewhere_one: '{{count}} agente con error en otro workspace',
+    failedElsewhere_other: '{{count}} agentes con error en otros workspaces',
   },
   workspaceHome: {
     title: '¿Con qué vas a trabajar?',
