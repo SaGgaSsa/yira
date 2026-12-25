@@ -12,9 +12,12 @@ export function useAgentUsage(agentProvider: AgentProvider | undefined): AgentUs
     }).catch(() => {
       if (active) setAgentUsage(null)
     })
-    return window.electron.agents.onUsageChanged((snapshot) => {
-      if (active) setAgentUsage(snapshot)
-    })
+    const unsubscribe = window.electron.agents.onUsageChanged(setAgentUsage)
+    return () => {
+      // A late answer for the previous provider must not replace the current one.
+      active = false
+      unsubscribe()
+    }
   }, [agentProvider])
 
   return agentUsage
