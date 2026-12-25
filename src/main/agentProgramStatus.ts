@@ -43,6 +43,9 @@ export function parseProgramStatus(payload: string): ProgramStatusReport | null 
   if (payload.startsWith('?')) return { type: 'query' }
 
   const fields = parseFields(payload)
+  // A record with an id describes a dialog or task inside the program. It is not the
+  // status of the agent: Codex clears `startup/trust` while its own turn goes on.
+  if (fields.get('id')) return null
   const state = fields.get('state')
   if (!state || !STATES.includes(state as ProgramStatusState)) return null
 

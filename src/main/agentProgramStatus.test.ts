@@ -110,3 +110,8 @@ test('limits long messages to 300 characters', () => {
   assert.equal(report?.type, 'status')
   assert.equal(report?.type === 'status' ? report.detail?.length : undefined, 300)
 })
+
+test('ignores records that describe a dialog inside the agent', () => {
+  assert.equal(parseProgramStatus('state=blocked:app=codex:id=startup/trust:kind=permission'), null)
+  assert.equal(parseProgramStatus('state=clear:id=startup/trust'), null)
+})
