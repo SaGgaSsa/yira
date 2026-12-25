@@ -33,6 +33,7 @@ import { useAgentUsage } from './hooks/useAgentUsage'
 import { useWindowTitle } from './hooks/useWindowTitle'
 import { useZenEffects } from './hooks/useZenEffects'
 import { useFloatingWindows } from './hooks/useFloatingWindows'
+import { useWorkspaceLifecycle } from './hooks/useWorkspaceLifecycle'
 import { useAgentAlerts } from './hooks/useAgentAlerts'
 import { useBoard } from './hooks/useBoard'
 import { useTileCreationPickers } from './hooks/useTileCreationPickers'
@@ -59,8 +60,6 @@ import {
   type TileState,
   type CanvasState,
   type GridWorkspaceState,
-  type Workspace,
-  type WorkspaceConfig,
   type WorkspaceMetadata,
   type ViewMode,
   type SplitPanelId,
@@ -68,11 +67,6 @@ import {
   type WorkspaceType,
 } from '@shared/types'
 import { createDefaultAgentProvidersConfig } from '@shared/workspaceConfig'
-import { createEmptyGridWorkspaceState, normalizeGridWorkspaceState } from '@shared/gridWorkspaceState'
-import {
-  reconcileCanvasStateWithSharedTiles,
-  reconcileGridStateWithSharedTiles,
-} from '@shared/workspaceTypeSwitch'
 import { isAgentSessionTile } from './utils/agentSessionTiles'
 import { AgentSessionTileContext } from './components/AgentSessionTileContext'
 import { getAgentSessionSurface, selectRestoredAgentSessions } from './utils/activityPalette'
@@ -80,7 +74,7 @@ import { sanitizeAgentCwd } from './utils/agentPanel'
 import { getAttachedTiles, isTileDetached } from '@shared/floatingTiles'
 import { refreshGridTileContent } from './utils/gridTileRefresh'
 import { areSplitViewStatesEqual, canDropTileInSplit, normalizeSplitViewForTiles, placeTileBeside, placeTilesSideBySide, showTileInSplitPanel, toggleSplitOrientation } from './utils/splitViewState'
-import { createCanvasSnapshot, createEmptyCanvasState, createGridSnapshot } from './utils/workspaceSnapshot'
+import { createCanvasSnapshot, createGridSnapshot } from './utils/workspaceSnapshot'
 import { getVisibleActiveTileId } from './utils/windowTitle'
 import { getAgentSessionTitles } from './utils/terminalDisplayTitle'
 import { resolveViewModeTransition } from './utils/viewModeTransition'
@@ -89,12 +83,10 @@ import {
   shouldKeepSidebarOpenForWorkspace,
   shouldHideWorkspacePanelForView,
 } from './utils/emptyWorkspaceView'
-import { normalizeCanvasStateForJson } from './utils/canvasStateNormalization'
 import {
   sumTerminalAttentionCounts,
 } from './utils/workspaceAttention'
 import { getTileTypeLabel } from './components/TileContent'
-import { resolveWorkspaceFocusTarget } from './utils/workspaceFocus'
 import { mergeWorkspaceSelectionResult } from './utils/workspaceSelectionActions'
 import { getWorkspaceSidebarOrder } from './utils/workspaceOrdering'
 import {
@@ -105,11 +97,9 @@ import { buildTileConfigurationMenuItems } from './components/tileConfigurationM
 import { createFileTileOpenRequestTracker, deriveFileTileTitle, planFileTileOpen } from './utils/fileTileLifecycle'
 import { planFileTileClosures, planFileTileRenames } from './utils/fileTileRename'
 import { isImageFilePath } from './utils/fileImage'
-import { windowBufferRegistry } from './utils/windowBufferRegistry'
 import {
   destroyRemovedWorkspaceRuntimes,
   destroyTerminalRuntime,
-  pruneWorkspaceTerminalRuntimes,
 } from './utils/terminalRuntimeCleanup'
 import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 
@@ -124,17 +114,7 @@ const RawJsonEditor = React.lazy(() => import('./components/RawJsonEditor').then
 const WorkspaceManagementDialog = React.lazy(() => import('./components/WorkspaceManagementDialog').then((module) => ({ default: module.WorkspaceManagementDialog })))
 const TileEditorDialog = React.lazy(() => import('./components/TileEditorDialog').then((module) => ({ default: module.TileEditorDialog })))
 
-// Factories, so every reset and dialog gets its own objects.
-function createEmptyWorkspaceConfig(): WorkspaceConfig {
-  return {
-    type: 'canvas',
-    workspacePanelOpen: true,
-    sourceControlViewMode: 'list',
-    sourceControlRepositoryPaths: [],
-    agentProviders: createDefaultAgentProvidersConfig(),
-  }
-}
-
+// A factory, so every dialog gets its own objects.
 function createEmptyWorkspaceDialogValue(
   extra: Pick<WorkspaceDialogValue, 'customScripts'> = {},
 ): WorkspaceDialogValue {
@@ -168,12 +148,6 @@ type WorkspaceEditorState =
       request: WorkspaceDialogRequest
     }
   | null
-
-type WorkspaceActivationOptions = {
-  persistCurrent?: boolean
-  updateMain?: boolean
-  activationMode?: 'focus-last'
-}
 
 // Lazy dialogs must mount on their first open but stay mounted afterwards to keep their state.
 function useHasBeenOpen(open: boolean): boolean {
@@ -232,7 +206,6 @@ function AppContent(): React.ReactElement {
   const activeWorkspaceConfig = useCanvasStore((s) => s.activeWorkspaceConfig)
   const availableProfiles = useCanvasStore((s) => s.availableProfiles)
   const setViewport = useCanvasStore((s) => s.setViewport)
-  const restoreState = useCanvasStore((s) => s.restoreState)
   const updateTile = useCanvasStore((s) => s.updateTile)
   const focusTile = useCanvasStore((s) => s.focusTile)
   const selectTiles = useCanvasStore((s) => s.selectTiles)
@@ -378,10 +351,7 @@ function AppContent(): React.ReactElement {
   const hasOpenedTileEditor = useHasBeenOpen(tileEditor !== null)
   const [tileRefreshKeys, setTileRefreshKeys] = useState<Record<string, number>>({})
   const [tileMenu, setTileMenu] = useState<{ tileId: string; x: number; y: number; fromSidebar?: boolean } | null>(null)
-  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const workspaceTransitionRef = useRef(0)
   const previousSidebarWorkspaceIdRef = useRef(activeWorkspaceId)
-  const skipNextAutosaveRef = useRef(false)
   const prevZoomRef = useRef(1)
   const fileTileOpenRequestsRef = useRef(createFileTileOpenRequestTracker())
 
@@ -502,33 +472,6 @@ function AppContent(): React.ReactElement {
     return list
   }, [])
 
-  const saveToDisk = useCallback(
-    async (workspaceId: string, workspaceType: WorkspaceType = useCanvasStore.getState().activeWorkspaceConfig.type) => {
-      const stateSnapshot = useCanvasStore.getState()
-      const state = workspaceType === 'grid'
-        ? createGridSnapshot(stateSnapshot)
-        : createCanvasSnapshot(stateSnapshot)
-
-      await window.electron.canvas.save(workspaceId, state, workspaceType)
-    },
-    [],
-  )
-
-  const clearAutosave = useCallback((): boolean => {
-    if (!autosaveTimerRef.current) return false
-
-    clearTimeout(autosaveTimerRef.current)
-    autosaveTimerRef.current = null
-    return true
-  }, [])
-
-  // Leaves the store without a workspace. The skip flag must be set before the store changes.
-  const resetWorkspaceStore = useCallback(() => {
-    skipNextAutosaveRef.current = true
-    setWorkspace('', '', createEmptyWorkspaceConfig())
-    restoreState(createEmptyCanvasState())
-  }, [restoreState, setWorkspace])
-
   const markWorkspaceSessionActive = useCallback((workspaceId: string) => {
     setSessionActiveWorkspaceIds((current) => {
       if (current.has(workspaceId)) return current
@@ -585,120 +528,6 @@ function AppContent(): React.ReactElement {
     })
   }, [])
 
-  useEffect(() => window.electron.window.onClosePreparationRequest(async ({ phase }) => {
-    if (phase === 'flush') {
-      await windowBufferRegistry.flush()
-      return
-    }
-
-    await windowBufferRegistry.flush()
-    clearAutosave()
-    const state = useCanvasStore.getState()
-    if (state.activeWorkspaceId) {
-      await saveToDisk(state.activeWorkspaceId, state.activeWorkspaceConfig.type)
-    }
-  }), [clearAutosave, saveToDisk])
-
-  const activateWorkspace = useCallback(async (
-    workspace: Pick<Workspace, 'id' | 'name' | 'config'> | null,
-    options?: WorkspaceActivationOptions,
-  ) => {
-    if (!workspace) return
-
-    setHomeOpen(false)
-
-    const transitionId = ++workspaceTransitionRef.current
-
-    clearAutosave()
-
-    const currentState = useCanvasStore.getState()
-    const currentWorkspaceId = currentState.activeWorkspaceId
-    if (options?.persistCurrent !== false && currentWorkspaceId && currentWorkspaceId !== workspace.id) {
-      await saveToDisk(currentWorkspaceId)
-    }
-    if (currentWorkspaceId && currentWorkspaceId !== workspace.id) {
-      const outgoingAttentionCount = sumTerminalAttentionCounts(currentState.terminalAttention)
-      updateWorkspaceAttentionCount(currentWorkspaceId, outgoingAttentionCount)
-      await window.electron.floating.closeWorkspace(currentWorkspaceId)
-    }
-
-    // Canvas/Grid and Board state are active-workspace-only data. The workspace list stays metadata-only.
-    const workspaceType = workspace.config.type
-    const [state, board] = await Promise.all([
-      window.electron.canvas.load(workspace.id, workspaceType),
-      window.electron.board.load(workspace.id),
-    ])
-    if (transitionId !== workspaceTransitionRef.current) return
-
-    const rememberedTileId = state
-      ? (state as CanvasState | GridWorkspaceState).fullviewActiveTileId
-      : null
-
-    if (options?.updateMain !== false) {
-      await window.electron.workspace.setActive(workspace.id)
-      if (transitionId !== workspaceTransitionRef.current) return
-    }
-
-    const restoredState = workspaceType === 'grid'
-      ? normalizeGridWorkspaceState((state as GridWorkspaceState | null) ?? createEmptyGridWorkspaceState())
-      : normalizeCanvasStateForJson((state as CanvasState | null) ?? createEmptyCanvasState())
-    if (state && JSON.stringify(state) !== JSON.stringify(restoredState)) {
-      await window.electron.canvas.save(workspace.id, restoredState, workspaceType)
-      if (transitionId !== workspaceTransitionRef.current) return
-    }
-
-    // Changes made while the next workspace was loading are still waiting for the debounce.
-    if (clearAutosave()) {
-      if (options?.persistCurrent !== false && currentWorkspaceId && currentWorkspaceId !== workspace.id
-        && useCanvasStore.getState().activeWorkspaceId === currentWorkspaceId) {
-        void saveToDisk(currentWorkspaceId)
-      }
-    }
-
-    skipNextAutosaveRef.current = true
-    setBoardState(board)
-    if (workspaceType === 'grid') {
-      restoreGridWorkspaceState(workspace.id, workspace.name, workspace.config, restoredState as GridWorkspaceState)
-    } else {
-      restoreWorkspaceState(workspace.id, workspace.name, workspace.config, restoredState as CanvasState)
-    }
-
-    markWorkspaceSessionActive(workspace.id)
-    setExpandedActiveWorkspaceIds((current) => {
-      if (current.has(workspace.id)) return current
-
-      const next = new Set(current)
-      next.add(workspace.id)
-      return next
-    })
-    const retainedAgentSessionTiles = agentSessionSnapshotRef.current.sessions
-      .filter((session) => session.workspaceId === workspace.id && session.surface === 'agents-view')
-      .map((session) => ({ id: session.tileId, type: 'terminal' as const }))
-    // Keep non-tile sessions attached to the registry when pruning workspace tile runtimes.
-    const pendingWorkspaceSessionTiles = registry.listTargets()
-      .filter((target) => target.workspaceId === workspace.id
-        && (target.tileId.startsWith('agent-') || target.tileId.startsWith('script-')))
-      .map((target) => ({ id: target.tileId, type: 'terminal' as const }))
-    await pruneWorkspaceTerminalRuntimes(registry, workspace.id, [
-      ...restoredState.tiles,
-      ...retainedAgentSessionTiles,
-      ...pendingWorkspaceSessionTiles,
-    ])
-    if (transitionId !== workspaceTransitionRef.current) return
-
-    if (options?.activationMode === 'focus-last') {
-      const focusTarget = resolveWorkspaceFocusTarget(restoredState.tiles, rememberedTileId)
-      if (focusTarget) {
-        focusTile(focusTarget)
-        selectTiles([focusTarget])
-        setFullviewActiveTileId(focusTarget)
-        setViewMode('fullview')
-      }
-    }
-
-    clearWorkspaceAttentionCount(workspace.id)
-  }, [clearAutosave, clearWorkspaceAttentionCount, focusTile, markWorkspaceSessionActive, registry, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk, selectTiles, setFullviewActiveTileId, setViewMode, updateWorkspaceAttentionCount])
-
   const recordWorkspaceSelection = useCallback((workspaceId: string) => {
     void window.electron.workspace.recordSelection(workspaceId)
       .then((updatedWorkspace) => {
@@ -711,6 +540,38 @@ function AppContent(): React.ReactElement {
   }, [])
 
   const resetFloatingRestore = useFloatingWindows()
+
+  const tileCreationPickers = useTileCreationPickers()
+  const { setShowProfilePicker, setShowNotePicker, closeProfilePicker } = tileCreationPickers
+
+  const closePanels = useCallback(() => {
+    agentsView.closeSessionDialog()
+    setActivityOpen(false)
+    setShowProfilePicker(false)
+    setShowNotePicker(false)
+  }, [agentsView.closeSessionDialog, setShowNotePicker, setShowProfilePicker])
+
+  const {
+    saveToDisk,
+    clearAutosave,
+    resetWorkspaceStore,
+    activateWorkspace,
+    unloadActiveWorkspace,
+    switchWorkspaceType,
+  } = useWorkspaceLifecycle({
+    registry,
+    updateWorkspaceAttentionCount,
+    clearWorkspaceAttentionCount,
+    setBoardState,
+    resetBoard,
+    resetFloatingRestore,
+    setHomeOpen,
+    markWorkspaceSessionActive,
+    setExpandedActiveWorkspaceIds,
+    setWorkspaceMetadata,
+    agentSessionSnapshotRef,
+    closePanels,
+  })
 
   // Load workspaces on mount
   useEffect(() => {
@@ -755,89 +616,6 @@ function AppContent(): React.ReactElement {
     },
     [activeWorkspaceId, activateWorkspace, recordWorkspaceSelection],
   )
-
-  const switchWorkspaceType = useCallback(async (nextType: WorkspaceType, nextViewMode?: ViewMode) => {
-    const state = useCanvasStore.getState()
-    const workspaceId = state.activeWorkspaceId
-    const currentType = state.activeWorkspaceConfig.type
-    if (!workspaceId || currentType === nextType) return
-
-    clearAutosave()
-
-    // Session tiles come back from the running sessions once the new type is active.
-    const sharedTiles = state.tiles
-      .filter((tile) => !isAgentSessionTile(tile))
-      .map((tile) => ({ ...tile }))
-    await saveToDisk(workspaceId, currentType)
-    const targetRawState = await window.electron.canvas.load(workspaceId, nextType)
-    const updatedWorkspace = await window.electron.workspace.setType(workspaceId, nextType)
-    if (!updatedWorkspace) return
-
-    const restoredConfig = updatedWorkspace.config
-    setWorkspaceMetadata((current) => current.map((workspace) => (
-      workspace.id === updatedWorkspace.id
-        ? { ...workspace, name: updatedWorkspace.name, config: updatedWorkspace.config }
-        : workspace
-    )))
-    skipNextAutosaveRef.current = true
-
-    if (nextType === 'grid') {
-      const nextState = reconcileGridStateWithSharedTiles(targetRawState as GridWorkspaceState | null, sharedTiles, state.boardVisible)
-      const restoredState: GridWorkspaceState = {
-        ...nextState,
-        viewMode: nextViewMode === 'fullview' ? 'fullview' : 'gridview',
-      }
-      restoreGridWorkspaceState(workspaceId, updatedWorkspace.name, restoredConfig, restoredState)
-      await window.electron.canvas.save(workspaceId, restoredState, nextType)
-      return
-    }
-
-    const nextState = reconcileCanvasStateWithSharedTiles(targetRawState as CanvasState | null, sharedTiles, state.boardVisible)
-    const restoredState: CanvasState = {
-      ...nextState,
-      viewMode: nextViewMode === 'fullview' || nextViewMode === 'splitview' || nextViewMode === 'board'
-        ? nextViewMode
-        : 'canvas',
-    }
-    restoreWorkspaceState(workspaceId, updatedWorkspace.name, restoredConfig, restoredState)
-    await window.electron.canvas.save(workspaceId, restoredState, nextType)
-  }, [clearAutosave, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk])
-
-  // Auto-save (debounced)
-  const scheduleSave = useCallback(() => {
-    if (!activeWorkspaceId) return
-
-    clearAutosave()
-    autosaveTimerRef.current = setTimeout(() => {
-      autosaveTimerRef.current = null
-      // saveToDisk reads the live store, which may already hold another workspace.
-      if (useCanvasStore.getState().activeWorkspaceId !== activeWorkspaceId) return
-      void saveToDisk(activeWorkspaceId)
-    }, 500)
-  }, [activeWorkspaceId, clearAutosave, saveToDisk])
-
-  useEffect(() => {
-    if (!activeWorkspaceId) return
-
-    if (skipNextAutosaveRef.current) {
-      skipNextAutosaveRef.current = false
-      return
-    }
-
-    scheduleSave()
-  }, [tiles, nextZIndex, viewMode, fullviewActiveTileId, splitViewState, gridViewState, activeWorkspaceId, scheduleSave])
-
-  // Viewport changes bypass React state, so persist them through the store subscription.
-  useEffect(() => {
-    return useCanvasStore.subscribe((state, previousState) => {
-      if (state.viewport === previousState.viewport) return
-      if (!state.activeWorkspaceId || skipNextAutosaveRef.current) return
-      scheduleSave()
-    })
-  }, [scheduleSave])
-
-  const tileCreationPickers = useTileCreationPickers()
-  const { setShowProfilePicker, setShowNotePicker, closeProfilePicker } = tileCreationPickers
 
   const closePicker = useCallback(() => {
     closeProfilePicker()
@@ -894,32 +672,6 @@ function AppContent(): React.ReactElement {
     )),
     [activeWorkspaceId, sessionActiveWorkspaceIds, sidebarWorkspaces],
   )
-
-  const unloadActiveWorkspace = useCallback(async (workspaceId: string): Promise<boolean> => {
-    const state = useCanvasStore.getState()
-    if (state.activeWorkspaceId !== workspaceId) return false
-
-    const transitionId = ++workspaceTransitionRef.current
-    clearAutosave()
-
-    await saveToDisk(workspaceId, state.activeWorkspaceConfig.type)
-    if (transitionId !== workspaceTransitionRef.current
-      || useCanvasStore.getState().activeWorkspaceId !== workspaceId) return false
-
-    await window.electron.floating.closeWorkspace(workspaceId)
-    if (transitionId !== workspaceTransitionRef.current
-      || useCanvasStore.getState().activeWorkspaceId !== workspaceId) return false
-
-    resetFloatingRestore()
-    resetBoard()
-    resetWorkspaceStore()
-    agentsView.closeSessionDialog()
-    setActivityOpen(false)
-    setShowProfilePicker(false)
-    setShowNotePicker(false)
-    setHomeOpen(true)
-    return true
-  }, [agentsView.closeSessionDialog, clearAutosave, resetBoard, resetFloatingRestore, resetWorkspaceStore, saveToDisk])
 
   const deactivateWorkspace = useCallback(async (workspace: WorkspaceMetadata) => {
     if (pendingWorkspaceDeactivationIds.has(workspace.id)) return

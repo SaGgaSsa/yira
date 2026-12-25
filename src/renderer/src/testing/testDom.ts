@@ -139,3 +139,8 @@ export async function pressKey(key: string): Promise<void> {
   ;(globalThis as AnyRecord).dispatchEvent(new TestEvent('keydown', { key }))
   await flushReact()
 }
+
+/** Like `flushReact` without the timer, for tests that control `setTimeout`. */
+export async function settleReact(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve))
+}
