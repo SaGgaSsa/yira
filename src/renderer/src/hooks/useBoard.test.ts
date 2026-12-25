@@ -137,3 +137,30 @@ test('rejects a task only with a note', async () => {
   await clickButton(i18n.t('board.reject'))
   assert.deepEqual(calls, [['reject', 'one', { taskId: 'task-1', note: 'Missing tests' }]])
 })
+
+test('keeps the board of the new workspace when an answer for the previous one arrives late', async () => {
+  useCanvasStore.setState({ activeWorkspaceId: 'one', viewMode: 'fullview' })
+  board.setBoardState(reviewTasks(2))
+  await flushReact()
+  calls.length = 0
+
+  const deleting = board.deleteBacklogBoardTask(task)
+  await flushReact()
+  useCanvasStore.setState({ activeWorkspaceId: 'two' })
+  await flushReact()
+  await clickButton(i18n.t('common.delete'))
+  await deleting
+  await flushReact()
+  assert.deepEqual(calls, [['delete', 'one', 'task-1']])
+  assert.equal(board.boardReviewCount, 2)
+
+  useCanvasStore.setState({ activeWorkspaceId: 'one' })
+  board.resetBoard()
+  await flushReact()
+  const enabling = board.pressBoardButton()
+  useCanvasStore.setState({ activeWorkspaceId: 'two' })
+  await enabling
+  await flushReact()
+  assert.equal(board.boardEnabled, false)
+  assert.equal(useCanvasStore.getState().viewMode, 'fullview')
+})

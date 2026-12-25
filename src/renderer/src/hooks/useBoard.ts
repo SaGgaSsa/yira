@@ -23,6 +23,12 @@ export function useBoard() {
   const [boardState, setBoardState] = useState<BoardState>(EMPTY_BOARD_STATE)
 
   const resetBoard = useCallback(() => setBoardState(EMPTY_BOARD_STATE), [])
+  // The user can switch workspace while a dialog or a request is open: that answer is for another board.
+  const applyBoard = useCallback((workspaceId: string, board: BoardState): boolean => {
+    if (useCanvasStore.getState().activeWorkspaceId !== workspaceId) return false
+    setBoardState(board)
+    return true
+  }, [])
 
   const boardEnabled = boardState.enabled
   const boardReviewCount = useMemo(() => getBoardReviewCount(boardState), [boardState])
@@ -54,35 +60,33 @@ export function useBoard() {
     })
     if (!task) return
     const nextBoard = await window.electron.board.createUserTask(activeWorkspaceId, { title, task })
-    setBoardState(nextBoard)
-    openBoard()
-  }, [activeWorkspaceId, openBoard, t])
+    if (applyBoard(activeWorkspaceId, nextBoard)) openBoard()
+  }, [activeWorkspaceId, applyBoard, openBoard, t])
 
   /** Enables the board on its first use; afterwards it captures a new task. */
   const pressBoardButton = useCallback(async () => {
     if (!activeWorkspaceId) return
     if (!boardState.enabled) {
       const nextBoard = await window.electron.board.enable(activeWorkspaceId)
-      setBoardState(nextBoard)
-      openBoard()
+      if (applyBoard(activeWorkspaceId, nextBoard)) openBoard()
       return
     }
     await handleCreateBoardTask()
-  }, [activeWorkspaceId, boardState.enabled, handleCreateBoardTask, openBoard])
+  }, [activeWorkspaceId, applyBoard, boardState.enabled, handleCreateBoardTask, openBoard])
 
   const updateBoardTask = useCallback((taskId: string, patch: { title?: string; task?: string }) => {
     if (!activeWorkspaceId) return
     window.electron.board.updateUserTask(activeWorkspaceId, { taskId, ...patch })
-      .then(setBoardState)
+      .then((board) => { applyBoard(activeWorkspaceId, board) })
       .catch((error) => console.error('[board] update task failed', error))
-  }, [activeWorkspaceId])
+  }, [activeWorkspaceId, applyBoard])
 
   const addBoardNote = useCallback((taskId: string, note: string) => {
     if (!activeWorkspaceId) return
     window.electron.board.addUserNote(activeWorkspaceId, { taskId, note })
-      .then(setBoardState)
+      .then((board) => { applyBoard(activeWorkspaceId, board) })
       .catch((error) => console.error('[board] add note failed', error))
-  }, [activeWorkspaceId])
+  }, [activeWorkspaceId, applyBoard])
 
   const deleteBacklogBoardTask = useCallback(async (task: BoardTask) => {
     if (!activeWorkspaceId) return
@@ -94,13 +98,13 @@ export function useBoard() {
       danger: true,
     })
     if (!confirmed) return
-    setBoardState(await window.electron.board.deleteBacklogTask(activeWorkspaceId, task.id))
-  }, [activeWorkspaceId, t])
+    applyBoard(activeWorkspaceId, await window.electron.board.deleteBacklogTask(activeWorkspaceId, task.id))
+  }, [activeWorkspaceId, applyBoard, t])
 
   const approveReviewBoardTask = useCallback(async (task: BoardTask) => {
     if (!activeWorkspaceId) return
-    setBoardState(await window.electron.board.approveReviewTask(activeWorkspaceId, task.id))
-  }, [activeWorkspaceId])
+    applyBoard(activeWorkspaceId, await window.electron.board.approveReviewTask(activeWorkspaceId, task.id))
+  }, [activeWorkspaceId, applyBoard])
 
   const rejectReviewBoardTask = useCallback(async (task: BoardTask) => {
     if (!activeWorkspaceId) return
@@ -112,8 +116,8 @@ export function useBoard() {
       danger: true,
     })
     if (!note) return
-    setBoardState(await window.electron.board.rejectReviewTask(activeWorkspaceId, { taskId: task.id, note }))
-  }, [activeWorkspaceId, t])
+    applyBoard(activeWorkspaceId, await window.electron.board.rejectReviewTask(activeWorkspaceId, { taskId: task.id, note }))
+  }, [activeWorkspaceId, applyBoard, t])
 
   return {
     boardState,
