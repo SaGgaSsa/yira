@@ -1,11 +1,4 @@
-import {
-  NOTE_TILE_DEFAULT_HEIGHT,
-  NOTE_TILE_DEFAULT_WIDTH,
-  NOTE_TILE_MIN_HEIGHT,
-  NOTE_TILE_MIN_WIDTH,
-  getTileSizePreset,
-  normalizeTileSize,
-} from './types'
+import { getTileSizePreset, normalizeTileSize } from './types'
 import type { TileType } from './types'
 
 const expected: Record<TileType, { defaultWidth: number; defaultHeight: number; minWidth: number; minHeight: number }> = {
@@ -23,14 +16,6 @@ for (const [type, preset] of Object.entries(expected) as Array<[TileType, typeof
   if (actual.minWidth !== preset.minWidth || actual.minHeight !== preset.minHeight) {
     throw new Error(`${type} minimum size must be ${preset.minWidth}x${preset.minHeight}, got ${actual.minWidth}x${actual.minHeight}`)
   }
-}
-
-if (NOTE_TILE_DEFAULT_WIDTH !== 900 || NOTE_TILE_DEFAULT_HEIGHT !== 800) {
-  throw new Error('note legacy default constants must derive to 900x800')
-}
-
-if (NOTE_TILE_MIN_WIDTH !== 900 || NOTE_TILE_MIN_HEIGHT !== 800) {
-  throw new Error('note legacy minimum constants must derive to 900x800')
 }
 
 const smallNote = normalizeTileSize('note', { width: 100, height: 100 })

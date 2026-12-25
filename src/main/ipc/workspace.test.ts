@@ -159,21 +159,30 @@ test('normalizes and preserves workspace selection metadata', () => {
   assert.equal(updated.lastSelectedAt, 789)
 })
 
-test('persists selection and pin mutations through concurrent IPC calls', async () => {
+test('persists concurrent mutations and keeps stored pin and settings values', async () => {
   await workspaceModule.initWorkspaces()
   workspaceModule.registerWorkspaceIPC()
 
   const alpha = await ipcMain.invoke('workspace:create', { name: 'Alpha' }) as Workspace
   const beta = await ipcMain.invoke('workspace:create', { name: 'Beta' }) as Workspace
 
+  // Values written by earlier versions: no IPC sets them, but rewrites must keep them.
+  const configPath = join(ipcConfigRoot, 'config.json')
+  const seeded = JSON.parse(await readFile(configPath, 'utf8')) as {
+    workspaces: Workspace[]
+    settings: { snapToGrid: boolean }
+  }
+  seeded.workspaces.find((workspace) => workspace.id === alpha.id)!.pinned = true
+  seeded.settings.snapToGrid = false
+  await writeFile(configPath, JSON.stringify(seeded, null, 2), 'utf8')
+
   const originalNow = Date.now
   Date.now = () => 1_700_000_000_000
   try {
     await Promise.all([
       ipcMain.invoke('workspace:recordSelection', alpha.id),
-      ipcMain.invoke('workspace:setPinned', alpha.id, true),
+      ipcMain.invoke('workspace:update', alpha.id, { name: 'Alpha renamed' }),
       ipcMain.invoke('workspace:setActive', beta.id),
-      ipcMain.invoke('settings:set', { snapToGrid: false }),
     ])
 
     const firstSelection = (await ipcMain.invoke('workspace:list') as Workspace[])
@@ -189,16 +198,13 @@ test('persists selection and pin mutations through concurrent IPC calls', async 
       .find((workspace) => workspace.id === alpha.id)
     assert.equal(afterSetActive?.lastSelectedAt, firstSelection)
 
-    const unpinned = await ipcMain.invoke('workspace:setPinned', alpha.id, false) as Workspace
-    assert.equal(unpinned.pinned, false)
-    assert.equal(unpinned.lastSelectedAt, firstSelection)
-
-    const persisted = JSON.parse(await readFile(join(ipcConfigRoot, 'config.json'), 'utf8')) as {
+    const persisted = JSON.parse(await readFile(configPath, 'utf8')) as {
       workspaces: Workspace[]
       settings: { snapToGrid: boolean }
     }
     const persistedAlpha = persisted.workspaces.find((workspace) => workspace.id === alpha.id)
-    assert.equal(persistedAlpha?.pinned, false)
+    assert.equal(persistedAlpha?.name, 'Alpha renamed')
+    assert.equal(persistedAlpha?.pinned, true)
     assert.equal(persistedAlpha?.lastSelectedAt, firstSelection)
     assert.equal(persisted.settings.snapToGrid, false)
   } finally {
@@ -305,7 +311,7 @@ test('persists a disabled Git diff setting through workspace creation and update
   assert.equal(reenabled.config.gitDiffEnabled, undefined)
 })
 
-test('awaits beforeDelete and preserves workspace state when it fails', async () => {
+test('awaits beforeDelete before removing a workspace', async () => {
   const callbackOrder: string[] = []
   const removable = await ipcMain.invoke('workspace:create', { name: 'Callback removable' }) as Workspace
 
@@ -313,26 +319,20 @@ test('awaits beforeDelete and preserves workspace state when it fails', async ()
     beforeDelete: async (workspaceId) => {
       callbackOrder.push(`start:${workspaceId}`)
       await new Promise((resolve) => setTimeout(resolve, 10))
+      await access(removable.path)
       callbackOrder.push(`end:${workspaceId}`)
     },
   })
 
-  await ipcMain.invoke('workspace:delete', removable.id)
+  const current = await ipcMain.invoke('workspace:list') as Workspace[]
+  await ipcMain.invoke('workspace:commitManagementChanges', {
+    workspaces: current
+      .filter((workspace) => workspace.id !== removable.id)
+      .map((workspace) => ({ id: workspace.id, name: workspace.name })),
+  })
   assert.deepEqual(callbackOrder, [`start:${removable.id}`, `end:${removable.id}`])
   assert.equal((await ipcMain.invoke('workspace:list') as Workspace[]).some((workspace) => workspace.id === removable.id), false)
-
-  const preserved = await ipcMain.invoke('workspace:create', { name: 'Callback preserved' }) as Workspace
-  const callbackError = new Error('terminal cleanup failed')
-  workspaceModule.registerWorkspaceIPC({
-    beforeDelete: async (workspaceId) => {
-      assert.equal(workspaceId, preserved.id)
-      throw callbackError
-    },
-  })
-
-  await assert.rejects(ipcMain.invoke('workspace:delete', preserved.id), callbackError)
-  assert.equal((await ipcMain.invoke('workspace:list') as Workspace[]).some((workspace) => workspace.id === preserved.id), true)
-  await access(preserved.path)
+  await assert.rejects(access(removable.path))
 })
 
 test('calls beforeDelete for exact management removals only', async () => {
@@ -344,10 +344,12 @@ test('calls beforeDelete for exact management removals only', async () => {
     },
   })
 
-  await ipcMain.invoke('workspace:rename', created.id, 'Management callback renamed')
   await ipcMain.invoke('workspace:commitManagementChanges', {
     workspaces: (await ipcMain.invoke('workspace:list') as Workspace[])
-      .map((workspace) => ({ id: workspace.id, name: workspace.name }))
+      .map((workspace) => ({
+        id: workspace.id,
+        name: workspace.id === created.id ? 'Management callback renamed' : workspace.name,
+      }))
       .reverse(),
   })
   assert.deepEqual(callbackIds, [])

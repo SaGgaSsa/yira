@@ -17,7 +17,6 @@ import type {
   AgentSessionTranscriptResult,
   AgentActiveSessionSnapshot,
   AgentUsageSnapshot,
-  AgentUsageDetailsSnapshot,
   AgentUsageHistoryRequest,
   AgentUsageHistorySnapshot,
   AgentUsageSource,
@@ -29,7 +28,6 @@ import { getAgentPromptIssue } from '@shared/agentPrompt'
 import { isBotAvailableInWorkspace, isValidBotId, type BotDefinition } from '@shared/bots'
 import { isValidWorktreeName } from '@shared/worktreeName'
 import type { AgentUsageService } from '../agentUsage'
-import type { AgentUsageDetailsService } from '../agentUsageDetails'
 import type { AgentUsageIndex } from '../agentUsageIndex'
 import { hasManagedAgentHooks } from '../agentHookConfiguration'
 import {
@@ -105,7 +103,6 @@ export interface AgentIPCOptions {
     options: { workspaceRoot?: string },
   ) => Promise<AgentSessionTranscriptResult>
   usageService?: Pick<AgentUsageService, 'getSnapshot' | 'isStale' | 'refresh' | 'subscribe'>
-  usageDetailsService?: Pick<AgentUsageDetailsService, 'getSnapshot'>
   usageIndex?: Pick<AgentUsageIndex, 'getHistory'>
   promptImageDirectory?: string
   enabledProviders?: () => Promise<AgentProvider[]>
@@ -830,7 +827,6 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
     ?? getAgentPromptImageDirectory(YIRA_HOME)
   const availability = options.availability ?? (() => getAgentProviderAvailability())
   const usageService = options.usageService
-  const usageDetailsService = options.usageDetailsService
   const usageIndex = options.usageIndex
 
   ipcMain.handle('agents:promptImages:save', async (_event, input: unknown) =>
@@ -859,13 +855,6 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
     if (!usageService) return null
     if (usageService.isStale(USAGE_SNAPSHOT_MAX_AGE_MS)) await usageService.refresh()
     return usageService.getSnapshot()
-  })
-  ipcMain.handle('agents:usage:details', async (): Promise<AgentUsageDetailsSnapshot | null> => {
-    try {
-      return usageDetailsService ? await usageDetailsService.getSnapshot() : null
-    } catch {
-      return null
-    }
   })
   ipcMain.handle('agents:usage:history', async (_event, request: AgentUsageHistoryRequest): Promise<AgentUsageHistorySnapshot | null> => {
     try {

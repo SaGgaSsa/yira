@@ -1,4 +1,4 @@
-import { formatTerminalAttentionCount, type TerminalAttentionEntry } from './terminalAttention'
+import type { TerminalAttentionEntry } from './terminalAttention'
 
 export type WorkspaceAttentionCounts = Record<string, number>
 
@@ -59,11 +59,4 @@ export function pruneWorkspaceAttentionCounts(
   }
 
   return next
-}
-
-export function getWorkspaceAttentionLabel(
-  counts: WorkspaceAttentionCounts,
-  workspaceId: string,
-): string | null {
-  return formatTerminalAttentionCount(counts[workspaceId] ?? 0)
 }

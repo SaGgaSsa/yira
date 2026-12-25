@@ -28,8 +28,6 @@ test('routes terminal creation through the persistent daemon and uses daemon ide
   assert.match(text, /persistentTerminalSessions\.create\(/)
   assert.match(text, /persistentTerminalSessions\.rendererAttach\(/)
   assert.doesNotMatch(text, /pty\.spawn\(/)
-  assert.doesNotMatch(text, /TerminalSessionManager/)
-  assert.doesNotMatch(text, /TerminalDelivery/)
 })
 
 test('checks daemon attach before launch preparation and never attaches a renderer on create', async () => {

@@ -7,7 +7,6 @@ import type {
   WorkspaceCreateInput,
   WorkspaceManagementCommitInput,
   WorkspaceManagementCommitResult,
-  WorkspaceOpenFolderResult,
   WorkspaceType,
   WorkspaceUpdatePatch,
   UserSettings,
@@ -75,7 +74,6 @@ import type {
   AgentUsageSnapshot,
   WorkspaceScriptRun,
   WorkspaceScriptsSnapshot,
-  AgentUsageDetailsSnapshot,
   AgentUsageHistoryRequest,
   AgentUsageHistorySnapshot,
   NoteBlocks,
@@ -104,19 +102,13 @@ interface ElectronWorld {
     list: () => Promise<WorkspaceMetadata[]>
     create: (input: WorkspaceCreateInput) => Promise<Workspace>
     update: (id: string, patch: WorkspaceUpdatePatch) => Promise<Workspace | null>
-    rename: (id: string, name: string) => Promise<Workspace | null>
-    delete: (id: string) => Promise<void>
     setActive: (id: string) => Promise<void>
     recordSelection: (id: string) => Promise<Workspace | null>
-    setPinned: (id: string, pinned: boolean) => Promise<Workspace | null>
     setType: (id: string, type: WorkspaceType) => Promise<Workspace | null>
-    getActive: () => Promise<Workspace | null>
-    openFolder: () => Promise<WorkspaceOpenFolderResult>
     commitManagementChanges: (input: WorkspaceManagementCommitInput) => Promise<WorkspaceManagementCommitResult>
   }
   agents: {
     availability: () => Promise<AgentProviderAvailabilitySnapshot>
-    getAvailability: () => Promise<AgentProviderAvailabilitySnapshot>
     detect: () => Promise<AgentDetectionSnapshot>
     sessionCapabilities: (workspaceId: string) => Promise<AgentSessionCapabilities>
     listWorktrees: (workspaceId: string) => Promise<AgentWorktreeOption[]>
@@ -125,17 +117,14 @@ interface ElectronWorld {
     closeSession: (input: AgentSessionCloseInput) => Promise<AgentSessionCloseResult>
     pinSession: (input: AgentSessionPinInput) => Promise<AgentSessionPinResult>
     sessionsSnapshot: (workspaceId?: string) => Promise<AgentActiveSessionSnapshot>
-    getSessions: (workspaceId?: string) => Promise<AgentActiveSessionSnapshot>
     subscribeSessions: (workspaceId?: string) => Promise<string | false>
     unsubscribeSessions: (token: string) => Promise<boolean>
     onSessionsChanged: (callback: (snapshot: AgentActiveSessionSnapshot) => void) => () => void
     onAlert: (callback: (alert: AgentAlertEvent) => void) => () => void
     usageSnapshot: () => Promise<AgentUsageSnapshot | null>
-    usageDetails: () => Promise<AgentUsageDetailsSnapshot | null>
     usageHistory: (request: AgentUsageHistoryRequest) => Promise<AgentUsageHistorySnapshot | null>
     onUsageChanged: (callback: (snapshot: AgentUsageSnapshot) => void) => () => void
     history: (query?: AgentSessionHistoryQuery) => Promise<AgentSessionHistoryResult>
-    queryHistory: (query?: AgentSessionHistoryQuery) => Promise<AgentSessionHistoryResult>
     historyTranscript: (query: AgentSessionTranscriptQuery) => Promise<AgentSessionTranscriptResult>
   }
   bots: {
@@ -273,7 +262,6 @@ interface ElectronWorld {
   }
   notifications: {
     requestAttention: (options?: NotificationAttentionOptions) => Promise<NotificationAttentionResult>
-    clearAttention: () => Promise<NotificationAttentionResult>
     showAgentAlert: (request: AgentAlertNotificationRequest) => Promise<boolean>
     onAgentAlertClicked: (callback: (target: AgentAlertNotificationTarget) => void) => () => void
   }

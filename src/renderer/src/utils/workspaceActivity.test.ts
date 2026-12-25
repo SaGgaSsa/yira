@@ -3,7 +3,6 @@ import test from 'node:test'
 import type { WorkspaceMetadata } from '@shared/types'
 import {
   buildWorkspaceActivityCards,
-  hasWorkspaceActivityAttention,
   resolveActivationFocusTarget,
   resolveWorkspaceAttentionTileId,
 } from './workspaceActivity'
@@ -58,7 +57,6 @@ test('recent output marks the workspace active', () => {
   assert.equal(card.status, 'active')
   assert.equal(card.terminalCount, 1)
   assert.equal(card.attentionCount, 0)
-  assert.equal(hasWorkspaceActivityAttention(card), false)
 })
 
 test('process activity marks its workspace active', () => {
@@ -87,7 +85,6 @@ test('active wins over unread', () => {
 
   assert.equal(card.status, 'active')
   assert.equal(card.attentionCount, 2)
-  assert.equal(hasWorkspaceActivityAttention(card), false)
 })
 
 test('unread without recent output requests attention', () => {
@@ -100,7 +97,6 @@ test('unread without recent output requests attention', () => {
   })
 
   assert.equal(card.status, 'unread')
-  assert.equal(hasWorkspaceActivityAttention(card), true)
 })
 
 test('idle workspaces carry no attention', () => {
@@ -114,7 +110,6 @@ test('idle workspaces carry no attention', () => {
 
   assert.equal(card.status, 'idle')
   assert.equal(card.terminalCount, 0)
-  assert.equal(hasWorkspaceActivityAttention(card), false)
 })
 
 test('keeps the sidebar order even when activity states and counters differ', () => {
@@ -173,36 +168,6 @@ test('resolves the attention tile from tile counters only', () => {
   assert.equal(resolveWorkspaceAttentionTileId({}), null)
   assert.equal(resolveWorkspaceAttentionTileId(), null)
   assert.equal(resolveWorkspaceAttentionTileId(undefined), null)
-})
-
-test('flags attention only for unreviewed output', () => {
-  const [unread] = buildWorkspaceActivityCards({
-    workspaces: [workspace('unread')],
-    sessionActiveIds: new Set(['unread']),
-    attentionCounts: { unread: 2 },
-    terminalCounts: {},
-    activeWorkspaceId: null,
-  })
-  assert.equal(hasWorkspaceActivityAttention(unread), true)
-
-  const [active] = buildWorkspaceActivityCards({
-    workspaces: [workspace('active')],
-    sessionActiveIds: new Set(['active']),
-    attentionCounts: {},
-    terminalCounts: { active: 1 },
-    activeWorkspaceId: null,
-    recentOutputCounts: { active: 1 },
-  })
-  assert.equal(hasWorkspaceActivityAttention(active), false)
-
-  const [idle] = buildWorkspaceActivityCards({
-    workspaces: [workspace('idle')],
-    sessionActiveIds: new Set(['idle']),
-    attentionCounts: {},
-    terminalCounts: {},
-    activeWorkspaceId: null,
-  })
-  assert.equal(hasWorkspaceActivityAttention(idle), false)
 })
 
 test('deleted workspaces disappear because they leave the metadata list', () => {

@@ -35,16 +35,3 @@ export function mergeWorkspaceSelectionResult(
     return { ...workspace, lastSelectedAt }
   })
 }
-
-/** Apply an optimistic pin state while keeping every other workspace field unchanged. */
-export function setWorkspacePinnedOptimistically(
-  workspaces: readonly WorkspaceMetadata[],
-  workspaceId: string,
-  pinned: boolean,
-): WorkspaceMetadata[] {
-  return workspaces.map((workspace) => (
-    workspace.id === workspaceId && workspace.pinned !== pinned
-      ? { ...workspace, pinned }
-      : workspace
-  ))
-}

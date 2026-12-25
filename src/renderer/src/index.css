@@ -31,18 +31,11 @@
   --color-activity: var(--activity);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --color-interactive: var(--interactive);
-
-  --color-statusbar-bg: var(--statusbar-bg);
-  --color-statusbar-text: var(--statusbar-text);
 
   --color-hover-bg: var(--hover-bg);
   --color-active-bg: var(--active-bg);
 
   --color-danger: var(--danger);
-  --color-danger-hover: var(--danger-hover);
-
-  --color-shadow: var(--shadow);
 }
 
 /* `static` always emits these variables, because the app CSS below reads them too. */
@@ -161,29 +154,9 @@
   --scrollbar-thumb: #2c2c2c;
   --scrollbar-hover: #414141;
   --selection: rgba(255, 255, 255, 0.12);
-  --space-2xs: 2px;
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 32px;
-  --space-2xl: 48px;
-  --space-3xl: 64px;
-  --space-4xl: 96px;
-  --app-chrome-control-height: 3rem;
-  --app-chrome-row-padding: 0.75rem;
   --window-titlebar-height: 36px;
   --window-titlebar-controls-left: env(titlebar-area-x, 0px);
   --window-titlebar-controls-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
-  --display-xl: 72px;
-  --display-lg: 48px;
-  --display-md: 36px;
-  --heading: 24px;
-  --subheading: 18px;
-  --body: 16px;
-  --body-sm: 14px;
-  --caption: 12px;
-  --label: 11px;
   --interface-font-base: 16px;
   --tile-font-base: 16px;
   --font-base: var(--interface-font-base);
@@ -461,12 +434,6 @@
     transition: transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1);
   }
 
-  .app-chrome-row {
-    box-sizing: content-box;
-    height: var(--app-chrome-control-height);
-    padding-block: var(--app-chrome-row-padding);
-  }
-
   .window-titlebar {
     height: var(--window-titlebar-height);
     padding-left: calc(var(--window-titlebar-controls-left) + 0.5rem);
@@ -549,11 +516,6 @@
 
   .note-title-text {
     font-size: var(--font-note-title);
-  }
-
-  .nd-dot-grid {
-    background-image: radial-gradient(circle, var(--border-visible) 0.75px, transparent 0.75px);
-    background-size: 14px 14px;
   }
 
   .nd-panel {

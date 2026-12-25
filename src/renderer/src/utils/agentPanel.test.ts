@@ -4,7 +4,6 @@ import test from 'node:test'
 import {
   AGENT_HISTORY_PAGE_SIZE,
   buildAgentHistoryQuery,
-  canLaunchAgent,
   canResumeAgent,
   createAgentHistoryRefreshScheduler,
   filterAgentSessions,
@@ -69,13 +68,6 @@ test('buildAgentHistoryQuery requests one fixed page of newest-first sessions', 
     offset: 10,
     limit: 10,
   })
-})
-
-test('canLaunchAgent gates new and resumed sessions by provider configuration and availability', () => {
-  assert.equal(canLaunchAgent('claude', providerConfig, providerAvailability, true), true)
-  assert.equal(canLaunchAgent('codex', providerConfig, providerAvailability, true), false)
-  assert.equal(canLaunchAgent('claude', { ...providerConfig, claude: { enabled: false, args: [] } }, providerAvailability, true), false)
-  assert.equal(canLaunchAgent('claude', providerConfig, providerAvailability, false), false)
 })
 
 test('canResumeAgent only enables the selected provider with an available shell profile', () => {

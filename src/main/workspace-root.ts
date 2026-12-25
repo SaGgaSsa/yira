@@ -1,7 +1,6 @@
 import { promises as fs } from 'fs'
 import os from 'os'
-import path from 'path'
-import type { ShellProfileId, WorkspaceMetadata, WorkspaceOpenFolderResult } from '@shared/types'
+import type { ShellProfileId } from '@shared/types'
 
 export async function canonicalizeRootFolderPath(rootFolderPath: string): Promise<string> {
   const trimmed = rootFolderPath.trim()
@@ -11,57 +10,6 @@ export async function canonicalizeRootFolderPath(rootFolderPath: string): Promis
     return await fs.realpath(trimmed)
   } catch {
     return trimmed
-  }
-}
-
-function stripTrailingSeparators(value: string): string {
-  if (/^[a-zA-Z]:[\\/]?$/.test(value)) return value.replace('/', '\\')
-  if (value === '/' || /^\\\\[^\\]+\\[^\\]+\\?$/.test(value)) return value
-
-  return value.replace(/[\\/]+$/, '')
-}
-
-function isWindowsLikePath(value: string): boolean {
-  return /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith('\\\\') || value.startsWith('//')
-}
-
-export function normalizeRootFolderForComparison(rootFolderPath: string): string {
-  const trimmed = stripTrailingSeparators(rootFolderPath.trim())
-  if (!trimmed) return ''
-
-  if (isWindowsLikePath(trimmed)) {
-    return stripTrailingSeparators(path.win32.normalize(trimmed.replace(/\//g, '\\'))).toLowerCase()
-  }
-
-  return stripTrailingSeparators(path.posix.normalize(trimmed.replace(/\\/g, '/')))
-}
-
-export function findWorkspaceByRootFolder(
-  workspaces: WorkspaceMetadata[],
-  selectedRootFolderPath: string,
-): WorkspaceMetadata | null {
-  const selected = normalizeRootFolderForComparison(selectedRootFolderPath)
-  if (!selected) return null
-
-  return workspaces.find((workspace) => {
-    const rootFolderPath = workspace.config.rootFolderPath
-    return rootFolderPath
-      ? normalizeRootFolderForComparison(rootFolderPath) === selected
-      : false
-  }) ?? null
-}
-
-function basenameForAnyPlatform(rootFolderPath: string): string {
-  const normalized = stripTrailingSeparators(rootFolderPath.trim())
-  return path.win32.basename(normalized) || path.posix.basename(normalized) || normalized
-}
-
-export function buildUnknownWorkspaceFolderResult(selectedRootFolderPath: string): WorkspaceOpenFolderResult {
-  return {
-    workspace: null,
-    canceled: false,
-    selectedRootFolderPath,
-    suggestedName: basenameForAnyPlatform(selectedRootFolderPath),
   }
 }
 

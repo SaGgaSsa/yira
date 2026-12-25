@@ -53,9 +53,6 @@ export const DEFAULT_AGENT_PROVIDERS_CONFIG: AgentProvidersConfig = {
   codex: { enabled: true, args: [] },
 }
 
-/** Alias for callers that refer to the provider map as settings. */
-export type AgentProviderSettings = AgentProvidersConfig
-
 export type AgentSessionStatus = 'working' | 'needs-input' | 'done' | 'error' | 'exited'
 
 /** Metadata retained on a terminal tile that was launched for an agent session. */
@@ -67,9 +64,6 @@ export interface TerminalAgentMetadata {
   /** Agents View requests may only attach to an already-running runtime target. */
   surface?: AgentSessionSurface
 }
-
-/** Backwards-compatible name for consumers that call this agent terminal metadata. */
-export type AgentTerminalMetadata = TerminalAgentMetadata
 
 export interface AgentActiveSession {
   sessionId: string
@@ -97,36 +91,8 @@ export interface AgentActiveSession {
   unseen?: boolean
 }
 
-export type ActiveAgentSession = AgentActiveSession
-
 export interface AgentActiveSessionSnapshot {
   sessions: AgentActiveSession[]
-}
-
-export interface AgentHistoryEntry {
-  sessionId: string
-  provider: AgentProvider
-  workspaceId?: string
-  workspaceName?: string
-  title?: string
-  status?: AgentSessionStatus
-  startedAt?: string
-  endedAt?: string
-  summary?: string
-}
-
-export type AgentHistoryItem = AgentHistoryEntry
-
-export interface AgentHistoryQuery {
-  workspaceId?: string
-  provider?: AgentProvider
-  search?: string
-  limit?: number
-}
-
-export interface AgentHistoryResult {
-  entries: AgentHistoryEntry[]
-  hasMore: boolean
 }
 
 /**
@@ -338,26 +304,6 @@ export interface AgentUsageRecentSession {
   contextWindowApprox?: boolean
 }
 
-export interface AgentUsageProviderDetails {
-  provider: AgentProvider
-  day: string
-  tokens: AgentTokenBreakdown
-  hourly: number[]
-  sessionCount: number
-  topModel?: {
-    name: string
-    share: number
-  }
-  tokensByWorkspace: Record<string, number>
-  linesAdded?: number
-  linesRemoved?: number
-}
-
-export interface AgentUsageDetailsSnapshot {
-  updatedAt: string
-  providers: Partial<Record<AgentProvider, AgentUsageProviderDetails>>
-  recentSessions: AgentUsageRecentSession[]
-}
 export type AgentDetectionSnapshot = Record<AgentUsageSource, { installed: boolean; hooksInstalled: boolean }>
 
 export type AgentUsagePeriod = 'today' | '7d' | '30d'
@@ -544,14 +490,6 @@ export interface WorkspaceManagementCommitResult {
   activeWorkspace: WorkspaceMetadata | null
   createdWorkspaceIds: string[]
   removedWorkspaceIds: string[]
-}
-
-export interface WorkspaceOpenFolderResult {
-  workspace: WorkspaceMetadata | null
-  canceled: boolean
-  selectedRootFolderPath?: string
-  suggestedName?: string
-  error?: string
 }
 
 export type WorkspaceUpdatePatch = Partial<Pick<Workspace, 'name'>> & {
@@ -1088,14 +1026,6 @@ export const NOTE_COLORS: Record<NoteColor, { bg: string; text: string; accent: 
   dark:   { bg: '#3a3a3a', text: '#e5e5e5', accent: '#777777' },
 }
 
-export const NOTE_FONTS: Record<NoteFont, string> = {
-  sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-  rounded: '"Nunito", "Quicksand", system-ui, sans-serif',
-  serif: 'Georgia, "Times New Roman", serif',
-  marker: '"Caveat", "Comic Sans MS", cursive',
-  handwritten: '"Dancing Script", "Pacifico", cursive',
-}
-
 export interface TileSizePreset {
   defaultWidth: number
   defaultHeight: number
@@ -1131,11 +1061,6 @@ export function normalizeTileSize(type: TileType, size: { width: number; height:
     height: Math.max(preset.minHeight, height),
   }
 }
-
-export const NOTE_TILE_DEFAULT_WIDTH = TILE_SIZE_PRESETS.note.defaultWidth
-export const NOTE_TILE_DEFAULT_HEIGHT = TILE_SIZE_PRESETS.note.defaultHeight
-export const NOTE_TILE_MIN_WIDTH = TILE_SIZE_PRESETS.note.minWidth
-export const NOTE_TILE_MIN_HEIGHT = TILE_SIZE_PRESETS.note.minHeight
 
 export type NoteBlocks = import('@blocknote/core').PartialBlock[]
 

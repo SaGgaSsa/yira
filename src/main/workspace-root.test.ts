@@ -1,47 +1,4 @@
-import type { WorkspaceMetadata } from '@shared/types'
-import { normalizeWorkspaceConfig } from '@shared/workspaceConfig'
-import {
-  buildUnknownWorkspaceFolderResult,
-  findWorkspaceByRootFolder,
-  resolveTerminalWorkspaceRoot,
-} from './workspace-root'
-
-function workspace(id: string, name: string, rootFolderPath?: string): WorkspaceMetadata {
-  return {
-    id,
-    name,
-    path: `/internal/${id}`,
-    config: normalizeWorkspaceConfig({
-      type: 'canvas',
-      rootFolderPath,
-      workspacePanelOpen: true,
-      sourceControlViewMode: 'list',
-      terminalHistoryEnabled: true,
-    }),
-  }
-}
-
-const alpha = workspace('ws-alpha', 'Alpha', '/repo/alpha')
-const beta = workspace('ws-beta', 'Beta', 'D:\\Projects\\Beta')
-
-if (findWorkspaceByRootFolder([alpha], '/repo/alpha/')?.id !== 'ws-alpha') {
-  throw new Error('workspace root matching must ignore trailing slashes')
-}
-
-if (findWorkspaceByRootFolder([beta], 'd:/projects/beta')?.id !== 'ws-beta') {
-  throw new Error('workspace root matching must normalize Windows casing and separators')
-}
-
-const unknown = buildUnknownWorkspaceFolderResult('/repo/new-project')
-if (unknown.workspace !== null || unknown.canceled !== false || unknown.selectedRootFolderPath !== '/repo/new-project') {
-  throw new Error('unknown folder result must include the selected root folder path')
-}
-if (unknown.suggestedName !== 'new-project') {
-  throw new Error('unknown folder result must include a basename suggested name')
-}
-if (unknown.error) {
-  throw new Error('unknown folder result must not report an error')
-}
+import { resolveTerminalWorkspaceRoot } from './workspace-root'
 
 const noRoot = resolveTerminalWorkspaceRoot({
   shellProfileId: 'bash',

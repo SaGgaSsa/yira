@@ -159,9 +159,6 @@ export interface TerminalRuntimeFlatCreateOptions
   options?: TerminalRuntimeViewOptions
 }
 
-/** Alias retained for callers that use the shorter factory-options name. */
-export type TerminalRuntimeOptions = TerminalRuntimeCreateOptions
-
 export interface TerminalRuntime extends TerminalRuntimeHandle {
   readonly terminal: TerminalLike
   readonly runtimeRoot: HTMLDivElement

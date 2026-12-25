@@ -1,4 +1,4 @@
-import type { AgentProvider, AgentSessionHistoryQuery } from '@shared/types'
+import type { AgentProvider } from '@shared/types'
 
 export const DEFAULT_HISTORY_RESULT_LIMIT = 50
 export const MAX_HISTORY_RESULT_LIMIT = 100
@@ -72,9 +72,4 @@ export function isSafeAgentHistoryQueryInput(input: unknown): boolean {
     if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) return false
   }
   return true
-}
-
-/** Keep the shared query type available to IPC adapters without accepting it at runtime. */
-export function isAgentHistoryQuery(value: unknown): value is AgentSessionHistoryQuery {
-  return isRecord(value)
 }

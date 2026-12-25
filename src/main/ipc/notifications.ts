@@ -149,14 +149,6 @@ export function registerNotificationIPC(getMainWindow: () => BrowserWindow | nul
     },
   )
 
-  ipcMain.handle('notifications:clearAttention', (event): NotificationAttentionResult => {
-    const window = getEventWindow(event)
-    if (!window) return { marked: false, reason: 'no-window' }
-
-    clearWindowAttention(window)
-    return { marked: false, reason: 'cleared' }
-  })
-
   ipcMain.handle('notifications:showAgentAlert', (event, input: unknown): boolean => {
     const request = normalizeAgentAlertNotificationRequest(input)
     if (!request || !Notification.isSupported()) return false

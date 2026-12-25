@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 import {
-  buildTerminalRuntimeTarget,
   destroyRemovedWorkspaceRuntimes,
   destroyTerminalRuntime,
   getPersistedTerminalTileIds,
@@ -42,7 +41,7 @@ function createFakeRegistry(options: { blockDestroy?: boolean } = {}) {
 
 test('destroyTerminalRuntime waits for the exact target and destroys its PTY', async () => {
   const fake = createFakeRegistry({ blockDestroy: true })
-  const target = buildTerminalRuntimeTarget('workspace-a', 'terminal-a')
+  const target = { workspaceId: 'workspace-a', tileId: 'terminal-a' }
   const events: string[] = []
 
   const cleanup = destroyTerminalRuntime(fake.registry, target)
@@ -67,7 +66,7 @@ test('destroyTerminalRuntime waits for the exact target and destroys its PTY', a
 
 test('destroyTerminalRuntime awaits destroyCurrent after registry cleanup', async () => {
   const fake = createFakeRegistry()
-  const target = buildTerminalRuntimeTarget('workspace-a', 'terminal-a')
+  const target = { workspaceId: 'workspace-a', tileId: 'terminal-a' }
   const events: string[] = []
   let releaseFallback = (): void => {}
   const fallbackReady = new Promise<void>((resolve) => {
@@ -100,7 +99,7 @@ test('destroyTerminalRuntime awaits destroyCurrent after registry cleanup', asyn
 
 test('destroyTerminalRuntime propagates destroyCurrent failure', async () => {
   const fake = createFakeRegistry()
-  const target = buildTerminalRuntimeTarget('workspace-a', 'terminal-a')
+  const target = { workspaceId: 'workspace-a', tileId: 'terminal-a' }
   const error = new Error('destroyCurrent failed')
 
   await assert.rejects(
@@ -113,7 +112,7 @@ test('destroyTerminalRuntime propagates destroyCurrent failure', async () => {
 
 test('destroyTerminalRuntime does not call destroyCurrent while detaching', async () => {
   const fake = createFakeRegistry()
-  const target = buildTerminalRuntimeTarget('workspace-a', 'terminal-a')
+  const target = { workspaceId: 'workspace-a', tileId: 'terminal-a' }
   let fallbackCalls = 0
 
   await destroyTerminalRuntime(fake.registry, target, false, async () => {
@@ -160,13 +159,4 @@ test('pruneWorkspaceTerminalRuntimes retains only terminal tile ids for the exac
     { id: 'terminal-a', type: 'terminal' },
     { id: 'note-a', type: 'note' },
   ]), ['terminal-a'])
-})
-
-test('buildTerminalRuntimeTarget rejects missing workspace or tile ids', () => {
-  assert.deepEqual(buildTerminalRuntimeTarget('workspace-a', 'terminal-a'), {
-    workspaceId: 'workspace-a',
-    tileId: 'terminal-a',
-  })
-  assert.equal(buildTerminalRuntimeTarget('', 'terminal-a'), null)
-  assert.equal(buildTerminalRuntimeTarget('workspace-a', ''), null)
 })

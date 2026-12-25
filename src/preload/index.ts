@@ -26,7 +26,6 @@ import type {
   AgentSessionPinResult,
   AgentSessionTranscriptQuery,
   AgentSessionTranscriptResult,
-  AgentUsageDetailsSnapshot,
   AgentUsageHistoryRequest,
   AgentUsageHistorySnapshot,
   AgentUsageSnapshot,
@@ -83,14 +82,9 @@ contextBridge.exposeInMainWorld('electron', {
     list: () => ipcRenderer.invoke('workspace:list'),
     create: (input: WorkspaceCreateInput) => ipcRenderer.invoke('workspace:create', input),
     update: (id: string, patch: WorkspaceUpdatePatch) => ipcRenderer.invoke('workspace:update', id, patch),
-    rename: (id: string, name: string) => ipcRenderer.invoke('workspace:rename', id, name),
-    delete: (id: string) => ipcRenderer.invoke('workspace:delete', id),
     setActive: (id: string) => ipcRenderer.invoke('workspace:setActive', id),
     recordSelection: (id: string) => ipcRenderer.invoke('workspace:recordSelection', id) as Promise<Workspace | null>,
-    setPinned: (id: string, pinned: boolean) => ipcRenderer.invoke('workspace:setPinned', id, pinned) as Promise<Workspace | null>,
     setType: (id: string, type: WorkspaceType) => ipcRenderer.invoke('workspace:setType', id, type),
-    getActive: () => ipcRenderer.invoke('workspace:getActive'),
-    openFolder: () => ipcRenderer.invoke('workspace:openFolder'),
     commitManagementChanges: (input: WorkspaceManagementCommitInput) =>
       ipcRenderer.invoke('workspace:commitManagementChanges', input),
   },
@@ -98,7 +92,6 @@ contextBridge.exposeInMainWorld('electron', {
   // Agent sessions and bounded local history
   agents: {
     availability: () => ipcRenderer.invoke('agents:availability') as Promise<AgentProviderAvailabilitySnapshot>,
-    getAvailability: () => ipcRenderer.invoke('agents:availability') as Promise<AgentProviderAvailabilitySnapshot>,
     sessionCapabilities: (workspaceId: string) =>
       ipcRenderer.invoke('agents:sessions:capabilities', workspaceId) as Promise<AgentSessionCapabilities>,
     listWorktrees: (workspaceId: string) =>
@@ -112,8 +105,6 @@ contextBridge.exposeInMainWorld('electron', {
     pinSession: (input: AgentSessionPinInput) =>
       ipcRenderer.invoke('agents:sessions:pin', input) as Promise<AgentSessionPinResult>,
     sessionsSnapshot: (workspaceId?: string) =>
-      ipcRenderer.invoke('agents:sessions:snapshot', workspaceId) as Promise<AgentActiveSessionSnapshot>,
-    getSessions: (workspaceId?: string) =>
       ipcRenderer.invoke('agents:sessions:snapshot', workspaceId) as Promise<AgentActiveSessionSnapshot>,
     subscribeSessions: (workspaceId?: string) =>
       ipcRenderer.invoke('agents:sessions:subscribe', workspaceId) as Promise<string | false>,
@@ -130,7 +121,6 @@ contextBridge.exposeInMainWorld('electron', {
       return () => ipcRenderer.removeListener('agents:alert', handler)
     },
     usageSnapshot: () => ipcRenderer.invoke('agents:usage:snapshot') as Promise<AgentUsageSnapshot | null>,
-    usageDetails: () => ipcRenderer.invoke('agents:usage:details') as Promise<AgentUsageDetailsSnapshot | null>,
     usageHistory: (request: AgentUsageHistoryRequest) => ipcRenderer.invoke('agents:usage:history', request) as Promise<AgentUsageHistorySnapshot | null>,
     detect: () => ipcRenderer.invoke('agents:detect') as Promise<AgentDetectionSnapshot>,
     onUsageChanged: (callback: (snapshot: AgentUsageSnapshot) => void) => {
@@ -139,8 +129,6 @@ contextBridge.exposeInMainWorld('electron', {
       return () => ipcRenderer.removeListener('agents:usage:changed', handler)
     },
     history: (query?: AgentSessionHistoryQuery) =>
-      ipcRenderer.invoke('agents:history', query) as Promise<AgentSessionHistoryResult>,
-    queryHistory: (query?: AgentSessionHistoryQuery) =>
       ipcRenderer.invoke('agents:history', query) as Promise<AgentSessionHistoryResult>,
     historyTranscript: (query: AgentSessionTranscriptQuery) =>
       ipcRenderer.invoke('agents:history:transcript', query) as Promise<AgentSessionTranscriptResult>,
@@ -387,7 +375,6 @@ contextBridge.exposeInMainWorld('electron', {
   notifications: {
     requestAttention: (options?: NotificationAttentionOptions) =>
       ipcRenderer.invoke('notifications:requestAttention', options),
-    clearAttention: () => ipcRenderer.invoke('notifications:clearAttention'),
     showAgentAlert: (request: AgentAlertNotificationRequest) =>
       ipcRenderer.invoke('notifications:showAgentAlert', request) as Promise<boolean>,
     onAgentAlertClicked: (callback: (target: AgentAlertNotificationTarget) => void) => {

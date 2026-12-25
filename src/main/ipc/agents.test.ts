@@ -51,12 +51,9 @@ test('registers a sanitized global usage bridge without reset or credit controls
 
   assert.match(text, /agents:usage:snapshot/)
   assert.match(text, /agents:usage:changed/)
-  assert.match(text, /agents:usage:details/)
   assert.match(preload, /usageSnapshot/)
-  assert.match(preload, /usageDetails/)
   assert.match(preload, /onUsageChanged/)
   assert.match(declaration, /usageSnapshot/)
-  assert.match(declaration, /usageDetails/)
   assert.match(declaration, /onUsageChanged/)
   assert.doesNotMatch(preload, /rateLimitResetCredit|sendAddCreditsNudgeEmail/)
   assert.doesNotMatch(declaration, /rateLimitResetCredit|sendAddCreditsNudgeEmail/)

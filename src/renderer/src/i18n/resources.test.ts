@@ -10,11 +10,11 @@ await i18n.init({
   interpolation: { escapeValue: false },
 })
 
-if (i18n.t('app.welcome', { name: 'Yira' }) !== 'Bienvenido a Yira') {
+if (i18n.t('workspace.deactivateConfirmTitle', { name: 'Yira' }) !== '¿Desactivar Yira?') {
   throw new Error('Spanish resources must translate interpolated values')
 }
 
-if (i18n.t('common.tileCount', { count: 2 }) !== '2 paneles') {
+if (i18n.t('ui.taskCount', { count: 2 }) !== '2 tareas') {
   throw new Error('Spanish resources must translate pluralized values')
 }
 

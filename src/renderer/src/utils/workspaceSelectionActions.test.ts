@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { WorkspaceMetadata } from '@shared/types'
-import {
-  mergeWorkspaceSelectionResult,
-  setWorkspacePinnedOptimistically,
-} from './workspaceSelectionActions'
+import { mergeWorkspaceSelectionResult } from './workspaceSelectionActions'
 
 const workspaces = [
   { id: 'alpha', name: 'Alpha', pinned: false, lastSelectedAt: 10 },
@@ -42,12 +39,4 @@ test('applies only pin state from a pin response', () => {
 
   assert.equal(result[0].pinned, true)
   assert.equal(result[0].lastSelectedAt, 10)
-})
-
-test('supports an optimistic pin update without mutating the input', () => {
-  const result = setWorkspacePinnedOptimistically(workspaces, 'alpha', true)
-
-  assert.equal(result[0].pinned, true)
-  assert.equal(workspaces[0].pinned, false)
-  assert.equal(result[1], workspaces[1])
 })
