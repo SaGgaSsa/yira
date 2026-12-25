@@ -24,15 +24,30 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 }
 
 /** Writes through a unique sibling temp file so readers never see partial content. */
-export async function writeFileAtomic(path: string, data: string): Promise<void> {
+export async function writeFileAtomic(path: string, data: string, mode?: number): Promise<void> {
   temporaryFileCounter += 1
   const temporaryPath = `${path}.${process.pid}.${temporaryFileCounter}.tmp`
 
   try {
-    await fs.writeFile(temporaryPath, data)
+    await fs.writeFile(temporaryPath, data, { mode })
+    // The umask may have dropped bits of the requested mode.
+    if (mode !== undefined) await fs.chmod(temporaryPath, mode)
     await renameWithRetry(temporaryPath, path)
   } catch (error) {
     await fs.rm(temporaryPath, { force: true }).catch(() => undefined)
     throw error
   }
+}
+
+/** Atomic write for user-owned files: a symlink (dotfiles) stays a link and permissions are kept. */
+export async function writeFileAtomicFollowingLinks(path: string, data: string): Promise<void> {
+  let target = path
+  let mode: number | undefined
+  try {
+    target = await fs.realpath(path)
+    mode = (await fs.stat(target)).mode & 0o777
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  await writeFileAtomic(target, data, mode)
 }
