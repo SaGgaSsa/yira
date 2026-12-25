@@ -243,8 +243,10 @@ const viewOptions = {
   onFocus: () => {},
 }
 
-function flushReact(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 20))
+async function flushReact(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  // On a busy machine the timer can fire before React's queued setImmediate work, so let that run too.
+  for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setImmediate(resolve))
 }
 
 function renderProvider(
