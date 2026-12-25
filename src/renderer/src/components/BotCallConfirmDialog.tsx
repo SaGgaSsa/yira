@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { BotCallConfirmRequest } from '@shared/bots'
 
@@ -32,8 +33,9 @@ export function BotCallConfirmDialog({ request, onRespond }: BotCallConfirmDialo
 
   if (!request) return null
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+  // Bots can ask at any time, so this stays above Settings and every other dialog.
+  return createPortal(
+    <div className="fixed inset-0 z-10060 flex items-center justify-center bg-black/60 p-4">
       <div
         role="dialog"
         aria-modal="true"
@@ -70,6 +72,7 @@ export function BotCallConfirmDialog({ request, onRespond }: BotCallConfirmDialo
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

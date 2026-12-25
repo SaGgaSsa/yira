@@ -34,7 +34,9 @@ export function MarkdownPreviewPane({ source, colorMode, rootPath, filePath, ima
     } else if (target.kind === 'browser') {
       onOpenBrowser?.(target.url)
     } else if (target.kind === 'external') {
-      void window.electron.shell.openExternal(target.url)
+      void window.electron.shell.openExternal(target.url).catch((error: unknown) => {
+        console.error('[MarkdownPreviewPane] Failed to open link externally:', error)
+      })
     }
   }, [filePath, onOpenBrowser, onOpenFile])
 

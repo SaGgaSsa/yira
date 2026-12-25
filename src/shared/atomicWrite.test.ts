@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { writeFileAtomic } from './atomicWrite'
+import { writeFileAtomic, writeFileAtomicFollowingLinks } from './atomicWrite'
 
 async function createTemporaryDirectory(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'yira-atomic-write-'))
@@ -63,6 +63,60 @@ test('removes the temporary file when the rename fails', async () => {
 
     await assert.rejects(writeFileAtomic(target, 'content'))
     assert.deepEqual(await readdir(directory), ['target'])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('following links creates a missing file and overwrites a regular one', async () => {
+  const directory = await createTemporaryDirectory()
+  try {
+    const path = join(directory, 'settings.json')
+    await writeFileAtomicFollowingLinks(path, 'initial')
+    await writeFileAtomicFollowingLinks(path, 'replacement')
+
+    assert.equal(await readFile(path, 'utf8'), 'replacement')
+    assert.deepEqual(await readdir(directory), ['settings.json'])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('following links writes to the symlink target and keeps the link', async (context) => {
+  const directory = await createTemporaryDirectory()
+  try {
+    const target = join(directory, 'dotfiles.json')
+    const link = join(directory, 'settings.json')
+    await writeFile(target, 'initial')
+    try {
+      await symlink(target, link, 'file')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+      context.skip('symlinks are not permitted on this system')
+      return
+    }
+
+    await writeFileAtomicFollowingLinks(link, 'replacement')
+
+    assert.equal((await lstat(link)).isSymbolicLink(), true)
+    assert.equal(await readFile(target, 'utf8'), 'replacement')
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('following links keeps the permissions of the existing file', {
+  skip: process.platform === 'win32' && 'POSIX permissions only',
+}, async () => {
+  const directory = await createTemporaryDirectory()
+  try {
+    const path = join(directory, 'settings.json')
+    await writeFile(path, 'initial')
+    for (const mode of [0o600, 0o664]) {
+      await chmod(path, mode)
+      await writeFileAtomicFollowingLinks(path, 'replacement')
+      assert.equal((await stat(path)).mode & 0o777, mode)
+    }
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

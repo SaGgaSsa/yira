@@ -8,6 +8,7 @@ import { YIRA_HOME } from '../paths'
 import type { AgentProvider, AgentUsageSource, ClaudeStatusLineMutationResult, ClaudeStatusLineState, UserSettings } from '@shared/types'
 import { CONFIGURABLE_SHORTCUT_IDS, normalizeShortcutSettings } from '@shared/shortcuts'
 import { normalizeUserSettings } from '@shared/userSettings'
+import { writeFileAtomic, writeFileAtomicFollowingLinks } from '@shared/atomicWrite'
 import { resolveSupportedLanguage } from '@shared/language'
 import { uninstallClaudeHookConfiguration, uninstallCodexHookConfiguration, type AgentHookProvider } from '../agentHookConfiguration'
 import { getClaudeStatusLineState, installClaudeStatusLine, uninstallClaudeStatusLine } from '../claudeStatusLineConfiguration'
@@ -17,6 +18,18 @@ import { getOpenCodeDataDirectory } from '../opencodeUsage'
 
 const SETTINGS_PATH = join(YIRA_HOME, 'settings.json')
 let currentSettings: UserSettings | null = null
+let pendingSettingsWrite: Promise<void> = Promise.resolve()
+
+// Queued so that overlapping saves reach disk in call order.
+function writeSettingsFile(settings: UserSettings): Promise<void> {
+  const data = JSON.stringify(settings, null, 2)
+  const write = pendingSettingsWrite.then(async () => {
+    await fs.mkdir(YIRA_HOME, { recursive: true })
+    await writeFileAtomic(SETTINGS_PATH, data)
+  })
+  pendingSettingsWrite = write.catch(() => undefined)
+  return write
+}
 
 function normalizeSettings(raw: unknown): UserSettings {
   const rawSettings = raw && typeof raw === 'object' && !Array.isArray(raw)
@@ -110,7 +123,7 @@ async function mutateClaudeStatusLine(operation: 'install' | 'uninstall'): Promi
         message: 'Claude Code settings changed while Yira was preparing the update. Review the file and try again.',
       }
     }
-    await fs.writeFile(path, result.text, 'utf8')
+    await writeFileAtomicFollowingLinks(path, result.text)
     return result
   } catch {
     return {
@@ -136,7 +149,7 @@ async function removeAgentHooks(provider: AgentHookProvider) {
     : uninstallClaudeHookConfiguration(text, command)
   if (result.ok && result.changed) {
     await fs.mkdir(join(path, '..'), { recursive: true })
-    await fs.writeFile(path, result.text, 'utf8')
+    await writeFileAtomicFollowingLinks(path, result.text)
   }
   return result
 }
@@ -183,7 +196,7 @@ export async function loadStoredUserSettings(): Promise<UserSettings | null> {
       || parsed.notifications.desktopAlertsEnabled !== normalized.notifications.desktopAlertsEnabled
       || CONFIGURABLE_SHORTCUT_IDS.some((id) => parsed?.shortcuts?.[id] !== normalized.shortcuts[id])
     ) {
-      await fs.writeFile(SETTINGS_PATH, JSON.stringify(normalized, null, 2))
+      await writeSettingsFile(normalized)
     }
 
     return normalized
@@ -195,8 +208,7 @@ export async function loadStoredUserSettings(): Promise<UserSettings | null> {
       defaults.agents.opencode = { enabled: existsSync(getOpenCodeDataDirectory()) }
       currentSettings = defaults
       setMainLanguage(defaults.language)
-      await fs.mkdir(YIRA_HOME, { recursive: true })
-      await fs.writeFile(SETTINGS_PATH, JSON.stringify(defaults, null, 2))
+      await writeSettingsFile(defaults)
       return defaults
     }
     return null
@@ -215,8 +227,7 @@ export function registerSettingsIPC(options: { onSave?: () => void } = {}): void
     setMainLanguage(normalized.language)
     currentSettings = normalized
 
-    await fs.mkdir(YIRA_HOME, { recursive: true })
-    await fs.writeFile(SETTINGS_PATH, JSON.stringify(normalized, null, 2))
+    await writeSettingsFile(normalized)
     if (agentUsageSettingsChanged(previous, normalized)) options.onSave?.()
   })
 

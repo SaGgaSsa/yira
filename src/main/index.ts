@@ -4,6 +4,7 @@ import { existsSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
 import { is } from '@electron-toolkit/utils'
 import { MOD_PANEL_BRIDGE_FILE_ENV } from '@shared/modPanels'
+import { normalizeExternalUrl } from '@shared/externalUrl'
 import type { AgentActiveSession } from '@shared/types'
 import { getWorkspaceRootFolderById, getWorkspaceRootFolders, getWorkspaceSummaries, initWorkspaces, registerWorkspaceIPC } from './ipc/workspace'
 import { registerCanvasIPC } from './ipc/canvas'
@@ -409,7 +410,9 @@ app.whenReady().then(async () => {
   registerUpdateIPC({ confirmInstall: confirmUpdateInstall, prepareToClose: prepareApplicationClose })
 
   ipcMain.handle('shell:openExternal', async (_event, url: string) => {
-    await shell.openExternal(url)
+    const externalUrl = normalizeExternalUrl(url)
+    if (!externalUrl) throw new Error('Only http, https, and mailto links can be opened externally.')
+    await shell.openExternal(externalUrl)
   })
 
   ipcMain.handle('clipboard:readText', () => clipboard.readText())

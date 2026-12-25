@@ -988,6 +988,16 @@ function AppContent(): React.ReactElement {
       if (transitionId !== workspaceTransitionRef.current) return
     }
 
+    // Changes made while the next workspace was loading are still waiting for the debounce.
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current)
+      autosaveTimerRef.current = null
+      if (options?.persistCurrent !== false && currentWorkspaceId && currentWorkspaceId !== workspace.id
+        && useCanvasStore.getState().activeWorkspaceId === currentWorkspaceId) {
+        void saveToDisk(currentWorkspaceId)
+      }
+    }
+
     skipNextAutosaveRef.current = true
     setBoardState(board)
     if (workspaceType === 'grid') {
@@ -1228,9 +1238,10 @@ function AppContent(): React.ReactElement {
 
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current)
     autosaveTimerRef.current = setTimeout(() => {
-      if (activeWorkspaceId) {
-        void saveToDisk(activeWorkspaceId)
-      }
+      autosaveTimerRef.current = null
+      // saveToDisk reads the live store, which may already hold another workspace.
+      if (useCanvasStore.getState().activeWorkspaceId !== activeWorkspaceId) return
+      void saveToDisk(activeWorkspaceId)
     }, 500)
   }, [activeWorkspaceId, saveToDisk])
 

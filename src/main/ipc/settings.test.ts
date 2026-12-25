@@ -113,6 +113,12 @@ test('notifies onSave only when agent provider settings change', async () => {
       agents: { claude: { enabled: true }, codex: { enabled: false } },
     })
     assert.equal(saves, 2)
+
+    await Promise.all([12, 13, 14, 15, 16].map((interfaceFontSizePx) => (
+      ipcMain.call('settings:save', { ...settings, interfaceFontSizePx })
+    )))
+    const stored = JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8'))
+    assert.equal(stored.interfaceFontSizePx, 16)
   } finally {
     if (previousHome === undefined) delete process.env.YIRA_HOME
     else process.env.YIRA_HOME = previousHome

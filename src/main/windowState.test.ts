@@ -25,6 +25,16 @@ async function run(): Promise<void> {
       throw new Error('saved maximized state must be loaded')
     }
 
+    let failed = false
+    await saveWindowState(directory, { maximized: false }).catch(() => { failed = true })
+    if (!failed) {
+      throw new Error('a failed write must reject for its caller')
+    }
+    await saveWindowState(statePath, { maximized: false })
+    if ((await loadWindowState(statePath)).maximized) {
+      throw new Error('a failed write must not block later writes')
+    }
+
     await writeFile(statePath, JSON.stringify({ maximized: 'yes' }))
     const malformedState = await loadWindowState(statePath)
     if (!malformedState.maximized) {

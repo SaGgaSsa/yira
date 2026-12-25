@@ -126,7 +126,9 @@ export function BrowserTile({ tile, autoFocus = false, onUpdate }: BrowserTilePr
 
         <button
           className="flex h-9 w-9 items-center justify-center rounded-full border border-border-visible text-text-secondary transition-colors hover:text-text-display"
-          onClick={() => void window.electron.shell.openExternal(currentUrl)}
+          onClick={() => void window.electron.shell.openExternal(currentUrl).catch((error: unknown) => {
+            console.error('[BrowserTile] Failed to open the page externally:', error)
+          })}
           title={t('ui.openExternally')}
         >
           <ExternalLink size={14} />

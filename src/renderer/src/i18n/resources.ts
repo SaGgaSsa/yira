@@ -921,6 +921,7 @@ type TranslationResources = {
     continueDisabledReason: string
     continueOperation: string
     filesWithConflicts: string
+    noConflictsContinue: string
     mergeBadge: string
     mergeBranchInto: string
     mergeInProgress: string
@@ -2214,6 +2215,7 @@ const en: TranslationResources = {
     continueDisabledReason: 'Resolve conflicts before continuing.',
     continueOperation: 'Continue',
     filesWithConflicts: '{{count}} file(s) with conflicts',
+    noConflictsContinue: 'No conflicts left. You can continue.',
     mergeBadge: 'MERGE',
     mergeBranchInto: "Merge {{branch}} into {{current}}",
     mergeInProgress: 'Merge in progress',
@@ -3507,6 +3509,7 @@ const es: TranslationResources = {
     continueDisabledReason: 'Resuelve los conflictos antes de continuar.',
     continueOperation: 'Continuar',
     filesWithConflicts: '{{count}} archivo(s) con conflictos',
+    noConflictsContinue: 'No quedan conflictos. Puedes continuar.',
     mergeBadge: 'MERGE',
     mergeBranchInto: "Fusionar {{branch}} en {{current}}",
     mergeInProgress: 'Merge en curso',

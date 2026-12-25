@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs'
 import { dirname } from 'path'
+import { writeFileAtomic } from '@shared/atomicWrite'
 
 export interface WindowState {
   maximized: boolean
@@ -9,7 +10,7 @@ const DEFAULT_WINDOW_STATE: WindowState = {
   maximized: true,
 }
 
-let pendingWrite = Promise.resolve()
+let pendingWrite: Promise<void> = Promise.resolve()
 
 export async function loadWindowState(path: string): Promise<WindowState> {
   try {
@@ -31,10 +32,11 @@ export async function loadWindowState(path: string): Promise<WindowState> {
 }
 
 export function saveWindowState(path: string, state: WindowState): Promise<void> {
-  pendingWrite = pendingWrite.then(async () => {
+  const write = pendingWrite.then(async () => {
     await fs.mkdir(dirname(path), { recursive: true })
-    await fs.writeFile(path, JSON.stringify({ maximized: state.maximized }, null, 2))
+    await writeFileAtomic(path, JSON.stringify({ maximized: state.maximized }, null, 2))
   })
+  pendingWrite = write.catch(() => undefined)
 
-  return pendingWrite
+  return write
 }
