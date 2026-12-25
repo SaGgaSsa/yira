@@ -243,3 +243,39 @@ test('recent Claude sessions use the context window captured by the status line'
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('recent Claude sessions show the main conversation when a subagent answered last', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'yira-index-'))
+  try {
+    const root = join(dir, 'claude')
+    await mkdir(join(root, 'claude-1', 'subagents'), { recursive: true })
+    const now = new Date(2026, 8, 28, 12).getTime()
+    const writeTranscript = async (path: string, sessionId: string, minutesAgo: number, model: string, inputTokens: number, isSidechain: boolean): Promise<void> => {
+      await writeFile(path, `${JSON.stringify({
+        type: 'assistant',
+        timestamp: new Date(now - minutesAgo * 60_000).toISOString(),
+        sessionId,
+        isSidechain,
+        message: { id: `${sessionId}-${isSidechain}`, model, usage: { input_tokens: inputTokens, output_tokens: 4 } },
+      })}\n`)
+      await utimes(path, now / 1000, now / 1000)
+    }
+    // The main conversation has been waiting for its subagent for longer than the recent window.
+    await writeTranscript(join(root, 'claude-1.jsonl'), 'claude-1', 40, 'claude-opus-5-6', 90_000, false)
+    await writeTranscript(join(root, 'claude-1', 'subagents', 'agent-a.jsonl'), 'claude-1', 1, 'claude-sonnet-5-6', 12_000, true)
+    await writeTranscript(join(root, 'agent-b.jsonl'), 'claude-2', 2, 'claude-sonnet-5-6', 7_000, true)
+    const index = new AgentUsageIndex({ now: () => now, roots: { claude: root }, statusLineRoot: join(dir, 'statusline'), indexPath: join(dir, 'usage-index.json') })
+    await index.refresh(['claude'])
+    const [session, orphan] = (await index.getHistory({ period: 'today' }, ['claude'])).recentSessions
+    assert.equal(session?.sessionId, 'claude-1')
+    assert.equal(session?.model, 'claude-opus-5-6')
+    assert.equal(session?.contextTokens, 90_000)
+    assert.equal(session?.lastActivityAt, new Date(now - 60_000).toISOString())
+    assert.equal(orphan?.sessionId, 'claude-2')
+    assert.equal(orphan?.model, undefined)
+    assert.equal(orphan?.contextTokens, undefined)
+    assert.equal(orphan?.contextWindow, undefined)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

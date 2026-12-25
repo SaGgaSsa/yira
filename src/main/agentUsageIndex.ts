@@ -547,8 +547,14 @@ export class AgentUsageIndex {
       if (!series.has(key)) series.set(key, {})
     }
     const recent = new Map<string, { provider: AgentUsageSource; event: Event }>()
+    // Claude subagents log under their parent's session id, so the model and context come from the main conversation.
+    const claudeMain = new Map<string, Event>()
     for (const entry of all) {
       const { event, provider } = entry
+      if (provider === 'claude' && event.counted) {
+        const previousMain = claudeMain.get(event.sessionId)
+        if (!previousMain || previousMain.time < event.time) claudeMain.set(event.sessionId, event)
+      }
       if (now - event.time > 30 * 60_000 || event.time > now) continue
       const key = `${provider}:${event.sessionId}`
       const previous = recent.get(key)
@@ -561,17 +567,18 @@ export class AgentUsageIndex {
     const recentSessions: AgentUsageRecentSession[] = latest
       .map(({ provider, event }) => {
         const workspace = event.cwd && workspaces.find((candidate) => inRoot(event.cwd!, candidate.rootFolderPath))
+        const { model, contextTokens, ...saved }: Partial<Event> = provider === 'claude' ? claudeMain.get(event.sessionId) ?? {} : event
         // Claude windows saved in older indexes are guesses, so they are resolved again.
-        const window = provider === 'claude' && windows && event.contextTokens !== undefined
-          ? resolveClaudeContextWindow(event.sessionId, event.model, event.contextTokens, windows)
-          : event
+        const window = provider === 'claude' && windows && contextTokens !== undefined
+          ? resolveClaudeContextWindow(event.sessionId, model, contextTokens, windows)
+          : saved
         return {
           provider,
           sessionId: event.sessionId,
           ...(workspace ? { workspaceId: workspace.id } : {}),
-          ...(event.model ? { model: event.model } : {}),
+          ...(model ? { model } : {}),
           lastActivityAt: new Date(event.time).toISOString(),
-          ...(event.contextTokens !== undefined ? { contextTokens: event.contextTokens } : {}),
+          ...(contextTokens !== undefined ? { contextTokens } : {}),
           ...(window.contextWindow !== undefined ? { contextWindow: window.contextWindow } : {}),
           ...(window.contextWindowApprox ? { contextWindowApprox: true } : {}),
         }
