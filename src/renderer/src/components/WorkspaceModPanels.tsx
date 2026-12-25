@@ -1,9 +1,11 @@
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { modPanelKey as panelKey } from '@shared/modPanels'
 import type { TileState } from '@shared/types'
 import { useModPanels } from '@/hooks/useModPanels'
-import { ModPanelTree } from './ModPanelTree'
+
+// Pulls in the markdown editor, which would otherwise load at startup.
+const ModPanelTree = lazy(() => import('./ModPanelTree').then((module) => ({ default: module.ModPanelTree })))
 
 interface WorkspaceModPanelsProps {
   tiles: TileState[]
@@ -66,7 +68,9 @@ export function WorkspaceModPanels({ tiles, onFocusTile }: WorkspaceModPanelsPro
           {selectedPanel && (
             <>
               <div className="min-h-0 flex-1 overflow-auto p-3">
-                <ModPanelTree node={selectedPanel.tree} onPress={handlePress} />
+                <Suspense fallback={null}>
+                  <ModPanelTree node={selectedPanel.tree} onPress={handlePress} />
+                </Suspense>
               </div>
               <div className="shrink-0 border-t border-border px-3 py-2">
                 <button
