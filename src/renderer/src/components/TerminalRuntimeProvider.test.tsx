@@ -579,14 +579,31 @@ test('runtime API context stays stable while attention counts change', async () 
 
   let api: AnyRecord | null = null
   let context: AnyRecord | null = null
-  const Probe = (): React.ReactElement => {
+  let apiRenders = 0
+  const ApiProbe = (): React.ReactElement => {
     api = useTerminalRuntimeApi() as AnyRecord
+    apiRenders += 1
+    return React.createElement('span')
+  }
+  const ContextProbe = (): React.ReactElement => {
     context = useTerminalRuntimeContext() as AnyRecord
     return React.createElement('span')
   }
+  const attentionFunctions = [
+    'updateWorkspaceAttentionCount',
+    'incrementWorkspaceAttentionCount',
+    'clearWorkspaceAttentionCount',
+    'pruneWorkspaceAttentionCounts',
+    'clearAllWorkspaceAttentionCounts',
+  ]
   let root: AnyRecord | undefined
   try {
-    root = renderProvider(registry, () => React.createElement(Probe)).root
+    root = renderProvider(registry, () => React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(ApiProbe),
+      React.createElement(ContextProbe),
+    )).root
     await flushReact()
     const initialApi = api
     const initialContext = context
@@ -605,6 +622,16 @@ test('runtime API context stays stable while attention counts change', async () 
     assert.notEqual(context, initialContext)
     assert.deepEqual(context!.recentOutputCounts, { 'workspace-hidden': 1 })
     assert.deepEqual(context!.workspaceAttentionCounts, { 'workspace-hidden': 1 })
+
+    ;(initialApi as AnyRecord).updateWorkspaceAttentionCount('workspace-other', 3)
+    await flushReact()
+
+    assert.deepEqual(context!.workspaceAttentionCounts, { 'workspace-hidden': 1, 'workspace-other': 3 })
+    assert.equal(apiRenders, 1)
+    for (const name of attentionFunctions) {
+      assert.equal(typeof (initialApi as AnyRecord)[name], 'function', name)
+      assert.equal((context as unknown as AnyRecord)[name], (initialApi as AnyRecord)[name], name)
+    }
   } finally {
     try {
       root?.unmount()

@@ -9,6 +9,7 @@ import type {
   UserSettings,
   WorkspaceMetadata,
 } from '@shared/types'
+import { useWorkspaceActivityCards } from '@/hooks/useWorkspaceActivityCards'
 import { getEnabledUsageSources } from '@/utils/effectiveAgent'
 import {
   ACTIVITY_FILTER_KEY,
@@ -50,6 +51,20 @@ export interface WorkspaceActivityViewProps {
   onGoToTerminal: (workspace: WorkspaceMetadata, tileId: string | null) => void
   onOpenSettings?: (section?: 'agents') => void
   agents: UserSettings['agents']
+}
+
+type WorkspaceActivityScreenProps = Omit<WorkspaceActivityViewProps, 'cards' | 'workspaces'> & {
+  workspaces: readonly WorkspaceMetadata[]
+  sessionActiveWorkspaceIds: ReadonlySet<string>
+}
+
+/** Computes the cards here, so background terminal activity only re-renders this screen. */
+export function WorkspaceActivityScreen({
+  sessionActiveWorkspaceIds,
+  ...props
+}: WorkspaceActivityScreenProps): React.ReactElement {
+  const cards = useWorkspaceActivityCards(props.workspaces, sessionActiveWorkspaceIds)
+  return <WorkspaceActivityView {...props} cards={cards} />
 }
 
 export function WorkspaceActivityView({

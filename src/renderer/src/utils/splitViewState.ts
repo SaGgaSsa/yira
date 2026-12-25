@@ -1,4 +1,4 @@
-import type { SplitOrientation, SplitPanelId, SplitViewState, ViewMode } from '@shared/types'
+import type { SplitOrientation, SplitPanelId, SplitViewState, TileState, ViewMode } from '@shared/types'
 
 export const DEFAULT_SPLIT_ORIENTATION: SplitOrientation = 'vertical'
 
@@ -76,4 +76,90 @@ export function showTileInSplitPanel(state: SplitViewState, tileId: string, pane
     activeRightTileId: panel === 'right' ? tileId : nextSourceActiveTileId,
     focusedPanel: panel,
   }
+}
+
+export function buildInitialSplitViewState(tiles: TileState[], activeTileId: string | null): SplitViewState {
+  if (tiles.length < 2) {
+    return {
+      leftTileIds: [],
+      rightTileIds: [],
+      activeLeftTileId: null,
+      activeRightTileId: null,
+      focusedPanel: 'left',
+      orientation: DEFAULT_SPLIT_ORIENTATION,
+    }
+  }
+
+  const ordered = tiles.slice().sort((a, b) => b.zIndex - a.zIndex)
+  const existingIds = new Set(ordered.map((tile) => tile.id))
+  const leftActiveId = activeTileId && existingIds.has(activeTileId)
+    ? activeTileId
+    : ordered[0]?.id ?? null
+  const rightTileIds = ordered.map((tile) => tile.id).filter((tileId) => tileId !== leftActiveId)
+
+  return {
+    leftTileIds: leftActiveId ? [leftActiveId] : [],
+    rightTileIds,
+    activeLeftTileId: leftActiveId,
+    activeRightTileId: rightTileIds[0] ?? null,
+    focusedPanel: 'left',
+    orientation: DEFAULT_SPLIT_ORIENTATION,
+  }
+}
+
+export function normalizeSplitViewForTiles(
+  splitViewState: SplitViewState,
+  tiles: TileState[],
+  activeTileId: string | null,
+): SplitViewState {
+  const existingIds = new Set(tiles.map((tile) => tile.id))
+  const seen = new Set<string>()
+  const cleanIds = (ids: string[]) => ids.filter((tileId) => {
+    if (!existingIds.has(tileId) || seen.has(tileId)) return false
+    seen.add(tileId)
+    return true
+  })
+  const leftTileIds = cleanIds(splitViewState.leftTileIds)
+  const rightTileIds = cleanIds(splitViewState.rightTileIds)
+  const missingTileIds = tiles.map((tile) => tile.id).filter((tileId) => !seen.has(tileId))
+  const missingActiveId = activeTileId && missingTileIds.includes(activeTileId)
+    ? activeTileId
+    : null
+  const missingInactiveIds = missingTileIds.filter((tileId) => tileId !== missingActiveId)
+
+  if (leftTileIds.length === 0 || rightTileIds.length === 0) {
+    return {
+      ...buildInitialSplitViewState(tiles, activeTileId),
+      orientation: splitViewState.orientation,
+    }
+  }
+
+  const nextLeftTileIds = missingActiveId
+    ? [missingActiveId, ...leftTileIds]
+    : leftTileIds
+  const nextRightTileIds = [...rightTileIds, ...missingInactiveIds]
+
+  return {
+    leftTileIds: nextLeftTileIds,
+    rightTileIds: nextRightTileIds,
+    activeLeftTileId: missingActiveId ?? (splitViewState.activeLeftTileId && nextLeftTileIds.includes(splitViewState.activeLeftTileId)
+      ? splitViewState.activeLeftTileId
+      : nextLeftTileIds[0] ?? null),
+    activeRightTileId: splitViewState.activeRightTileId && nextRightTileIds.includes(splitViewState.activeRightTileId)
+      ? splitViewState.activeRightTileId
+      : nextRightTileIds[0] ?? null,
+    focusedPanel: splitViewState.focusedPanel === 'right' ? 'right' : 'left',
+    orientation: splitViewState.orientation,
+  }
+}
+
+export function areSplitViewStatesEqual(a: SplitViewState, b: SplitViewState): boolean {
+  return a.focusedPanel === b.focusedPanel &&
+    a.orientation === b.orientation &&
+    a.activeLeftTileId === b.activeLeftTileId &&
+    a.activeRightTileId === b.activeRightTileId &&
+    a.leftTileIds.length === b.leftTileIds.length &&
+    a.rightTileIds.length === b.rightTileIds.length &&
+    a.leftTileIds.every((tileId, index) => tileId === b.leftTileIds[index]) &&
+    a.rightTileIds.every((tileId, index) => tileId === b.rightTileIds[index])
 }

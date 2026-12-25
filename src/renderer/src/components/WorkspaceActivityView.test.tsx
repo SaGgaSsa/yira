@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import test from 'node:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -7,7 +8,15 @@ import type { AgentUsageHistorySnapshot, WorkspaceMetadata } from '@shared/types
 import { i18n, initializeI18n } from '@/i18n'
 import { buildWorkspaceActivityCards } from '@/utils/workspaceActivity'
 import { ProviderBreakdown } from './activity/ProviderBreakdown'
-import { WorkspaceActivityView } from './WorkspaceActivityView'
+
+// These tests pass the cards in. The hook behind WorkspaceActivityScreen is stubbed because it
+// reaches the terminal runtime, and xterm cannot be imported under Node.
+registerHooks({
+  load: (url, context, nextLoad) => url.endsWith('/hooks/useWorkspaceActivityCards.ts')
+    ? { format: 'module', source: 'export const useWorkspaceActivityCards = () => []', shortCircuit: true }
+    : nextLoad(url, context),
+})
+const { WorkspaceActivityView } = await import('./WorkspaceActivityView')
 
 await initializeI18n('en')
 

@@ -1,12 +1,17 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
 import {
+  areSplitViewStatesEqual,
+  buildInitialSplitViewState,
   canDropTileInSplit,
   normalizeSplitOrientation,
+  normalizeSplitViewForTiles,
   placeTileBeside,
   placeTilesSideBySide,
   showTileInSplitPanel,
   toggleSplitOrientation,
 } from './splitViewState'
-import type { SplitViewState } from '@shared/types'
+import type { SplitViewState, TileState } from '@shared/types'
 
 const verticalState: SplitViewState = {
   leftTileIds: ['terminal-1'],
@@ -165,3 +170,149 @@ if (addedTile.leftTileIds.join(',') !== 'terminal-1' || addedTile.activeLeftTile
 if (addedTile.focusedPanel !== 'right' || addedTile.orientation !== 'vertical') {
   throw new Error('showing a new tile must focus its panel and keep the orientation')
 }
+
+function tile(id: string, zIndex: number): TileState {
+  return { id, type: 'terminal', x: 0, y: 0, width: 900, height: 400, zIndex }
+}
+
+const threeTiles = [tile('a', 1), tile('b', 3), tile('c', 2)]
+
+const emptySplit: SplitViewState = {
+  leftTileIds: [],
+  rightTileIds: [],
+  activeLeftTileId: null,
+  activeRightTileId: null,
+  focusedPanel: 'left',
+  orientation: 'vertical',
+}
+
+test('builds an empty split with fewer than two tiles', () => {
+  assert.deepEqual(buildInitialSplitViewState([], null), emptySplit)
+  assert.deepEqual(buildInitialSplitViewState([tile('a', 1)], 'a'), emptySplit)
+})
+
+test('puts the active tile on the left and the others on the right by z-index', () => {
+  assert.deepEqual(buildInitialSplitViewState(threeTiles, 'a'), {
+    leftTileIds: ['a'],
+    rightTileIds: ['b', 'c'],
+    activeLeftTileId: 'a',
+    activeRightTileId: 'b',
+    focusedPanel: 'left',
+    orientation: 'vertical',
+  })
+  assert.deepEqual(threeTiles.map(({ id }) => id), ['a', 'b', 'c'])
+})
+
+test('puts the topmost tile on the left without an existing active tile', () => {
+  for (const activeTileId of ['missing', null]) {
+    const state = buildInitialSplitViewState(threeTiles, activeTileId)
+    assert.deepEqual(state.leftTileIds, ['b'])
+    assert.deepEqual(state.rightTileIds, ['c', 'a'])
+  }
+})
+
+test('drops deleted and repeated tile ids', () => {
+  const state = normalizeSplitViewForTiles({
+    leftTileIds: ['a', 'gone', 'a'],
+    rightTileIds: ['a', 'b', 'c', 'b'],
+    activeLeftTileId: 'gone',
+    activeRightTileId: 'c',
+    focusedPanel: 'right',
+    orientation: 'horizontal',
+  }, threeTiles, null)
+
+  assert.deepEqual(state, {
+    leftTileIds: ['a'],
+    rightTileIds: ['b', 'c'],
+    activeLeftTileId: 'a',
+    activeRightTileId: 'c',
+    focusedPanel: 'right',
+    orientation: 'horizontal',
+  })
+})
+
+test('adds a missing active tile to the left and the other missing tiles to the right', () => {
+  const tiles = [...threeTiles, tile('d', 4), tile('e', 5)]
+  const state = normalizeSplitViewForTiles({
+    leftTileIds: ['a'],
+    rightTileIds: ['b'],
+    activeLeftTileId: 'a',
+    activeRightTileId: 'gone',
+    focusedPanel: 'right',
+    orientation: 'vertical',
+  }, tiles, 'd')
+
+  assert.deepEqual(state, {
+    leftTileIds: ['d', 'a'],
+    rightTileIds: ['b', 'c', 'e'],
+    activeLeftTileId: 'd',
+    activeRightTileId: 'b',
+    focusedPanel: 'right',
+    orientation: 'vertical',
+  })
+})
+
+test('keeps the active left tile when the active tile is already placed', () => {
+  const state = normalizeSplitViewForTiles({
+    leftTileIds: ['a', 'b'],
+    rightTileIds: ['c'],
+    activeLeftTileId: 'b',
+    activeRightTileId: 'c',
+    focusedPanel: 'left',
+    orientation: 'vertical',
+  }, threeTiles, 'c')
+
+  assert.deepEqual(state.leftTileIds, ['a', 'b'])
+  assert.equal(state.activeLeftTileId, 'b')
+})
+
+test('rebuilds the split when a panel is empty, keeping only the orientation', () => {
+  const state = normalizeSplitViewForTiles({
+    leftTileIds: ['a', 'c'],
+    rightTileIds: ['gone'],
+    activeLeftTileId: 'c',
+    activeRightTileId: 'gone',
+    focusedPanel: 'right',
+    orientation: 'horizontal',
+  }, threeTiles, 'a')
+
+  assert.deepEqual(state, {
+    leftTileIds: ['a'],
+    rightTileIds: ['b', 'c'],
+    activeLeftTileId: 'a',
+    activeRightTileId: 'b',
+    focusedPanel: 'left',
+    orientation: 'horizontal',
+  })
+  assert.deepEqual(
+    normalizeSplitViewForTiles({ ...emptySplit, orientation: 'horizontal' }, [tile('a', 1)], 'a'),
+    { ...emptySplit, orientation: 'horizontal' },
+  )
+})
+
+test('compares every split field, including the tab order', () => {
+  const state: SplitViewState = {
+    leftTileIds: ['a', 'b'],
+    rightTileIds: ['c', 'd'],
+    activeLeftTileId: 'a',
+    activeRightTileId: 'c',
+    focusedPanel: 'left',
+    orientation: 'vertical',
+  }
+
+  assert.equal(areSplitViewStatesEqual(state, { ...state, leftTileIds: ['a', 'b'], rightTileIds: ['c', 'd'] }), true)
+
+  const changes: Partial<SplitViewState>[] = [
+    { leftTileIds: ['b', 'a'] },
+    { leftTileIds: ['a'] },
+    { rightTileIds: ['d', 'c'] },
+    { rightTileIds: ['c', 'd', 'e'] },
+    { activeLeftTileId: 'b' },
+    { activeRightTileId: null },
+    { focusedPanel: 'right' },
+    { orientation: 'horizontal' },
+  ]
+  for (const change of changes) {
+    assert.equal(areSplitViewStatesEqual(state, { ...state, ...change }), false, JSON.stringify(change))
+  }
+})

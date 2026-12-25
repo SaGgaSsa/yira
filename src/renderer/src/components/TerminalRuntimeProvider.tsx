@@ -56,12 +56,10 @@ export interface TerminalRuntimeProviderProps {
 const RECENT_OUTPUT_WINDOW_MS = 5_000
 const RECENT_OUTPUT_PRUNE_INTERVAL_MS = 1_000
 
-interface TerminalRuntimeContextValue {
+/** Identity-stable for the life of the provider: consumers never re-render because of terminal activity. */
+interface TerminalRuntimeApi {
   registry: TerminalRuntimeRegistry<TerminalRuntime>
   createRuntime: (request: TerminalRuntimeCreateRequest) => Promise<TerminalRuntime>
-  workspaceAttentionCounts: WorkspaceAttentionCounts
-  /** Terminals with PTY output inside the recency window, keyed by workspace. */
-  recentOutputCounts: Record<string, number>
   updateWorkspaceAttentionCount: (workspaceId: string | null | undefined, count: number) => void
   incrementWorkspaceAttentionCount: (workspaceId: string | null | undefined) => void
   clearWorkspaceAttentionCount: (workspaceId: string | null | undefined) => void
@@ -70,10 +68,10 @@ interface TerminalRuntimeContextValue {
   getHoveredLinkTarget: (target: TerminalSessionTarget) => TerminalLinkTarget | undefined
 }
 
-interface TerminalRuntimeApi {
-  registry: TerminalRuntimeRegistry<TerminalRuntime>
-  createRuntime: (request: TerminalRuntimeCreateRequest) => Promise<TerminalRuntime>
-  getHoveredLinkTarget: (target: TerminalSessionTarget) => TerminalLinkTarget | undefined
+interface TerminalRuntimeContextValue extends TerminalRuntimeApi {
+  workspaceAttentionCounts: WorkspaceAttentionCounts
+  /** Terminals with PTY output inside the recency window, keyed by workspace. */
+  recentOutputCounts: Record<string, number>
 }
 
 const TerminalRuntimeContext = createContext<TerminalRuntimeContextValue | null>(null)
@@ -447,27 +445,27 @@ export function TerminalRuntimeProvider({
     registry,
     createRuntime,
     getHoveredLinkTarget,
-  }), [createRuntime, getHoveredLinkTarget, registry])
-
-  const contextValue = useMemo<TerminalRuntimeContextValue>(() => ({
-    ...apiValue,
-    workspaceAttentionCounts,
-    recentOutputCounts,
     updateWorkspaceAttentionCount: updateWorkspaceAttention,
     incrementWorkspaceAttentionCount: incrementWorkspaceAttention,
     clearWorkspaceAttentionCount: clearWorkspaceAttention,
     pruneWorkspaceAttentionCounts: pruneWorkspaceAttention,
     clearAllWorkspaceAttentionCounts: clearAllWorkspaceAttention,
   }), [
-    apiValue,
     clearAllWorkspaceAttention,
     clearWorkspaceAttention,
+    createRuntime,
+    getHoveredLinkTarget,
     incrementWorkspaceAttention,
     pruneWorkspaceAttention,
-    recentOutputCounts,
+    registry,
     updateWorkspaceAttention,
-    workspaceAttentionCounts,
   ])
+
+  const contextValue = useMemo<TerminalRuntimeContextValue>(() => ({
+    ...apiValue,
+    workspaceAttentionCounts,
+    recentOutputCounts,
+  }), [apiValue, recentOutputCounts, workspaceAttentionCounts])
 
   return (
     <TerminalRuntimeApiContext.Provider value={apiValue}>

@@ -2,16 +2,18 @@ import React, { useMemo, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceMetadata } from '@shared/types'
+import { useNow } from '@/hooks/useNow'
 import { filterWorkspacesByQuery, getWorkspaceLastUsedParts } from '@/utils/workspaceSidebarSections'
 
 export interface WorkspaceHomeProps {
   /** All workspaces, already ordered by last use. */
   workspaces: readonly WorkspaceMetadata[]
   activeWorkspaceIds: ReadonlySet<string>
-  now: number
   onSelectWorkspace: (workspace: WorkspaceMetadata) => void
   onCreateWorkspace: () => void
 }
+
+const LAST_USED_REFRESH_MS = 30_000
 
 const LAST_USED_KEYS = {
   minute: 'workspaceHome.lastUsedMinute',
@@ -23,11 +25,11 @@ const LAST_USED_KEYS = {
 export function WorkspaceHome({
   workspaces,
   activeWorkspaceIds,
-  now,
   onSelectWorkspace,
   onCreateWorkspace,
 }: WorkspaceHomeProps): React.ReactElement {
   const { t } = useTranslation()
+  const now = useNow(LAST_USED_REFRESH_MS)
   const [query, setQuery] = useState('')
   const visibleWorkspaces = useMemo(() => filterWorkspacesByQuery(workspaces, query), [query, workspaces])
   const searching = query.trim().length > 0
