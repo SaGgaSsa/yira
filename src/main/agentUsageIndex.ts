@@ -10,6 +10,7 @@ import type {
   AgentUsageSource,
 } from '@shared/types'
 import { getAgentHomeDirectory, getAgentProviderTranscriptRoot } from './agents/providers'
+import { readClaudeContextWindows, resolveClaudeContextWindow } from './claudeContextWindow'
 import { readOpenCodeUsageSteps, type OpenCodeUsageStep } from './opencodeUsage'
 import { YIRA_HOME } from './paths'
 
@@ -383,20 +384,16 @@ export class AgentUsageIndex {
       const input = number(usage.input_tokens)
       const cacheRead = number(usage.cache_read_input_tokens)
       const cacheWrite = number(usage.cache_creation_input_tokens)
-      const contextTokens = input + cacheRead + cacheWrite
-      const model = string(message.model)
-      const longContext = /(?:\[1m\]|1m)/i.test(model ?? '') || contextTokens > 200_000
       file.events.push({
         id,
         sessionId,
         cwd: string(row.cwd),
-        model,
+        model: string(message.model),
         time,
         usage: { input, output: number(usage.output_tokens), cacheRead, cacheWrite, reasoning: 0 },
         counted: row.isSidechain !== true,
-        contextTokens,
-        contextWindow: longContext ? 1_000_000 : 200_000,
-        ...(longContext ? { contextWindowApprox: true } : {}),
+        // Transcripts do not record the window; it is resolved when the snapshot is built.
+        contextTokens: input + cacheRead + cacheWrite,
       })
       return
     }
@@ -557,11 +554,17 @@ export class AgentUsageIndex {
       const previous = recent.get(key)
       if (!previous || previous.event.time < event.time) recent.set(key, entry)
     }
-    const recentSessions: AgentUsageRecentSession[] = [...recent.values()]
+    const latest = [...recent.values()]
       .sort((a, b) => b.event.time - a.event.time)
       .slice(0, 8)
+    const windows = latest.some(({ provider }) => provider === 'claude') ? await readClaudeContextWindows(this.statusLineRoot) : undefined
+    const recentSessions: AgentUsageRecentSession[] = latest
       .map(({ provider, event }) => {
         const workspace = event.cwd && workspaces.find((candidate) => inRoot(event.cwd!, candidate.rootFolderPath))
+        // Claude windows saved in older indexes are guesses, so they are resolved again.
+        const window = provider === 'claude' && windows && event.contextTokens !== undefined
+          ? resolveClaudeContextWindow(event.sessionId, event.model, event.contextTokens, windows)
+          : event
         return {
           provider,
           sessionId: event.sessionId,
@@ -569,8 +572,8 @@ export class AgentUsageIndex {
           ...(event.model ? { model: event.model } : {}),
           lastActivityAt: new Date(event.time).toISOString(),
           ...(event.contextTokens !== undefined ? { contextTokens: event.contextTokens } : {}),
-          ...(event.contextWindow !== undefined ? { contextWindow: event.contextWindow } : {}),
-          ...(event.contextWindowApprox ? { contextWindowApprox: true } : {}),
+          ...(window.contextWindow !== undefined ? { contextWindow: window.contextWindow } : {}),
+          ...(window.contextWindowApprox ? { contextWindowApprox: true } : {}),
         }
       })
     const snapshot: AgentUsageHistorySnapshot = {

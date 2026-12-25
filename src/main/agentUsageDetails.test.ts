@@ -62,3 +62,30 @@ test('summarizes current-day Claude and Codex transcripts and reuses unchanged f
     await rm(temporary, { recursive: true, force: true })
   }
 })
+
+test('uses the context window captured by the Claude status line', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'yira-agent-usage-'))
+  try {
+    const now = new Date(2026, 8, 28, 12, 15).getTime()
+    const claudeRoot = join(temporary, 'claude')
+    const statusLineRoot = join(temporary, 'statusline')
+    await mkdir(claudeRoot, { recursive: true })
+    await mkdir(statusLineRoot, { recursive: true })
+    const claudeFile = join(claudeRoot, 'session.jsonl')
+    await writeFile(claudeFile, JSON.stringify({ type: 'assistant', timestamp: new Date(now).toISOString(), sessionId: 'claude-session', message: { id: 'message-1', model: 'claude-opus-5-6', usage: { input_tokens: 90_000, output_tokens: 4 } } }))
+    await utimes(claudeFile, now / 1000, now / 1000)
+    await writeFile(join(statusLineRoot, 'claude-session.json'), JSON.stringify({ session_id: 'claude-session', model: { id: 'claude-opus-5-6' }, context_window: { context_window_size: 1_000_000 } }))
+    const service = new AgentUsageDetailsService({
+      now: () => now,
+      roots: { claude: claudeRoot },
+      statusLineRoot,
+      getConfiguredProviders: async () => ['claude'],
+    })
+    const [session] = (await service.getSnapshot()).recentSessions
+    assert.equal(session?.contextTokens, 90_000)
+    assert.equal(session?.contextWindow, 1_000_000)
+    assert.equal(session?.contextWindowApprox, undefined)
+  } finally {
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
