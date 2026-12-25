@@ -169,6 +169,7 @@ export function registerFloatingTilesIPC(
       })
     })
 
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     loadFloatingRenderer(window, input.workspaceId, input.tileId)
   })
 
