@@ -2,7 +2,7 @@
 export type AgentProvider = 'codex' | 'claude'
 
 /** Semantic alert kinds. PTY output is intentionally not part of this model. */
-export type AgentAlertKind = 'completed' | 'permission' | 'input'
+export type AgentAlertKind = 'completed' | 'failed' | 'permission' | 'input'
 
 /** Attention priority derived from an alert kind. */
 export type AgentAlertPriority = 'normal' | 'intervention'
@@ -29,7 +29,7 @@ export interface SemanticAgentAlertStateOptions {
 }
 
 const PROVIDERS: readonly AgentProvider[] = ['codex', 'claude']
-const KINDS: readonly AgentAlertKind[] = ['completed', 'permission', 'input']
+const KINDS: readonly AgentAlertKind[] = ['completed', 'failed', 'permission', 'input']
 const MAX_TILE_ID_LENGTH = 256
 const MAX_DETAIL_LENGTH = 300
 

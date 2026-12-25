@@ -211,6 +211,23 @@ function SessionStatusGlyph({ status }: { status: AgentActiveSession['status'] }
       </svg>
     )
   }
+  if (status === 'error') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        width={16}
+        height={16}
+        className="shrink-0 text-danger"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        aria-hidden="true"
+      >
+        <circle cx="8" cy="8" r="6" />
+        <path d="M6 6l4 4M10 6l-4 4" strokeLinecap="round" />
+      </svg>
+    )
+  }
   return (
     <svg
       viewBox="0 0 16 16"
@@ -564,7 +581,9 @@ export function CommandPalette({
 
   const sessionMeta = (session: AgentActiveSession): string => {
     const workspace = workspaces.find((entry) => entry.id === session.workspaceId)
-    const statusDetail = session.status === 'needs-input' ? session.statusDetail?.trim() : ''
+    const statusDetail = session.status === 'needs-input' || session.status === 'error'
+      ? session.statusDetail?.trim()
+      : ''
     return [
       statusDetail,
       workspace ? workspaceName(workspace) : '',

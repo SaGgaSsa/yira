@@ -217,7 +217,7 @@ export class AgentSessionRegistry {
   }
 
   private updateStatus(workspaceId: string, tileId: string, status: AgentSessionStatus): boolean {
-    if (!['working', 'needs-input', 'done', 'exited'].includes(status)) return false
+    if (!['working', 'needs-input', 'done', 'error', 'exited'].includes(status)) return false
     const workspace = normalizeAgentOpaqueId(workspaceId)
     const tile = normalizeAgentOpaqueId(tileId)
     if (!workspace || !tile) return false
@@ -261,7 +261,7 @@ export class AgentSessionRegistry {
     workspaceId: string,
     tileId: string,
     provider: AgentProvider,
-    status: 'working' | 'needs-input' | 'done',
+    status: 'working' | 'needs-input' | 'done' | 'error',
     detail?: string,
   ): boolean {
     if (!isAgentProvider(provider)) return false

@@ -37,12 +37,14 @@ export interface WorkspaceAgentTreeProps {
 function getStatusLabel(status: AgentActiveSession['status'], translate: (key: string) => string): string {
   if (status === 'needs-input') return translate('workspaceAgents.statusWaiting')
   if (status === 'done') return translate('workspaceAgents.statusReady')
+  if (status === 'error') return translate('workspaceAgents.statusFailed')
   return translate('workspaceAgents.statusWorking')
 }
 
 function getStatusDotClass(status: AgentActiveSession['status']): string {
   if (status === 'needs-input') return 'bg-warning'
   if (status === 'done') return 'border-[1.5px] border-text-secondary'
+  if (status === 'error') return 'bg-danger'
   return 'bg-activity animate-pulse motion-reduce:animate-none'
 }
 
@@ -142,12 +144,13 @@ export function WorkspaceAgentTree({
         const rowName = bot ? `${bot.name} · ${sessionName}` : sessionName
         const focused = focusedTileId !== null && session.tileId === focusedTileId
         const waiting = session.status === 'needs-input'
-        const waitingDetail = waiting ? session.statusDetail?.trim() : ''
-        const statusText = waitingDetail ? `${statusLabel} · ${waitingDetail}` : statusLabel
+        const failed = session.status === 'error'
+        const detail = waiting || failed ? session.statusDetail?.trim() : ''
+        const statusText = detail ? `${statusLabel} · ${detail}` : statusLabel
         const done = session.status === 'done'
         const nameClass = focused
           ? 'font-medium text-text-display'
-          : waiting || done ? 'text-text-primary' : 'text-text-secondary'
+          : waiting || failed || done ? 'text-text-primary' : 'text-text-secondary'
         const draggable = canDragAgent?.(session) ?? false
         const menuAvailable = canOpenAgentMenu?.(session) ?? false
         const menuOpen = agentMenuTileId === session.tileId
@@ -187,6 +190,11 @@ export function WorkspaceAgentTree({
               {waiting && (
                 <span className={`shrink-0 font-mono text-[10px] text-warning ${hideTrailing}`}>
                   {t('workspaceAgents.statusWaiting')}
+                </span>
+              )}
+              {failed && (
+                <span className={`shrink-0 font-mono text-[10px] text-danger ${hideTrailing}`}>
+                  {t('workspaceAgents.statusFailed')}
                 </span>
               )}
               {done && (
@@ -229,20 +237,23 @@ export function WorkspaceAgentTree({
 
 export interface WorkspaceAgentSummaryProps {
   needsInputCount: number
+  failedCount: number
   doneCount: number
   workingCount: number
 }
 
 export function WorkspaceAgentSummary({
   needsInputCount,
+  failedCount,
   doneCount,
   workingCount,
 }: WorkspaceAgentSummaryProps): React.ReactElement | null {
   const { t } = useTranslation()
-  if (needsInputCount <= 0 && doneCount <= 0 && workingCount <= 0) return null
+  if (needsInputCount <= 0 && failedCount <= 0 && doneCount <= 0 && workingCount <= 0) return null
 
   const counts: Array<{ status: AgentActiveSession['status']; count: number; label: string }> = [
     { status: 'needs-input', count: needsInputCount, label: t('workspaceAgents.waitingCount', { count: needsInputCount }) },
+    { status: 'error', count: failedCount, label: t('workspaceAgents.failedCount', { count: failedCount }) },
     { status: 'done', count: doneCount, label: t('workspaceAgents.readyCount', { count: doneCount }) },
     { status: 'working', count: workingCount, label: t('workspaceAgents.workingCount', { count: workingCount }) },
   ]

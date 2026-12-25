@@ -2099,6 +2099,7 @@ function AppContent(): React.ReactElement {
       const providerLabel = t(event.provider === 'claude' ? 'agentsView.claude' : 'agentsView.codex')
       const eventLabel = t({
         completed: 'agentAlert.completed',
+        failed: 'agentAlert.failed',
         input: 'agentAlert.input',
         permission: 'agentAlert.permission',
       }[event.event])

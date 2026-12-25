@@ -11,7 +11,7 @@ function session(tileId: string, status: AgentSessionStatus, workspaceId = 'a'):
 test('aggregates every terminal in a workspace and prioritizes intervention over work and completion', () => {
   const sessions = [session('1', 'done'), session('2', 'working'), session('3', 'needs-input'), session('4', 'working')]
   assert.deepEqual(summarizeTerminalActivity(sessions, 'a', 3), {
-    status: 'needs-input', working: 2, needsInput: 1, done: 1, unread: 3, recentOutput: 0,
+    status: 'needs-input', working: 2, needsInput: 1, error: 0, done: 1, unread: 3, recentOutput: 0,
   })
   assert.equal(summarizeTerminalActivity([...sessions].reverse(), 'a').status, 'needs-input')
   assert.equal(summarizeTerminalActivity(sessions.filter((s) => s.tileId !== '3'), 'a', 3).status, 'working')
@@ -68,6 +68,15 @@ test('recent output ranks above unread and done but below work and intervention'
   assert.equal(summarizeTerminalActivity([session('1', 'done')], 'a', 0, undefined, 1).status, 'output')
   assert.equal(summarizeTerminalActivity([session('1', 'done')], 'a', 1, undefined, 0).status, 'unread')
   assert.equal(summarizeTerminalActivity([session('1', 'done')], 'a', 0, undefined, 0).status, 'done')
+})
+
+test('a failed turn ranks above unread and done but below work, intervention and recent output', () => {
+  const failed = session('1', 'error')
+  assert.equal(summarizeTerminalActivity([failed, session('2', 'done')], 'a', 1).status, 'error')
+  assert.equal(summarizeTerminalActivity([failed], 'a').error, 1)
+  assert.equal(summarizeTerminalActivity([failed], 'a', 0, undefined, 1).status, 'output')
+  assert.equal(summarizeTerminalActivity([failed, session('2', 'working')], 'a').status, 'working')
+  assert.equal(summarizeTerminalActivity([failed, session('2', 'needs-input')], 'a').status, 'needs-input')
 })
 
 test('process activity counts each working terminal once', () => {

@@ -133,6 +133,11 @@ export class RoutineScheduler {
       await this.deps.store.recordRun(routine.id, { lastResult: 'reported' })
       return
     }
+    // A failed turn also ends the run; it stays open so the user sees the error.
+    if (session.status === 'error') {
+      await this.deps.store.recordRun(routine.id, { lastResult: 'reported' })
+      return
+    }
     if (session.status !== 'done') return
 
     const hasNothingNew = await this.isLastReplyNoUpdate(session)

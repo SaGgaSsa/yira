@@ -12,12 +12,19 @@ interface ZenSummaryDialogProps {
 
 const EVENT_LABEL_KEYS = {
   completed: 'agentAlert.completed',
+  failed: 'agentAlert.failed',
   input: 'agentAlert.input',
   permission: 'agentAlert.permission',
 } as const
 
-function isWaitingForResponse(event: ZenQueuedAlert['event']): boolean {
-  return event === 'input' || event === 'permission'
+/** Failed turns and agents waiting for a reply go first. */
+function isIntervention(event: ZenQueuedAlert['event']): boolean {
+  return event !== 'completed'
+}
+
+function alertDotClass(event: ZenQueuedAlert['event']): string {
+  if (event === 'failed') return 'bg-danger'
+  return isIntervention(event) ? 'bg-warning' : 'bg-success'
 }
 
 function formatDuration(durationMs: number): string {
@@ -54,9 +61,9 @@ export function ZenSummaryDialog({
   }, [onClose])
 
   const alerts = useMemo(() => [...summary.alerts].sort((a, b) => {
-    const aWaiting = isWaitingForResponse(a.event)
-    const bWaiting = isWaitingForResponse(b.event)
-    if (aWaiting !== bWaiting) return aWaiting ? -1 : 1
+    const aIntervention = isIntervention(a.event)
+    const bIntervention = isIntervention(b.event)
+    if (aIntervention !== bIntervention) return aIntervention ? -1 : 1
     return b.receivedAt - a.receivedAt
   }), [summary.alerts])
 
@@ -102,9 +109,7 @@ export function ZenSummaryDialog({
                     onClick={() => onOpenAlert(alert)}
                   >
                     <span
-                      className={`size-2.5 shrink-0 rounded-full ${
-                        isWaitingForResponse(alert.event) ? 'bg-warning' : 'bg-success'
-                      }`}
+                      className={`size-2.5 shrink-0 rounded-full ${alertDotClass(alert.event)}`}
                       aria-hidden="true"
                     />
                     <span className="min-w-0 flex-1">

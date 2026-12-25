@@ -240,7 +240,7 @@ function compareSessionsByStart(left: AgentActiveSession, right: AgentActiveSess
 }
 
 function isActiveSession(session: AgentActiveSession): boolean {
-  return session.status === 'working' || session.status === 'done'
+  return session.status === 'working' || session.status === 'done' || session.status === 'error'
 }
 
 function activeStatusOrder(session: AgentActiveSession): number {

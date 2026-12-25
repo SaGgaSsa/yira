@@ -563,6 +563,16 @@ test('terminal protocol replies keep the state and alert until the user types', 
     { provider: 'codex', event: 'completed', tileId: identity.tileId, priority: 'normal' },
     null,
   ])
+
+  transport.emitEvent({
+    event: 'alert',
+    identity: { ...identity },
+    sequence: 4,
+    alert: { provider: 'codex', event: 'failed', tileId: identity.tileId },
+  })
+  assert.deepEqual(alertPayloads().at(-1), {
+    provider: 'codex', event: 'failed', tileId: identity.tileId, priority: 'intervention',
+  })
 })
 
 test('startsWithPrompt decides the initial status of a new session', async () => {

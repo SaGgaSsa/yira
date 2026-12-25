@@ -69,6 +69,15 @@ test('applies the agent state and detail and emits only when they change', () =>
   assert.deepEqual(details, [undefined, 'Approve Bash', 'Which file?', undefined])
 })
 
+test('keeps the detail of a failed turn', () => {
+  const registry = new AgentSessionRegistry()
+  registry.register(session)
+
+  assert.equal(registry.applyAgentState('workspace-1', 'tile-1', 'codex', 'error', 'Usage limit reached'), true)
+  assert.equal(registry.get('workspace-1', 'tile-1')?.status, 'error')
+  assert.equal(registry.get('workspace-1', 'tile-1')?.statusDetail, 'Usage limit reached')
+})
+
 test('rejects agent state from another provider or an exited session', () => {
   const registry = new AgentSessionRegistry()
   registry.register(session)

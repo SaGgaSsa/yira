@@ -97,6 +97,13 @@ test('completed replaces an intervention episode', () => {
   })
 })
 
+test('a failed turn is an intervention', () => {
+  const state = new SemanticAgentAlertState()
+
+  assert.equal(state.report({ provider: 'claude', event: 'failed', tileId: 'failed-tile' }), true)
+  assert.equal(state.get('failed-tile')?.priority, 'intervention')
+})
+
 test('a different detail emits the alert again', () => {
   const changes: Array<AgentAlertState | null> = []
   const state = new SemanticAgentAlertState({ onChange: (_tileId, next) => changes.push(next) })

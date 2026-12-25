@@ -57,6 +57,7 @@ function statusLabel(status: AgentSessionStatus): string {
   switch (status) {
     case 'needs-input': return 'Needs input'
     case 'done': return 'Done'
+    case 'error': return 'Failed'
     case 'exited': return 'Exited'
     default: return 'Working'
   }
@@ -66,6 +67,7 @@ function statusClassName(status: AgentSessionStatus): string {
   switch (status) {
     case 'needs-input': return 'text-amber-300'
     case 'done': return 'text-emerald-300'
+    case 'error': return 'text-danger'
     case 'exited': return 'text-text-disabled'
     default: return 'text-text-display'
   }
