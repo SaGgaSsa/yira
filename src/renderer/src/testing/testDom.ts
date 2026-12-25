@@ -56,7 +56,8 @@ export function installTestDom(): any {
         event.currentTarget = currentTarget
         for (const listener of currentTarget[listenerStore]?.get(event.type) ?? []) listener.call(currentTarget, event)
         if (!event.bubbles || event.cancelBubble) break
-        currentTarget = currentTarget.parentNode ?? null
+        // As in the browser, events that leave the document reach the window.
+        currentTarget = currentTarget.parentNode ?? (currentTarget === document ? globalThis : null)
       }
       return !event.defaultPrevented
     }
@@ -66,6 +67,11 @@ export function installTestDom(): any {
   patchEventTarget(nodePrototype)
   patchEventTarget(documentPrototype)
   patchEventTarget(globalThis as AnyRecord)
+
+  nodePrototype.contains = function contains(other: AnyRecord | null): boolean {
+    for (let node = other; node; node = node.parentNode) if (node === this) return true
+    return false
+  }
 
   const originalCreateElement = document.createElement.bind(document)
   document.createElement = ((tagName: string) => {
@@ -81,6 +87,8 @@ export function installTestDom(): any {
   document.documentElement.style = {}
   document.defaultView = globalThis
   document.activeElement = null
+  // React only listens for `input` events when the document says it has them.
+  document.oninput = null
   document.body = document.createElement('body')
   document.documentElement.appendChild(document.body)
 
@@ -113,5 +121,21 @@ export async function clickButton(label: string): Promise<void> {
   const button = Array.from(buttons).find((entry) => entry.textContent === label)
   if (!button) throw new Error(`missing button ${label}`)
   button.dispatchEvent(new TestEvent('click', { bubbles: true, button: 0 }))
+  await flushReact()
+}
+
+/** Types into the only text field on screen, the way React hears it. */
+export async function typeInput(value: string): Promise<void> {
+  const input = (globalThis as AnyRecord).document.body.getElementsByTagName('input')[0] as AnyRecord | undefined
+  if (!input) throw new Error('missing input')
+  // @xmldom keeps `type` as an attribute only, and React reads the property to recognise a text field.
+  input.type = input.getAttribute('type') || 'text'
+  input.value = value
+  input.dispatchEvent(new TestEvent('input', { bubbles: true }))
+  await flushReact()
+}
+
+export async function pressKey(key: string): Promise<void> {
+  ;(globalThis as AnyRecord).dispatchEvent(new TestEvent('keydown', { key }))
   await flushReact()
 }

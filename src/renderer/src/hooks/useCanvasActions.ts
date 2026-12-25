@@ -311,10 +311,6 @@ export function useCanvasActions({ requestConfirm, destroyTerminalRuntime }: Use
     [destroyTerminalRuntime, removeTile, requestConfirm, t],
   )
 
-  const resetZoom = useCallback(() => {
-    setViewport({ tx: 0, ty: 0, zoom: 1 })
-  }, [setViewport])
-
   return {
     addTerminal,
     addRemoteTerminal,
@@ -322,7 +318,6 @@ export function useCanvasActions({ requestConfirm, destroyTerminalRuntime }: Use
     addBrowser,
     addNote,
     deleteTile,
-    resetZoom,
     getSpawnPosition,
     focusTile,
     bringToFront,
