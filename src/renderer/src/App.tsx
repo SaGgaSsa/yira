@@ -10,17 +10,16 @@ import type { SettingsSectionId } from './components/SettingsPanel'
 import { ContextMenu, type MenuItem } from './components/ContextMenu'
 import { UpdateBanner } from './components/UpdateBanner'
 import { FloatingTileWindow } from './components/FloatingTileWindow'
-import { TerminalRuntimeProvider, useTerminalRuntimeContext } from './components/TerminalRuntimeProvider'
+import { TerminalRuntimeProvider, useTerminalRuntimeApi } from './components/TerminalRuntimeProvider'
 import { AgentTextSendContextProvider } from './components/AgentTextSendContext'
-import { AppDialog, type ConfirmDialogOptions, type PromptDialogOptions } from './components/AppDialog'
+import { AppDialogHost, cancelAppDialog, requestConfirm, requestPrompt } from './components/AppDialogHost'
 import { ZenSummaryDialog } from './components/ZenSummaryDialog'
 import { WorkspaceDialog, type WorkspaceDialogRequest, type WorkspaceDialogValue } from './components/WorkspaceDialog'
 import { ActiveWorkspaceEntry } from './components/ActiveWorkspaceEntry'
 import { SplitDropOverlay } from './components/SplitDropOverlay'
 import { WorkspaceHome } from './components/WorkspaceHome'
-import { useWorkspaceTerminalCounts } from './hooks/useWorkspaceTerminalCounts'
 import { useTerminalProcessActivity } from './hooks/useTerminalProcessActivity'
-import { buildWorkspaceActivityCards, resolveActivationFocusTarget } from './utils/workspaceActivity'
+import { resolveActivationFocusTarget } from './utils/workspaceActivity'
 import type { TileEditorRequest, TileEditorValue } from './components/TileEditorDialog'
 import { useCanvasStore } from './store/canvasStore'
 import { useSettingsStore } from './store/settingsStore'
@@ -128,7 +127,7 @@ import { Terminal, StickyNote, SlidersHorizontal, Plus, House } from 'lucide-rea
 const BoardView = React.lazy(() => import('./components/BoardView').then((module) => ({ default: module.BoardView })))
 const GridView = React.lazy(() => import('./components/GridView').then((module) => ({ default: module.GridView })))
 const SplitviewPanel = React.lazy(() => import('./components/SplitviewPanel').then((module) => ({ default: module.SplitviewPanel })))
-const WorkspaceActivityView = React.lazy(() => import('./components/WorkspaceActivityView').then((module) => ({ default: module.WorkspaceActivityView })))
+const WorkspaceActivityScreen = React.lazy(() => import('./components/WorkspaceActivityView').then((module) => ({ default: module.WorkspaceActivityScreen })))
 const CommandPalette = React.lazy(() => import('./components/CommandPalette').then((module) => ({ default: module.CommandPalette })))
 const AgentSessionDialog = React.lazy(() => import('./components/AgentSessionDialog').then((module) => ({ default: module.AgentSessionDialog })))
 const SettingsPanel = React.lazy(() => import('./components/SettingsPanel').then((module) => ({ default: module.SettingsPanel })))
@@ -169,18 +168,6 @@ function createEmptyWorkspaceDialogValue(
   }
 }
 
-type PromptDialogState = {
-  request: { mode: 'prompt' } & PromptDialogOptions
-  resolve: (value: string | null) => void
-}
-
-type ConfirmDialogState = {
-  request: { mode: 'confirm' } & ConfirmDialogOptions
-  resolve: (value: boolean) => void
-}
-
-type ActiveDialogState = PromptDialogState | ConfirmDialogState | null
-
 type TileEditorState = {
   tileId: string
   request: TileEditorRequest
@@ -204,10 +191,6 @@ type WorkspaceActivationOptions = {
   activationMode?: 'focus-last'
 }
 
-function isPromptDialog(dialog: PromptDialogState | ConfirmDialogState): dialog is PromptDialogState {
-  return dialog.request.mode === 'prompt'
-}
-
 // Lazy dialogs must mount on their first open but stay mounted afterwards to keep their state.
 function useHasBeenOpen(open: boolean): boolean {
   const [hasOpened, setHasOpened] = useState(open)
@@ -215,19 +198,22 @@ function useHasBeenOpen(open: boolean): boolean {
   return hasOpened
 }
 
+// The process activity source drops its snapshot with the last subscriber; this one keeps it without re-rendering App.
+function TerminalProcessActivitySubscription(): null {
+  useTerminalProcessActivity()
+  return null
+}
+
 function AppContent(): React.ReactElement {
   const windowWidth = useWindowWidth()
   const [sidePanelWidth] = useSidePanelWidth()
-  const terminalProcessActivity = useTerminalProcessActivity()
   const {
     registry,
-    workspaceAttentionCounts,
-    recentOutputCounts,
     updateWorkspaceAttentionCount,
     clearWorkspaceAttentionCount,
     pruneWorkspaceAttentionCounts,
     clearAllWorkspaceAttentionCounts,
-  } = useTerminalRuntimeContext()
+  } = useTerminalRuntimeApi()
   const { t } = useTranslation()
   const [agentUsage, setAgentUsage] = useState<AgentUsageSnapshot | null>(null)
   // Keep startup copy stable: this effect must stay mount-only to avoid reloading persisted workspace state on language changes.
@@ -315,33 +301,6 @@ function AppContent(): React.ReactElement {
     [attachedTiles],
   )
 
-  // Canvas actions (extracted hook)
-  const [activeDialog, setActiveDialog] = useState<ActiveDialogState>(null)
-
-  const requestPrompt = useCallback((request: PromptDialogOptions): Promise<string | null> => {
-    return new Promise((resolve) => {
-      setActiveDialog({
-        request: {
-          mode: 'prompt',
-          ...request,
-        },
-        resolve,
-      })
-    })
-  }, [])
-
-  const requestConfirm = useCallback((request: ConfirmDialogOptions): Promise<boolean> => {
-    return new Promise((resolve) => {
-      setActiveDialog({
-        request: {
-          mode: 'confirm',
-          ...request,
-        },
-        resolve,
-      })
-    })
-  }, [])
-
   const closeAgentsSession = useCallback(async (session: AgentActiveSession): Promise<boolean> => {
     // Closing kills the agent process, so ask first unless it already finished.
     if (session.status === 'working' || session.status === 'needs-input') {
@@ -383,12 +342,13 @@ function AppContent(): React.ReactElement {
       })
       return false
     }
-  }, [registry, requestConfirm, t])
+  }, [registry, t])
 
   const destroyTerminalRuntimeForTile = useCallback(async (target: TerminalSessionTarget): Promise<void> => {
     await destroyTerminalRuntime(registry, target, true, window.electron.terminal.destroyCurrent)
   }, [registry])
 
+  // Canvas actions (extracted hook)
   const { addTerminal, addRemoteTerminal, duplicateTerminalTile, addNote, addBrowser, deleteTile: deleteCanvasTile, resetZoom, getSpawnPosition } = useCanvasActions({
     requestConfirm,
     destroyTerminalRuntime: destroyTerminalRuntimeForTile,
@@ -537,30 +497,6 @@ function AppContent(): React.ReactElement {
     sessions: agentsView.sessions,
     placeTile: getSpawnPosition,
   })
-
-  const closeActiveDialog = useCallback(() => {
-    if (!activeDialog) return
-
-    if (isPromptDialog(activeDialog)) {
-      activeDialog.resolve(null)
-    } else {
-      activeDialog.resolve(false)
-    }
-
-    setActiveDialog(null)
-  }, [activeDialog])
-
-  const confirmActiveDialog = useCallback((value?: string) => {
-    if (!activeDialog) return
-
-    if (isPromptDialog(activeDialog)) {
-      activeDialog.resolve(value ?? null)
-    } else {
-      activeDialog.resolve(true)
-    }
-
-    setActiveDialog(null)
-  }, [activeDialog])
 
   useEffect(() => {
     if (terminalAttentionEnabled) return
@@ -1147,8 +1083,8 @@ function AppContent(): React.ReactElement {
     setTileMenu(null)
     setTileEditor(null)
     setHomeOpen(false)
-    closeActiveDialog()
-  }, [closeActiveDialog])
+    cancelAppDialog()
+  }, [])
 
   // Keyboard shortcuts (extracted hook)
   useKeyboardShortcuts({
@@ -1290,7 +1226,7 @@ function AppContent(): React.ReactElement {
         return next
       })
     }
-  }, [activeSidebarWorkspaces, activateWorkspace, clearWorkspaceAttentionCount, pendingWorkspaceDeactivationIds, recordWorkspaceSelection, registry, requestConfirm, t, unloadActiveWorkspace, unmarkWorkspaceSessionActive])
+  }, [activeSidebarWorkspaces, activateWorkspace, clearWorkspaceAttentionCount, pendingWorkspaceDeactivationIds, recordWorkspaceSelection, registry, t, unloadActiveWorkspace, unmarkWorkspaceSessionActive])
   const terminalAttentionCounts = useMemo(() => {
     if (!terminalAttentionEnabled) return {}
 
@@ -1302,39 +1238,6 @@ function AppContent(): React.ReactElement {
     if (!terminalAttentionEnabled) return 0
     return sumTerminalAttentionCounts(terminalAttention)
   }, [terminalAttention, terminalAttentionEnabled])
-
-  const liveWorkspaceTerminalCounts = useWorkspaceTerminalCounts(registry)
-  const workspaceTerminalCounts = useMemo(() => {
-    if (!activeWorkspaceId) return liveWorkspaceTerminalCounts
-    return {
-      ...liveWorkspaceTerminalCounts,
-      [activeWorkspaceId]: tiles.filter((tile) => tile.type === 'terminal').length,
-    }
-  }, [liveWorkspaceTerminalCounts, activeWorkspaceId, tiles])
-  const activeWorkspaceAttentionByTile = useMemo(() => (
-    Object.fromEntries(
-      Object.entries(terminalAttention).map(([tileId, entry]) => [tileId, entry.count]),
-    )
-  ), [terminalAttention])
-  const activityCards = useMemo(() => buildWorkspaceActivityCards({
-    workspaces: workspaceMetadata,
-    sessionActiveIds: sessionActiveWorkspaceIds,
-    attentionCounts: workspaceAttentionCounts,
-    terminalCounts: workspaceTerminalCounts,
-    activeWorkspaceId,
-    activeWorkspaceAttentionByTile,
-    recentOutputCounts,
-    processActivity: terminalProcessActivity.terminals,
-  }), [
-    workspaceMetadata,
-    sessionActiveWorkspaceIds,
-    workspaceAttentionCounts,
-    workspaceTerminalCounts,
-    activeWorkspaceId,
-    activeWorkspaceAttentionByTile,
-    recentOutputCounts,
-    terminalProcessActivity.terminals,
-  ])
 
   useEffect(() => {
     if (!terminalAttentionEnabled) {
@@ -2130,7 +2033,7 @@ function AppContent(): React.ReactElement {
       // Reloading a browser tile discards nothing.
       danger: tile.type !== 'browser',
     })
-  }, [requestConfirm, t])
+  }, [t])
 
   const handleRefreshTile = useCallback(async (tile: TileState) => {
     setTileMenu(null)
@@ -2317,7 +2220,7 @@ function AppContent(): React.ReactElement {
     const nextBoard = await window.electron.board.createUserTask(activeWorkspaceId, { title, task })
     setBoardState(nextBoard)
     openBoard()
-  }, [activeWorkspaceId, openBoard, requestPrompt, t])
+  }, [activeWorkspaceId, openBoard, t])
 
   const handleBoardButton = useCallback(async () => {
     if (!activeWorkspaceId) return
@@ -2356,7 +2259,7 @@ function AppContent(): React.ReactElement {
     })
     if (!confirmed) return
     setBoardState(await window.electron.board.deleteBacklogTask(activeWorkspaceId, task.id))
-  }, [activeWorkspaceId, requestConfirm, t])
+  }, [activeWorkspaceId, t])
 
   const approveReviewBoardTask = useCallback(async (task: BoardTask) => {
     if (!activeWorkspaceId) return
@@ -2374,7 +2277,7 @@ function AppContent(): React.ReactElement {
     })
     if (!note) return
     setBoardState(await window.electron.board.rejectReviewTask(activeWorkspaceId, { taskId: task.id, note }))
-  }, [activeWorkspaceId, requestPrompt, t])
+  }, [activeWorkspaceId, t])
 
   const pinAgentsSession = useCallback(async (session: AgentActiveSession) => {
     if (!defaultProfile) return
@@ -2412,7 +2315,7 @@ function AppContent(): React.ReactElement {
         hideCancel: true,
       })
     }
-  }, [defaultProfile, requestConfirm, t, updateTile])
+  }, [defaultProfile, t, updateTile])
   const canPinAgentsSession = Boolean(tileCreationAvailability.agent && defaultProfile)
   const getSessionActions = useCallback((session: AgentActiveSession): CommandPaletteSessionAction[] => {
     const actions: CommandPaletteSessionAction[] = [
@@ -2953,13 +2856,13 @@ function AppContent(): React.ReactElement {
     toggleWorkspacePanel,
     viewMode,
   ])
-  const workspaceHomeNow = Date.now()
   const agentTextSendContext = useMemo(() => ({
     sendText: agentsView.openNewSessionDialogWithPrompt,
   }), [agentsView.openNewSessionDialogWithPrompt])
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-bg-primary text-text-primary">
+      <TerminalProcessActivitySubscription />
       <TopBar
         hasWorkspace={Boolean(activeWorkspaceId)}
         workspaceId={activeWorkspaceId ?? undefined}
@@ -3327,8 +3230,8 @@ function AppContent(): React.ReactElement {
           )}
           {mainView === 'activity' && (
             <Suspense fallback={<div className="h-full w-full" />}>
-              <WorkspaceActivityView
-                cards={activityCards}
+              <WorkspaceActivityScreen
+                sessionActiveWorkspaceIds={sessionActiveWorkspaceIds}
                 agentUsage={agentUsage}
                 workspaces={workspaceMetadata}
                 onOpenWorkspace={openActivityWorkspace}
@@ -3342,7 +3245,6 @@ function AppContent(): React.ReactElement {
             <WorkspaceHome
               workspaces={sidebarWorkspaces}
               activeWorkspaceIds={sessionActiveWorkspaceIds}
-              now={workspaceHomeNow}
               onSelectWorkspace={selectWorkspaceFromHome}
               onCreateWorkspace={openCreateWorkspaceDialog}
             />
@@ -3494,11 +3396,7 @@ function AppContent(): React.ReactElement {
           onClose={() => useZenStore.getState().dismissSummary()}
         />
       )}
-      <AppDialog
-        request={activeDialog?.request ?? null}
-        onCancel={closeActiveDialog}
-        onConfirm={confirmActiveDialog}
-      />
+      <AppDialogHost />
       <WorkspaceDialog
         request={workspaceEditor?.request ?? null}
         allowCustomScripts
