@@ -56,7 +56,7 @@ export const DEFAULT_AGENT_PROVIDERS_CONFIG: AgentProvidersConfig = {
 /** Alias for callers that refer to the provider map as settings. */
 export type AgentProviderSettings = AgentProvidersConfig
 
-export type AgentSessionStatus = 'working' | 'needs-input' | 'done' | 'exited'
+export type AgentSessionStatus = 'working' | 'needs-input' | 'done' | 'error' | 'exited'
 
 /** Metadata retained on a terminal tile that was launched for an agent session. */
 export interface TerminalAgentMetadata {
@@ -810,7 +810,7 @@ export interface AgentAlertEvent {
   tileId: string
   workspaceId: string | null
   provider: AgentProvider
-  event: 'completed' | 'permission' | 'input'
+  event: 'completed' | 'failed' | 'permission' | 'input'
   priority: 'normal' | 'intervention'
   sessionTitle: string | null
   surface: AgentSessionSurface

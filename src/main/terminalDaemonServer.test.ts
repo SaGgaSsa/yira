@@ -1315,7 +1315,7 @@ test('maps blocked question and permission reports to alerts and agent state', a
   })
 })
 
-test('reports completed for done and error while idle and clear only dismiss alerts', async (t) => {
+test('reports completed for done and failed for error while idle and clear only dismiss alerts', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'yira-daemon-'))
   const ptyFactory = new FakePtyFactory()
   const handle = await startTerminalDaemon({ directory, ptyFactory, token: 'finished-token', idleMs: 5_000 })
@@ -1357,7 +1357,8 @@ test('reports completed for done and error while idle and clear only dismiss ale
     'attach',
     { workspaceId: 'w', tileId: 'error-tile' },
   ))
-  assert.deepEqual(errorSnapshot.alert, { provider: 'codex', event: 'completed', tileId: 'error-tile' })
+  assert.deepEqual(errorSnapshot.alert, { provider: 'codex', event: 'failed', tileId: 'error-tile' })
+  assert.deepEqual(errorSnapshot.agentState, { provider: 'codex', state: 'error' })
 
   const quietPty = await createTile(5, 'quiet-tile')
   emitProgramStatus(quietPty, 'state=blocked:app=claude-code:kind=permission')
@@ -1402,6 +1403,53 @@ test('reports completed for done and error while idle and clear only dismiss ale
     9,
     'attach',
     { workspaceId: 'w', tileId: 'quiet-tile' },
+  ))
+  assert.equal(cleared.alert, undefined)
+  assert.deepEqual(cleared.agentState, { provider: 'claude', state: 'done' })
+})
+
+test('keeps the error message of a failed turn and lets a later idle dismiss the alert', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'yira-daemon-'))
+  const ptyFactory = new FakePtyFactory()
+  const handle = await startTerminalDaemon({ directory, ptyFactory, token: 'failed-token', idleMs: 5_000 })
+  t.after(() => handle.close())
+  const client = await connectClient(handle.endpoint.port)
+  const created = snapshotResult(await request(
+    client.socket,
+    client.messages,
+    handle.endpoint.token,
+    1,
+    'create',
+    spawnParams({ workspaceId: 'w', tileId: 'failed' }),
+  ))
+  const pty = ptyFactory.instances[0]
+
+  emitProgramStatus(pty, 'state=working:app=claude-code')
+  emitProgramStatus(pty, `state=error:app=claude-code:msg=${encodeMessage('Usage limit reached')}`)
+  const failed = snapshotResult(await request(
+    client.socket,
+    client.messages,
+    handle.endpoint.token,
+    2,
+    'snapshot',
+    created.identity,
+  ))
+  assert.deepEqual(failed.alert, {
+    provider: 'claude',
+    event: 'failed',
+    tileId: 'failed',
+    detail: 'Usage limit reached',
+  })
+  assert.deepEqual(failed.agentState, { provider: 'claude', state: 'error', detail: 'Usage limit reached' })
+
+  emitProgramStatus(pty, 'state=idle:app=claude-code')
+  const cleared = snapshotResult(await request(
+    client.socket,
+    client.messages,
+    handle.endpoint.token,
+    3,
+    'snapshot',
+    created.identity,
   ))
   assert.equal(cleared.alert, undefined)
   assert.deepEqual(cleared.agentState, { provider: 'claude', state: 'done' })

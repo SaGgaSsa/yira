@@ -77,12 +77,15 @@ type TranslationResources = {
   workspaceAgents: {
     statusWaiting: string
     statusReady: string
+    statusFailed: string
     statusWorking: string
     actions: string
     pin: string
     unpin: string
     waitingCount_one: string
     waitingCount_other: string
+    failedCount_one: string
+    failedCount_other: string
     readyCount_one: string
     readyCount_other: string
     workingCount_one: string
@@ -194,6 +197,7 @@ type TranslationResources = {
     unread: string
     output: string
     done: string
+    error: string
     idle: string
     exited: string
     summary: string
@@ -379,6 +383,7 @@ type TranslationResources = {
   }
   agentAlert: {
     completed: string
+    failed: string
     input: string
     permission: string
   }
@@ -1355,12 +1360,15 @@ const en: TranslationResources = {
   workspaceAgents: {
     statusWaiting: 'Waiting for your reply',
     statusReady: 'Finished',
+    statusFailed: 'Failed',
     statusWorking: 'Working',
     actions: 'Agent actions',
     pin: 'Pin to top',
     unpin: 'Unpin',
     waitingCount_one: '{{count}} waiting',
     waitingCount_other: '{{count}} waiting',
+    failedCount_one: '{{count}} failed',
+    failedCount_other: '{{count}} failed',
     readyCount_one: '{{count}} ready',
     readyCount_other: '{{count}} ready',
     workingCount_one: '{{count}} working',
@@ -1472,9 +1480,10 @@ const en: TranslationResources = {
     unread: 'Unreviewed activity',
     output: 'Terminals active',
     done: 'Completed activity',
+    error: 'Failed',
     idle: 'No detected activity',
     exited: 'Exited',
-    summary: '{{working}} working; {{needsInput}} need input; {{done}} completed; {{unread}} unreviewed output events; {{recentOutput}} terminals with recent output',
+    summary: '{{working}} working; {{needsInput}} need input; {{error}} failed; {{done}} completed; {{unread}} unreviewed output events; {{recentOutput}} terminals with recent output',
   },
   agents: {
     title: 'Agents',
@@ -1606,6 +1615,7 @@ const en: TranslationResources = {
   },
   agentAlert: {
     completed: 'Finished',
+    failed: 'Failed',
     input: 'Needs your reply',
     permission: 'Asking for permission',
   },
@@ -2641,12 +2651,15 @@ const es: TranslationResources = {
   workspaceAgents: {
     statusWaiting: 'Esperando respuesta',
     statusReady: 'Terminado',
+    statusFailed: 'Falló',
     statusWorking: 'Trabajando',
     actions: 'Acciones del agente',
     pin: 'Fijar arriba',
     unpin: 'Dejar de fijar',
     waitingCount_one: '{{count}} esperando',
     waitingCount_other: '{{count}} esperando',
+    failedCount_one: '{{count}} con error',
+    failedCount_other: '{{count}} con error',
     readyCount_one: '{{count}} listo',
     readyCount_other: '{{count}} listos',
     workingCount_one: '{{count}} trabajando',
@@ -2758,9 +2771,10 @@ const es: TranslationResources = {
     unread: 'Actividad sin revisar',
     output: 'Terminales activas',
     done: 'Actividad finalizada',
+    error: 'Falló',
     idle: 'Sin actividad detectada',
     exited: 'Finalizada',
-    summary: '{{working}} trabajando; {{needsInput}} requieren intervención; {{done}} finalizados; {{unread}} eventos de salida sin revisar; {{recentOutput}} terminales con salida reciente',
+    summary: '{{working}} trabajando; {{needsInput}} requieren intervención; {{error}} con error; {{done}} finalizados; {{unread}} eventos de salida sin revisar; {{recentOutput}} terminales con salida reciente',
   },
   agentsView: {
     title: 'Agentes',
@@ -2849,6 +2863,7 @@ const es: TranslationResources = {
   },
   agentAlert: {
     completed: 'Terminó',
+    failed: 'Falló',
     input: 'Necesita tu respuesta',
     permission: 'Pide permiso',
   },

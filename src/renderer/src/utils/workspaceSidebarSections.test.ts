@@ -142,16 +142,17 @@ test('moves pinned sessions to the top in pin order and keeps the rest in place'
   )
 })
 
-test('summarizes the waiting, done, and working sessions', () => {
+test('summarizes the waiting, failed, done, and working sessions', () => {
   assert.deepEqual(summarizeWorkspaceAgents([
     session({ status: 'needs-input' }),
     session({ status: 'needs-input', tileId: 'tile-b' }),
+    session({ status: 'error' }),
     session({ status: 'done' }),
     session({ status: 'working' }),
     session({ status: 'exited' }),
-  ]), { needsInputCount: 2, doneCount: 1, workingCount: 1 })
+  ]), { needsInputCount: 2, failedCount: 1, doneCount: 1, workingCount: 1 })
 
-  assert.deepEqual(summarizeWorkspaceAgents([]), { needsInputCount: 0, doneCount: 0, workingCount: 0 })
+  assert.deepEqual(summarizeWorkspaceAgents([]), { needsInputCount: 0, failedCount: 0, doneCount: 0, workingCount: 0 })
 })
 
 test('formats last use in minutes, hours, days, and weeks at unit boundaries', () => {

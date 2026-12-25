@@ -1,12 +1,13 @@
 import type { AgentActiveSession } from '@shared/types'
 import type { TerminalProcessActivity } from '@shared/terminalProcessActivity'
 
-export type TerminalActivityStatus = 'needs-input' | 'working' | 'unread' | 'output' | 'done' | 'idle'
+export type TerminalActivityStatus = 'needs-input' | 'working' | 'unread' | 'output' | 'error' | 'done' | 'idle'
 
 export interface TerminalActivitySummary {
   status: TerminalActivityStatus
   working: number
   needsInput: number
+  error: number
   done: number
   unread: number
   /** Terminals with PTY output inside the recent window. Ranked above unread. */
@@ -24,7 +25,7 @@ export function summarizeTerminalActivity(
 ): TerminalActivitySummary {
   const workingTileIds = new Set<string>()
   const summary: TerminalActivitySummary = {
-    status: 'idle', working: 0, needsInput: 0, done: 0,
+    status: 'idle', working: 0, needsInput: 0, error: 0, done: 0,
     unread: Number.isFinite(unreadCount) ? Math.max(0, Math.floor(unreadCount)) : 0,
     recentOutput: Number.isFinite(recentOutputCount) ? Math.max(0, Math.floor(recentOutputCount)) : 0,
   }
@@ -32,6 +33,7 @@ export function summarizeTerminalActivity(
     if (session.workspaceId !== workspaceId || (tileId !== undefined && session.tileId !== tileId)) continue
     if (session.status === 'working') workingTileIds.add(session.tileId)
     else if (session.status === 'needs-input') summary.needsInput += 1
+    else if (session.status === 'error') summary.error += 1
     else if (session.status === 'done') summary.done += 1
   }
   for (const activity of processActivity) {
@@ -42,7 +44,8 @@ export function summarizeTerminalActivity(
   summary.status = summary.needsInput > 0 ? 'needs-input'
     : summary.working > 0 ? 'working'
       : summary.recentOutput > 0 ? 'output'
-        : summary.unread > 0 ? 'unread'
-          : summary.done > 0 ? 'done' : 'idle'
+        : summary.error > 0 ? 'error'
+          : summary.unread > 0 ? 'unread'
+            : summary.done > 0 ? 'done' : 'idle'
   return summary
 }

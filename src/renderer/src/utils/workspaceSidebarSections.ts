@@ -126,15 +126,17 @@ export function pinAgentSessions(
 
 export function summarizeWorkspaceAgents(entries: readonly AgentActiveSession[]): {
   needsInputCount: number
+  failedCount: number
   doneCount: number
   workingCount: number
 } {
   return entries.reduce((summary, entry) => {
     if (entry.status === 'needs-input') summary.needsInputCount += 1
+    if (entry.status === 'error') summary.failedCount += 1
     if (entry.status === 'done') summary.doneCount += 1
     if (entry.status === 'working') summary.workingCount += 1
     return summary
-  }, { needsInputCount: 0, doneCount: 0, workingCount: 0 })
+  }, { needsInputCount: 0, failedCount: 0, doneCount: 0, workingCount: 0 })
 }
 
 /** Convert a valid selection timestamp into a compact relative-time value. */

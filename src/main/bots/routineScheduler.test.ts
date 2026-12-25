@@ -194,6 +194,20 @@ test('a finished run with another reply is kept open and recorded as reported', 
   assert.equal(stored(harness).lastResult, 'reported')
 })
 
+test('a failed run is recorded as reported and left open even if the last reply was NO_UPDATE', async () => {
+  const harness = createHarness(
+    [makeRoutine({ lastResult: 'started', lastTileId: 'tile-1', lastRunAt: '2026-05-04T11:30:00.000Z' })],
+    {},
+    { reply: ROUTINE_NO_UPDATE },
+  )
+  harness.sessions.set('ws-1/tile-1', makeSession('error'))
+
+  await harness.scheduler.tick()
+
+  assert.deepEqual(harness.closed, [])
+  assert.equal(stored(harness).lastResult, 'reported')
+})
+
 test('a finished run is reported, not hidden, when the reply cannot be read or the close fails', async () => {
   const unreadable = createHarness(
     [makeRoutine({ lastResult: 'started', lastTileId: 'tile-1', lastRunAt: '2026-05-04T11:30:00.000Z' })],

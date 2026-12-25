@@ -821,7 +821,9 @@ class DaemonSession {
     if (report.state !== 'idle') this.awaitingFirstTurn = false
 
     const state = daemonStatusFor(report.state)
-    const detail = report.state === 'working' || report.state === 'blocked' ? report.detail : undefined
+    const detail = report.state === 'working' || report.state === 'blocked' || report.state === 'error'
+      ? report.detail
+      : undefined
     const key = `${report.state}:${report.kind ?? ''}`
     if (key !== this.programStatusKey) {
       this.programStatusKey = key
@@ -832,7 +834,14 @@ class DaemonSession {
           tileId: this.target.tileId,
           ...(detail ? { detail } : {}),
         })
-      } else if (report.state === 'done' || report.state === 'error') {
+      } else if (report.state === 'error') {
+        this.alertState.report({
+          provider,
+          event: 'failed',
+          tileId: this.target.tileId,
+          ...(detail ? { detail } : {}),
+        })
+      } else if (report.state === 'done') {
         this.alertState.report({ provider, event: 'completed', tileId: this.target.tileId })
       } else {
         this.alertState.clear(this.target.tileId)
@@ -1176,6 +1185,7 @@ function cloneAgent(agent: TerminalDaemonAgent): TerminalDaemonAgent {
 function daemonStatusFor(state: ProgramStatusState): TerminalDaemonAgentState['state'] {
   if (state === 'working') return 'working'
   if (state === 'blocked') return 'needs-input'
+  if (state === 'error') return 'error'
   return 'done'
 }
 

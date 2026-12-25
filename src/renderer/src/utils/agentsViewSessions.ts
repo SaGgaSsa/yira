@@ -13,7 +13,7 @@ export function selectAgentsViewSessions(
 }
 
 export function agentSessionNeedsAttention(session: AgentActiveSession): boolean {
-  return session.status === 'needs-input' || session.status === 'done'
+  return session.status === 'needs-input' || session.status === 'error' || session.status === 'done'
 }
 
 export function countAgentsViewAttention(sessions: readonly AgentActiveSession[]): number {

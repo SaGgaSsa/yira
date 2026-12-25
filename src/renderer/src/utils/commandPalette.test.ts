@@ -199,6 +199,25 @@ test('orders active agents working first, then done, each by start time and tile
   )
 })
 
+test('keeps a failed session among the active agents, ordered with the finished ones', () => {
+  const sections = buildCommandPaletteHome({
+    catalog: catalog({
+      sessions: [
+        session({ sessionId: 'done', tileId: 'tile-b', status: 'done', startedAt: '2026-01-01T00:02:00.000Z' }),
+        session({ sessionId: 'failed', tileId: 'tile-a', status: 'error', startedAt: '2026-01-01T00:01:00.000Z' }),
+        session({ sessionId: 'working', tileId: 'tile-c', startedAt: '2026-01-01T00:03:00.000Z' }),
+      ],
+    }),
+    recents: [],
+    activeExpanded: true,
+  })
+
+  assert.deepEqual(
+    sections.find((section) => section.id === 'active')?.items.map((item) => item.key),
+    [sessionItemKey('working'), sessionItemKey('failed'), sessionItemKey('done')],
+  )
+})
+
 test('home puts the last used item first and never repeats it below', () => {
   const recents: CommandPaletteRecent[] = [
     { key: actionItemKey('open-settings') },

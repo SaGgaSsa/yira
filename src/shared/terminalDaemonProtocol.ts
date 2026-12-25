@@ -31,13 +31,13 @@ export interface TerminalDaemonAgent {
 
 export interface TerminalDaemonAlert {
   provider: 'codex' | 'claude'
-  event: 'completed' | 'permission' | 'input'
+  event: 'completed' | 'failed' | 'permission' | 'input'
   tileId: string
   /** What the agent is waiting for, as the agent described it. */
   detail?: string
 }
 
-export type TerminalDaemonAgentStatus = 'working' | 'needs-input' | 'done'
+export type TerminalDaemonAgentStatus = 'working' | 'needs-input' | 'done' | 'error'
 
 export interface TerminalDaemonAgentState {
   provider: 'codex' | 'claude'
