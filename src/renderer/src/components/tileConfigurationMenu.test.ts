@@ -89,6 +89,28 @@ if (!pinnableSessionLabels.includes('Refresh')) {
   throw new Error('agent session configuration menu must keep Refresh when pinning')
 }
 
+if (agentSessionLabels.includes('Copy agent name')) throw new Error('tiles without an agent name entry must not offer copying it')
+
+const copiedTexts: string[] = []
+Object.assign(globalThis, {
+  window: { electron: { clipboard: { writeText: async (text: string) => { copiedTexts.push(text) } } } },
+})
+
+function copyNameItem(agentName: string): ReturnType<typeof buildTileConfigurationMenuItems>[number] | undefined {
+  return buildTileConfigurationMenuItems({
+    tile: agentSessionTile,
+    agentName,
+    onEdit: () => {},
+    onRefresh: () => {},
+    onToggleNotificationsMuted: () => {},
+    onToggleLock: () => {},
+  }).find((item) => item.label === 'Copy agent name')
+}
+
+copyNameItem('Fix login')?.action?.()
+if (copiedTexts.join() !== 'Fix login') throw new Error('Copy agent name must write the session name to the clipboard')
+if (copyNameItem('')?.disabled !== true) throw new Error('Copy agent name must be disabled while the session has no name')
+
 const closedTiles: TileState[] = []
 const itemsWithClose = buildTileConfigurationMenuItems({
   tile: terminalTile,

@@ -1,4 +1,5 @@
 import {
+  getAgentCopyNames,
   getAgentSessionTitles,
   getTerminalDisplayTitle,
   normalizeTerminalWindowTitle,
@@ -58,6 +59,16 @@ const agentTitles = getAgentSessionTitles([
 ], 'w1')
 if (JSON.stringify(agentTitles) !== JSON.stringify({ 'tile-1': 'Live', 'tile-2': 'Live' })) {
   throw new Error('agent session titles must prefer the title the agent set and keep only named sessions of the workspace')
+}
+
+const agentCopyNames = getAgentCopyNames([
+  { sessionId: 's1', tileId: 'tile-1', workspaceId: 'w1', provider: 'claude', status: 'working', startedAt: '', lastActivityAt: '', title: 'Prompt', liveTitle: '✳ Fix login' },
+  { sessionId: 's2', tileId: 'tile-2', workspaceId: 'w1', provider: 'claude', status: 'working', startedAt: '', lastActivityAt: '', title: 'Prompt', liveTitle: '✳ Claude Code' },
+  { sessionId: 's3', tileId: 'tile-3', workspaceId: 'w1', provider: 'codex', status: 'working', startedAt: '', lastActivityAt: '', title: 'Prompt' },
+  { sessionId: 's4', tileId: 'tile-4', workspaceId: 'w2', provider: 'claude', status: 'working', startedAt: '', lastActivityAt: '', liveTitle: 'Other' },
+], 'w1')
+if (JSON.stringify(agentCopyNames) !== JSON.stringify({ 'tile-1': 'Fix login', 'tile-2': '', 'tile-3': 'Prompt' })) {
+  throw new Error('a Claude session must only offer the name it wrote on the terminal, without its status glyph')
 }
 
 const normalizedWindowTitle = normalizeTerminalWindowTitle(`  ${'dev '.repeat(40)}  `)

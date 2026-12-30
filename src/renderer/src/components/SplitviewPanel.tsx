@@ -15,6 +15,8 @@ interface SplitviewPanelProps {
   attentionCounts?: Record<string, number>
   /** Agent session names by tile id. */
   agentTitles?: Record<string, string>
+  /** Names the tab menu copies, by tile id. */
+  agentCopyNames?: Record<string, string>
   onActivateTile: (panel: SplitPanelId, tileId: string) => void
   onCloseTile: (panel: SplitPanelId, tileId: string) => void | Promise<void>
   onEditTile: (tile: TileState) => void
@@ -141,6 +143,7 @@ export function SplitviewPanel({
   splitViewState,
   attentionCounts = {},
   agentTitles = {},
+  agentCopyNames = {},
   onActivateTile,
   onCloseTile,
   onEditTile,
@@ -174,6 +177,7 @@ export function SplitviewPanel({
   const menuItems = activeMenuTile
     ? buildTileConfigurationMenuItems({
         tile: activeMenuTile,
+        agentName: agentCopyNames[activeMenuTile.id],
         onEdit: onEditTile,
         onDuplicate: activeMenuPanel ? (tile) => onDuplicateTile(activeMenuPanel, tile) : undefined,
         onPinSession: sessionTileActions?.getPinState(activeMenuTile.id)?.disabled === false
