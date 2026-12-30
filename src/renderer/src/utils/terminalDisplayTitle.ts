@@ -22,6 +22,23 @@ export function getAgentSessionTitles(
 }
 
 /**
+ * Names to copy from the agent tiles of one workspace, by tile id. '' means the
+ * session has no name yet. Claude sessions message each other by the name Claude
+ * writes on the terminal, so its prompt title is not a valid substitute.
+ */
+export function getAgentCopyNames(
+  sessions: readonly AgentActiveSession[],
+  workspaceId: string | null,
+): Record<string, string> {
+  return Object.fromEntries(sessions
+    .filter((session) => session.workspaceId === workspaceId)
+    .map((session) => [
+      session.tileId,
+      session.provider === 'claude' ? getAgentNamedTitle(session.liveTitle) : getAgentSessionTitle(session),
+    ]))
+}
+
+/**
  * Name of a terminal tile, or '' when nothing names it. Agent tiles use the
  * title the agent set, then the manual label, then the session name. Other
  * terminals use the manual label, then the live terminal title.

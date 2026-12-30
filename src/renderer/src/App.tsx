@@ -76,7 +76,7 @@ import { refreshGridTileContent } from './utils/gridTileRefresh'
 import { areSplitViewStatesEqual, canDropTileInSplit, normalizeSplitViewForTiles, placeTileBeside, placeTilesSideBySide, showTileInSplitPanel, toggleSplitOrientation } from './utils/splitViewState'
 import { createCanvasSnapshot, createGridSnapshot } from './utils/workspaceSnapshot'
 import { getVisibleActiveTileId } from './utils/windowTitle'
-import { getAgentSessionTitles } from './utils/terminalDisplayTitle'
+import { getAgentCopyNames, getAgentSessionTitles } from './utils/terminalDisplayTitle'
 import { resolveViewModeTransition } from './utils/viewModeTransition'
 import {
   resolveSidebarCollapsedAfterWorkspaceViewChange,
@@ -422,6 +422,10 @@ function AppContent(): React.ReactElement {
 
   const agentTitles = useMemo(
     () => getAgentSessionTitles(agentsView.snapshot.sessions, activeWorkspaceId),
+    [activeWorkspaceId, agentsView.snapshot.sessions],
+  )
+  const agentCopyNames = useMemo(
+    () => getAgentCopyNames(agentsView.snapshot.sessions, activeWorkspaceId),
     [activeWorkspaceId, agentsView.snapshot.sessions],
   )
   const focusedAgentTileId = useMemo(() => {
@@ -1609,6 +1613,7 @@ function AppContent(): React.ReactElement {
   const tileMenuItems: MenuItem[] = activeTileMenu
     ? buildTileConfigurationMenuItems({
         tile: activeTileMenu,
+        agentName: agentCopyNames[activeTileMenu.id],
         onEdit: openTileEditor,
         onDuplicate: duplicateTileFromMenu,
         onRefresh: handleRefreshTile,
@@ -2030,6 +2035,7 @@ function AppContent(): React.ReactElement {
                     splitViewState={splitViewState}
                     attentionCounts={terminalAttentionCounts}
                     agentTitles={agentTitles}
+                    agentCopyNames={agentCopyNames}
                     onActivateTile={activateSplitTile}
                     onCloseTile={(panel, tileId) => {
                       void closeTileFromSplitview(panel, tileId)

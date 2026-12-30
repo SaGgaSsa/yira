@@ -1,4 +1,4 @@
-import { Bell, BellOff, CopyPlus, Lock, Pencil, Pin, RefreshCw, LockOpen, X } from 'lucide-react'
+import { Bell, BellOff, Copy, CopyPlus, Lock, Pencil, Pin, RefreshCw, LockOpen, X } from 'lucide-react'
 import type { TileState } from '@shared/types'
 import { isAgentSessionTile } from '@/utils/agentSessionTiles'
 import type { MenuItem } from './ContextMenu'
@@ -6,6 +6,8 @@ import type { MenuItem } from './ContextMenu'
 interface TileConfigurationMenuOptions {
   translate?: (key: string) => string
   tile: TileState
+  /** Name of the agent session in the tile, '' while it has none. Omitted for tiles without an agent. */
+  agentName?: string
   onEdit: (tile: TileState) => void
   onDuplicate?: (tile: TileState) => void
   onPinSession?: (tile: TileState) => void
@@ -29,6 +31,7 @@ function runTileAction(
 
 export function buildTileConfigurationMenuItems({
   tile,
+  agentName,
   onEdit,
   onDuplicate,
   onPinSession,
@@ -61,6 +64,14 @@ export function buildTileConfigurationMenuItems({
           label: label('agentsView.pinSession', 'Keep as agent tile'),
           icon: Pin,
           action: runTileAction(tile, onPinSession, onBeforeAction),
+        }]
+      : []),
+    ...(agentName !== undefined
+      ? [{
+          label: label('ui.copyAgentName', 'Copy agent name'),
+          icon: Copy,
+          disabled: !agentName,
+          action: runTileAction(tile, () => window.electron.clipboard.writeText(agentName), onBeforeAction),
         }]
       : []),
     {
