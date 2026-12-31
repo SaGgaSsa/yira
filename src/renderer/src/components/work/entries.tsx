@@ -123,10 +123,10 @@ export function DecisionActions({ context, decision }: {
   )
 }
 
-export function CreateWorkButton({ context, entry, primary }: {
+export function CreateWorkButton({ context, entry, variant = 'small' }: {
   context: WorkViewContext
   entry: WorkNotDone
-  primary?: boolean
+  variant?: 'primary' | 'secondary' | 'small'
 }): React.ReactElement {
   const { t } = useTranslation()
   const create = () => context.createWorkFrom({
@@ -135,7 +135,7 @@ export function CreateWorkButton({ context, entry, primary }: {
     workspaceIds: context.snapshot.works.find((work) => work.id === entry.workId)?.workspaceIds ?? [],
   })
   return (
-    <button type="button" className={primary ? workButtonClass.primary : workButtonClass.small} onClick={create}>
+    <button type="button" className={workButtonClass[variant]} onClick={create}>
       {t('work.decisions.createWork')}
     </button>
   )

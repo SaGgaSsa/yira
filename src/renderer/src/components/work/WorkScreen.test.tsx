@@ -351,22 +351,87 @@ const decided = {
 }
 const decidedLater = { ...decided, id: 'd2', what: 'Disable the button', createdAt: '2026-12-31T09:00:00.000Z' }
 
-test('reviews decisions one after another beside the table', async () => {
-  const { api, calls } = fakeApi({ ...snapshot, decisions: [decided, decidedLater] })
+test('reviews decisions one after another, each with its whole text', async () => {
+  const second = { ...decidedLater, why: 'Fewer clicks', ifWrong: 'Medium' }
+  const { api, calls } = fakeApi({ ...snapshot, decisions: [decided, second] })
   const view = await mount(api)
   await clickButton('Decisions and discards2')
   assert.match(view.text(), /To review 2All decisions 2Not done 0/)
-  assert.match(view.text(), /WhyIt was thereIf wrongLow/)
+  assert.match(view.text(), /Keep the native dialogWhy: It was thereIf wrong: Low/)
+  assert.match(view.text(), /Disable the buttonWhy: Fewer clicksIf wrong: Medium/)
 
   // The next one is selected after agreeing, so the keyboard can go on.
   await clickButton('Agree')
   assert.deepEqual(calls.pop(), ['acceptDecision', 'd1'])
+  assert.equal(card('d2').getAttribute('aria-current'), 'true')
   await fire('data-work-entry', 'd2', 'keydown', { key: 'a' })
   assert.deepEqual(calls.pop(), ['acceptDecision', 'd2'])
 
-  await fire('aria-label', 'Select “Disable the button”', 'click')
-  await clickButton('Agree with 1')
-  assert.deepEqual(calls, [['acceptDecision', 'd2']])
+  await clickButton('Agree with all')
+  assert.deepEqual(calls, [['acceptDecision', 'd1'], ['acceptDecision', 'd2']])
+  await view.unmount()
+})
+
+const card = (id: string) => Array.from(document.body.getElementsByTagName('li') as ArrayLike<Element>)
+  .find((element) => element.getAttribute('data-work-entry') === id)!
+
+const textareas = () => Array.from(document.body.getElementsByTagName('textarea') as ArrayLike<HTMLTextAreaElement>)
+
+test('typing in the form of a change does not agree with the decision', async () => {
+  const { api, calls } = fakeApi({ ...snapshot, decisions: [decided] })
+  const view = await mount(api)
+  await clickButton('Decisions and discards1')
+  await fire('data-work-entry', 'd1', 'keydown', { key: 'c' })
+  assert.equal(textareas().length, 2)
+
+  textareas()[0].dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key: 'a' }))
+  await flushReact()
+  // Nor does the shortcut on the card while its form is open.
+  await fire('data-work-entry', 'd1', 'keydown', { key: 'a' })
+  assert.deepEqual(calls, [])
+
+  await clickButton('Cancel')
+  await fire('data-work-entry', 'd1', 'keydown', { key: 'a' })
+  assert.deepEqual(calls, [['acceptDecision', 'd1']])
+  await view.unmount()
+})
+
+test('keeps the open form of a card while the selection moves', async () => {
+  const view = await mount(fakeApi({ ...snapshot, decisions: [decided, decidedLater] }).api)
+  await clickButton('Decisions and discards2')
+  await changeDecision('Use our dialog')
+
+  await fire('data-work-entry', 'd1', 'keydown', { key: 'ArrowDown' })
+  assert.equal(card('d2').getAttribute('aria-current'), 'true')
+  assert.equal(textareas().length, 2)
+  assert.equal(textareas()[0].value, 'Use our dialog')
+  await view.unmount()
+})
+
+test('goes from a replaced decision to the one in its place', async () => {
+  const replaced = { ...decidedLater, state: 'replaced' as const, replacedBy: 'd1' }
+  const view = await mount(fakeApi({ ...snapshot, decisions: [{ ...decided, state: 'accepted' }, replaced] }).api)
+  await clickButton('Decisions and discards0')
+  await fire('data-work-entry', 'd2', 'click')
+  assert.equal(card('d2').getAttribute('aria-current'), 'true')
+
+  await clickButton('Keep the native dialog')
+  assert.equal(card('d1').getAttribute('aria-current'), 'true')
+  await view.unmount()
+})
+
+test('shows why something was left out and offers a work for it', async () => {
+  const view = await mount(fakeApi({
+    ...snapshot,
+    notDone: [{
+      id: 'n1', workId: 'w', stage: 'define', what: 'Search by id', reason: 'Not in the first version',
+      resumeWhen: 'Someone asks', author: 'user', createdAt: '',
+    }],
+  }).api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Not done 1')
+  assert.match(view.text(), /Search by idReason: Not in the first versionResume when: Someone asks/)
+  assert.equal(view.buttons('Create work').length, 1)
   await view.unmount()
 })
 
