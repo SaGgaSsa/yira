@@ -39,7 +39,7 @@ export function WorkPendingList({ context, pending, undelivered }: {
       case 'question':
         return {
           title: item.question.text,
-          body: [work?.key, item.question.context, questionSource(item.question)].filter(Boolean).join(' · '),
+          body: [title, item.question.context, questionSource(item.question)].filter(Boolean).join(' · '),
         }
       case 'design':
         return { title: t('work.pending.designTitle', { title }), body: t('work.pending.designBody'), action: 'seeDesign' }

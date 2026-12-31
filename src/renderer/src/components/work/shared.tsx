@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
 import type { WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
+import { SelectMenu } from '../SelectMenu'
 import { requestConfirm, requestPrompt } from '../AppDialogHost'
 import { findLiveSession, undeliveredMessages, type WorkTone } from '@/utils/workView'
 
@@ -35,7 +36,6 @@ export const workButtonClass = {
 }
 
 export const workFieldClass = `w-full rounded-lg border border-border-visible bg-bg-secondary px-3 py-2 text-sm text-text-display disabled:opacity-60 ${focusClass}`
-export const workSelectClass = `max-w-full rounded-full border border-border-visible bg-bg-secondary px-3 py-1.5 text-sm text-text-primary ${focusClass}`
 
 export const workToneClass: Record<WorkTone, string> = {
   accent: 'text-accent',
@@ -102,16 +102,12 @@ export function SessionLauncher({ context, input, label, allowWorktree, primary 
   return (
     <div className="flex flex-wrap items-center gap-2">
       {providers.length > 1 && (
-        <select
-          aria-label={t('work.session.provider')}
-          className={workSelectClass}
+        <SelectMenu
+          ariaLabel={t('work.session.provider')}
           value={provider}
-          onChange={(event) => setChoice(event.target.value as AgentProvider)}
-        >
-          {providers.map((item) => (
-            <option key={item} value={item}>{t(item === 'claude' ? 'agentsView.claude' : 'agentsView.codex')}</option>
-          ))}
-        </select>
+          options={providers.map((item) => ({ value: item, label: t(item === 'claude' ? 'agentsView.claude' : 'agentsView.codex') }))}
+          onChange={setChoice}
+        />
       )}
       {allowWorktree && (
         <label htmlFor={id} className="flex items-center gap-1.5 text-xs text-text-secondary">
@@ -178,7 +174,7 @@ export function UndeliveredMessage({ context, message }: {
     <div className="flex min-w-0 flex-col items-start gap-1.5">
       <h3 className="text-sm font-semibold text-warning">
         {t(message.questionId ? 'work.messages.undeliveredAnswer' : 'work.messages.undelivered')}
-        <span className="ml-2 font-mono text-xs font-normal text-text-secondary">{work?.key}</span>
+        <span className="ml-2 text-xs font-normal text-text-secondary">{work?.title}</span>
       </h3>
       <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-text-secondary">{message.text}</p>
       {findLiveSession(message, context.sessions) ? (

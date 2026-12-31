@@ -59,13 +59,13 @@ function sessionPrompt(language: SupportedLanguage, work: Work, task: WorkTask |
   const title = oneLine(work.title)
   if (language === 'es') {
     const heading = task
-      ? `${task.id}: ${oneLine(task.title)} (trabajo ${work.key}: ${title}; etapa: ${stage})`
-      : `Diseño de ${work.key}: ${title}`
+      ? `${task.id}: ${oneLine(task.title)} (trabajo: ${title}; etapa: ${stage})`
+      : `Diseño: ${title}`
     return `${heading}\nEmpieza llamando a la herramienta work_context y responde en español.`
   }
   const heading = task
-    ? `${task.id}: ${oneLine(task.title)} (work ${work.key}: ${title}; stage: ${stage})`
-    : `Design of ${work.key}: ${title}`
+    ? `${task.id}: ${oneLine(task.title)} (work: ${title}; stage: ${stage})`
+    : `Design: ${title}`
   return `${heading}\nStart by calling the work_context tool, and reply in English.`
 }
 

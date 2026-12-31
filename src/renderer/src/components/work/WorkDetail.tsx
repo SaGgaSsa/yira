@@ -130,7 +130,6 @@ export function WorkDetail({ context, work }: { context: WorkViewContext; work: 
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <BackButton onClick={context.openList} />
-        <span className="font-mono text-xs text-text-secondary">{work.key}</span>
         {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
         {work.phase === 'done' && <span className="text-xs text-success">{t('work.list.closed')}</span>}
         {view === 'progress' && (

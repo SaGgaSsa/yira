@@ -122,7 +122,6 @@ export function WorkLane({ context, work }: { context: WorkViewContext; work: Wo
   return (
     <li className="flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-border-subtle bg-bg-secondary px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-xs text-text-secondary">{work.key}</span>
         <h3 className="min-w-0 break-words text-sm font-semibold text-text-display">{work.title}</h3>
         {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
         <span className="flex-1" />

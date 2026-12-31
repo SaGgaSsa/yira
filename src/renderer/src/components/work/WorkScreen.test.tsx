@@ -9,12 +9,10 @@ import { clickButton, flushReact, installTestDom } from '../../testing/testDom'
 import type { WorkScreenProps } from './WorkScreen'
 
 const document = installTestDom()
-// React reads `select.options`, which this DOM does not have.
-Object.defineProperty(Object.getPrototypeOf(document.createElement('div')), 'options', {
-  configurable: true,
-  get() { return Array.from(this.getElementsByTagName('option')) },
+// The menus measure their button to place the list.
+Object.assign(Object.getPrototypeOf(document.createElement('div')), {
+  getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }),
 })
-
 // The SVG elements of the graph need a style object too.
 const createElementNS = document.createElementNS.bind(document)
 document.createElementNS = (namespace: string, name: string) => {
@@ -196,6 +194,30 @@ async function fire(attribute: string, value: string, type: string, init: Record
   await flushReact()
 }
 
+const options = () => Array.from(document.body.getElementsByTagName('div') as ArrayLike<Element>)
+  .filter((element) => element.getAttribute('role') === 'option')
+
+async function clickOption(label: string): Promise<void> {
+  const option = options().find((element) => element.textContent === label)
+  assert.ok(option, `missing option ${label}`)
+  option.dispatchEvent(new Event('click', { bubbles: true }))
+  await flushReact()
+}
+
+/** @xmldom keeps `type` as an attribute only, and React reads the property to recognise a text field. */
+async function typeIn(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+  Object.assign(field, { type: field.getAttribute('type') || 'text', value })
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushReact()
+}
+
+async function typeSearch(value: string): Promise<void> {
+  const search = Array.from(document.body.getElementsByTagName('input') as ArrayLike<HTMLInputElement>)
+    .find((input) => input.getAttribute('aria-label') === 'Search')
+  assert.ok(search, 'missing search field')
+  await typeIn(search, value)
+}
+
 test('lists an answer that did not reach its session and sends it anyway', async () => {
   const { api, calls } = fakeApi({
     ...snapshot,
@@ -212,6 +234,35 @@ test('lists an answer that did not reach its session and sends it anyway', async
   assert.match(view.text(), /Answer not delivered/)
   await clickButton('Send anyway')
   assert.deepEqual(calls, [['deliverMessage', 'm1']])
+  await view.unmount()
+})
+
+test('chooses workspaces from a menu and starts with the default criteria', async () => {
+  const { api, calls } = fakeApi(snapshot)
+  const many = Array.from({ length: 12 }, (_, index) => ({ id: `ws-${index}`, name: `Project ${index}` }))
+  const view = await mount(api, { workspaces: many })
+  assert.doesNotMatch(view.text(), /CLI(?!-)/)
+  await clickButton('New work')
+  assert.doesNotMatch(view.text(), /Project/)
+
+  await clickButton('Choose workspaces')
+  await typeSearch('project 1')
+  assert.equal(options().length, 3)
+  await clickOption('Project 1')
+  await clickOption('Project 11')
+  assert.match(view.text(), /Project 1Project 11/)
+  await fire('aria-label', 'Remove Project 1', 'click')
+
+  const [title] = Array.from(document.body.getElementsByTagName('input') as ArrayLike<HTMLInputElement>)
+  const [objective] = Array.from(document.body.getElementsByTagName('textarea') as ArrayLike<HTMLTextAreaElement>)
+  await typeIn(title, 'Signup')
+  await typeIn(objective, 'Sign up')
+  await clickButton('Save')
+  assert.equal(calls[0][0], 'createWork')
+  const input = calls[0][1] as { workspaceIds: string[]; criteria: string[] }
+  assert.deepEqual(input.workspaceIds, ['ws-11'])
+  assert.equal(input.criteria.length, 2)
+  assert.match(input.criteria[0], /automated tests pass/)
   await view.unmount()
 })
 

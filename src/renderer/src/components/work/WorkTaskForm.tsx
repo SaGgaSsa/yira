@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WORK_LIMITS, isTaskFinished, type Work } from '@shared/work'
 import { splitLines } from '@/utils/workView'
+import { SelectMenu } from '../SelectMenu'
 import { workButtonClass, workFieldClass, type WorkViewContext } from './shared'
 
 export function WorkTaskForm({ context, work, onClose }: {
@@ -47,12 +48,15 @@ export function WorkTaskForm({ context, work, onClose }: {
         {t('work.task.title')}
         <input className={workFieldClass} value={title} maxLength={WORK_LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
-        {t('work.task.workspace')}
-        <select className={workFieldClass} value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)}>
-          {work.workspaceIds.map((id) => <option key={id} value={id}>{context.workspaceName(id)}</option>)}
-        </select>
-      </label>
+      <div className="flex flex-col items-start gap-1 text-xs text-text-secondary">
+        <span aria-hidden="true">{t('work.task.workspace')}</span>
+        <SelectMenu
+          ariaLabel={t('work.task.workspace')}
+          value={workspaceId}
+          options={work.workspaceIds.map((id) => ({ value: id, label: context.workspaceName(id) }))}
+          onChange={setWorkspaceId}
+        />
+      </div>
       <label className="flex flex-col gap-1 text-xs text-text-secondary">
         {t('work.task.description')}
         <textarea className={workFieldClass} rows={3} value={description} maxLength={WORK_LIMITS.text} onChange={(event) => setDescription(event.target.value)} />

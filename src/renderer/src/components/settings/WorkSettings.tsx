@@ -1,8 +1,9 @@
-import React, { useId } from 'react'
+import React from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentProvider, WorkSettings as WorkSettingsValue } from '@shared/types'
 import { agentProviderDetails } from '../AgentUsageIndicator'
-import { SegmentedControl, SettingRow, SettingsGroup, SwitchRow, settingsFieldClass } from './controls'
+import { SelectMenu } from '../SelectMenu'
+import { SegmentedControl, SettingRow, SettingsGroup, SwitchRow } from './controls'
 
 interface WorkSettingsProps {
   value: WorkSettingsValue
@@ -12,7 +13,6 @@ interface WorkSettingsProps {
 
 export function WorkSettings({ value, enabledProviders, onChange }: WorkSettingsProps): React.ReactElement {
   const { t } = useTranslation()
-  const providerId = useId()
   const provider = value.defaultProvider && enabledProviders.includes(value.defaultProvider) ? value.defaultProvider : ''
 
   return (
@@ -46,19 +46,16 @@ export function WorkSettings({ value, enabledProviders, onChange }: WorkSettings
           <SettingRow
             title={t('work.session.provider')}
             description={t('work.settings.providerHint')}
-            htmlFor={providerId}
             control={(
-              <select
-                id={providerId}
-                className={settingsFieldClass}
+              <SelectMenu<AgentProvider | ''>
+                ariaLabel={t('work.session.provider')}
                 value={provider}
-                onChange={(event) => onChange({ defaultProvider: (event.target.value || null) as AgentProvider | null })}
-              >
-                <option value="">{t('work.settings.providerFirst')}</option>
-                {enabledProviders.map((item) => (
-                  <option key={item} value={item}>{agentProviderDetails[item].label}</option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: t('work.settings.providerFirst') },
+                  ...enabledProviders.map((item) => ({ value: item, label: agentProviderDetails[item].label })),
+                ]}
+                onChange={(next) => onChange({ defaultProvider: next || null })}
+              />
             )}
           />
           <SwitchRow

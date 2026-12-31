@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SelectMenu } from '../SelectMenu'
 import { WORK_LIMITS, workStageOf, type Work } from '@shared/work'
 import { useQuestionSource } from './WorkPendingList'
 import {
@@ -9,7 +10,6 @@ import {
   UndeliveredMessages,
   WorkspaceChip,
   workButtonClass,
-  workSelectClass,
   type WorkViewContext,
 } from './shared'
 
@@ -62,10 +62,13 @@ export function WorkDetailAside({ context, work, onAddTask }: {
         </ul>
         {active && others.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label={t('work.detail.chooseWorkspace')} className={workSelectClass} value={extra} onChange={(event) => setExtra(event.target.value)}>
-              <option value="">{t('work.detail.chooseWorkspace')}</option>
-              {others.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-            </select>
+            <SelectMenu
+              ariaLabel={t('work.detail.workspaces')}
+              placeholder={t('work.detail.chooseWorkspace')}
+              value={extra}
+              options={others.map(({ id, name }) => ({ value: id, label: name }))}
+              onChange={setExtra}
+            />
             <button type="button" className={workButtonClass.secondary} disabled={!extra} onClick={() => { void addWorkspace() }}>
               {t('work.detail.addWorkspace')}
             </button>

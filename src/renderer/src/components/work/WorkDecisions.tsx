@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkDecision, WorkNotDone } from '@shared/work'
 import { entryWorkspaceIds, filterEntries, formatWorkTime, isWorkActive, worksInWorkspace, type WorkFilters } from '@/utils/workView'
+import { SelectMenu } from '../SelectMenu'
 import { CreateWorkButton, DecisionActions } from './entries'
 import { WorkspaceChip, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
 
@@ -14,7 +15,7 @@ function EntryMeta({ context, entry }: {
   const work = context.snapshot.works.find((candidate) => candidate.id === entry.workId)
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-      <span className="font-mono">{entry.taskId ?? work?.key}</span>
+      {entry.taskId ? <span className="font-mono">{entry.taskId}</span> : <span className="min-w-0 break-words">{work?.title}</span>}
       {entryWorkspaceIds(context.snapshot, entry).map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
       <span>{t(`work.stages.${entry.stage}`)}, {formatWorkTime(entry.createdAt)}</span>
     </div>
@@ -72,12 +73,15 @@ function RecordDecision({ context, filters, onClose }: {
       className="flex shrink-0 flex-col gap-3 rounded-lg border border-border-visible bg-bg-secondary p-4"
       onSubmit={(event) => { void submit(event) }}
     >
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
-        {t('work.decisions.work')}
-        <select className={workFieldClass} value={workId} onChange={(event) => setChoice(event.target.value)}>
-          {works.map((work) => <option key={work.id} value={work.id}>{work.title}</option>)}
-        </select>
-      </label>
+      <div className="flex flex-col items-start gap-1 text-xs text-text-secondary">
+        <span aria-hidden="true">{t('work.decisions.work')}</span>
+        <SelectMenu
+          ariaLabel={t('work.decisions.work')}
+          value={workId}
+          options={works.map((work) => ({ value: work.id, label: work.title }))}
+          onChange={setChoice}
+        />
+      </div>
       <label className="flex flex-col gap-1 text-xs text-text-secondary">
         {t('work.decisions.what')}
         <input className={workFieldClass} value={what} onChange={(event) => setWhat(event.target.value)} />
