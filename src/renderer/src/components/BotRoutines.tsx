@@ -21,6 +21,7 @@ import {
   isIntervalValid,
   weekdayKey,
 } from '@/utils/routineSchedule'
+import { SelectMenu } from './SelectMenu'
 import { Switch, settingsCardClass } from './settings/controls'
 
 const BLOCK_CLASS = `${settingsCardClass} px-4 py-4`
@@ -420,24 +421,22 @@ function RoutineEditor({ bot, routine, workspaces, onDone }: RoutineEditorProps)
         </div>
 
         <div>
-          <label htmlFor={`${ids}-workspace`} className="text-xs text-text-secondary">{t('bots.routines.workspace')}</label>
-          <select
-            id={`${ids}-workspace`}
-            className={`${FIELD_CLASS} mt-2`}
-            value={workspaceValid ? workspaceId : ''}
-            disabled={workspaces.length === 0}
-            aria-describedby={workspaces.length === 0 ? `${ids}-workspace-hint` : undefined}
-            onChange={(event) => update({ workspaceId: event.target.value })}
-          >
-            {!workspaceValid && <option value="" disabled>{t('bots.routines.workspaceChoose')}</option>}
-            {workspaces.map((workspace) => (
-              <option key={workspace.id} value={workspace.id}>
-                {workspace.name.trim() || t('bots.workspaceUnnamed')}
-              </option>
-            ))}
-          </select>
+          <span className="text-xs text-text-secondary" aria-hidden="true">{t('bots.routines.workspace')}</span>
+          <div className="mt-2">
+            <SelectMenu
+              ariaLabel={t('bots.routines.workspace')}
+              value={workspaceValid ? workspaceId : ''}
+              placeholder={t('bots.routines.workspaceChoose')}
+              disabled={workspaces.length === 0}
+              options={workspaces.map((workspace) => ({
+                value: workspace.id,
+                label: workspace.name.trim() || t('bots.workspaceUnnamed'),
+              }))}
+              onChange={(next) => update({ workspaceId: next })}
+            />
+          </div>
           {workspaces.length === 0 && (
-            <p id={`${ids}-workspace-hint`} className="mt-2 text-xs text-text-secondary">{t('bots.routines.noWorkspaces')}</p>
+            <p className="mt-2 text-xs text-text-secondary">{t('bots.routines.noWorkspaces')}</p>
           )}
         </div>
       </div>
@@ -539,26 +538,28 @@ function ScheduleFields({ idPrefix, form, intervalValid, onChange }: ScheduleFie
         <div className="mt-3">
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor={`${idPrefix}-every`} className="text-xs text-text-secondary">{t('bots.routines.every')}</label>
-            <input
-              id={`${idPrefix}-every`}
-              type="number"
-              min={1}
-              step={1}
-              className={`${FIELD_CLASS} w-24`}
-              value={form.every}
-              aria-invalid={!intervalValid}
-              aria-describedby={`${idPrefix}-every-help`}
-              onChange={(event) => onChange({ every: event.target.value })}
-            />
-            <select
-              aria-label={t('bots.routines.unit')}
-              className={`${FIELD_CLASS} w-auto`}
+            <div className="w-24">
+              <input
+                id={`${idPrefix}-every`}
+                type="number"
+                min={1}
+                step={1}
+                className={FIELD_CLASS}
+                value={form.every}
+                aria-invalid={!intervalValid}
+                aria-describedby={`${idPrefix}-every-help`}
+                onChange={(event) => onChange({ every: event.target.value })}
+              />
+            </div>
+            <SelectMenu<RoutineForm['unit']>
+              ariaLabel={t('bots.routines.unit')}
               value={form.unit}
-              onChange={(event) => onChange({ unit: event.target.value === 'hours' ? 'hours' : 'minutes' })}
-            >
-              <option value="minutes">{t('bots.routines.unitMinutes')}</option>
-              <option value="hours">{t('bots.routines.unitHours')}</option>
-            </select>
+              options={[
+                { value: 'minutes', label: t('bots.routines.unitMinutes') },
+                { value: 'hours', label: t('bots.routines.unitHours') },
+              ]}
+              onChange={(unit) => onChange({ unit })}
+            />
           </div>
           <p
             id={`${idPrefix}-every-help`}

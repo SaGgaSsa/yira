@@ -163,7 +163,7 @@ function UsageWindow({
           transform="rotate(-90 10 10)"
         />
       </svg>
-      <span className="font-mono text-[11px] leading-none" data-usage-percent="true">
+      <span className="tabular-nums text-[11px] leading-none" data-usage-percent="true">
         {percent === null ? '—' : `${percent}%`}
       </span>
       <span className="text-[10px] leading-none text-text-primary" data-usage-window-label="true">
@@ -221,7 +221,7 @@ export function AgentUsageIndicator({
           ))}
         </span>
       ) : (
-        <span className="font-mono text-text-muted" data-usage-unavailable="true">—</span>
+        <span className="tabular-nums text-text-muted" data-usage-unavailable="true">—</span>
       )}
     </div>
   )

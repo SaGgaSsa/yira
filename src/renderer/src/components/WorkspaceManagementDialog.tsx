@@ -217,7 +217,7 @@ export function WorkspaceManagementDialog({
                       {!isNewDraft && !draft.markedForRemoval && (
                         <div className="mt-4 flex flex-wrap items-center gap-2">
                           <input
-                            className="min-w-[220px] flex-1 rounded-full border border-border-visible bg-bg-primary px-4 py-2 font-mono text-sm text-text-display outline-hidden"
+                            className="min-w-[220px] flex-1 rounded-full border border-border-visible bg-bg-primary px-4 py-2 text-sm text-text-display outline-hidden"
                             value={draft.removalText}
                             onChange={(event) => {
                               const removalText = event.target.value

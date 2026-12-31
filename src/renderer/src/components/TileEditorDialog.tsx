@@ -117,7 +117,7 @@ export function TileEditorDialog({ request, onCancel, onConfirm }: TileEditorDia
                 <CornerDownLeft size={14} className="shrink-0 text-text-secondary" />
                 <input
                   ref={nameInputRef}
-                  className="w-full bg-transparent font-mono text-sm text-text-display outline-hidden"
+                  className="w-full bg-transparent text-sm text-text-display outline-hidden"
                   value={value.label}
                   onChange={(event) => setValue((current) => current ? { ...current, label: event.target.value } : current)}
             placeholder={t('tile.untitled')}

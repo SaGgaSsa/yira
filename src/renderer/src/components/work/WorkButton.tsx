@@ -36,7 +36,7 @@ export function WorkButton({ api, sessions, active, onClick }: WorkButtonProps):
     >
       <ClipboardList size={14} />
       {pending > 0 && (
-        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 font-mono text-[10px] leading-none text-black">
+        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 tabular-nums text-[10px] leading-none text-black">
           {pending > 99 ? '99+' : pending}
         </span>
       )}

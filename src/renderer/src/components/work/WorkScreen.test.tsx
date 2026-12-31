@@ -312,6 +312,39 @@ test('shows the progress graph, follows a selected task and clears it with Escap
   await again.unmount()
 })
 
+test('shows the evidence of the only task under the graph, and lets the user finish the work', async () => {
+  const done: WorkTask = {
+    ...task, stage: 'done', evidence: [{ criterion: 'Tested', evidence: 'npm test: 12 pass' }],
+    rounds: [{ stage: 'test', passed: true, note: '', at: '' }],
+  }
+  const { api } = fakeApi({ ...snapshot, tasks: [done], questions: [] })
+  const view = await mount(api, { initialWorkId: 'w' })
+  await clickButton('Progress')
+  assert.match(view.text(), /Criteria and evidenceTestednpm test: 12 pass/)
+  assert.match(view.text(), /ChecksPassed Test\./)
+  assert.equal(view.buttons('Mark as done').length, 1)
+
+  await fire('aria-label', 'Clear selection', 'click')
+  assert.doesNotMatch(view.text(), /npm test: 12 pass/)
+  assert.match(view.text(), /1 task/)
+  await clickButton('Stages')
+  await view.unmount()
+})
+
+test('records a decision only while there is a work in progress', async () => {
+  const active = await mount(fakeApi(snapshot).api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Record decision')
+  assert.equal(active.buttons('Customer signup').length, 1)
+  await active.unmount()
+
+  const finished = await mount(fakeApi({ ...snapshot, works: [{ ...work, phase: 'done' }], questions: [] }).api)
+  await clickButton('Decisions and discards0')
+  assert.equal(finished.buttons('Record decision').length, 0)
+  assert.match(finished.text(), /while there is a work in progress/)
+  await finished.unmount()
+})
+
 test('starts from the defaults chosen in Settings', async () => {
   const { api, calls } = fakeApi(snapshot)
   const defaults = { defaultFlow: 'short', defaultProvider: 'codex', worktree: true } as const

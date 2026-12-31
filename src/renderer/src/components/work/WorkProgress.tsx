@@ -13,7 +13,7 @@ import {
 import { chainOf } from '@/utils/workGraphAnalysis'
 import { taskStatus, type WorkTaskStatus, type WorkTone } from '@/utils/workView'
 import { workToneClass, type WorkViewContext } from './shared'
-import { WorkProgressAside } from './WorkProgressAside'
+import { WorkProgressPanel } from './WorkProgressPanel'
 
 const BORDER: Record<WorkTone, string> = {
   accent: 'border-accent/60',
@@ -155,17 +155,19 @@ function Legend({ short }: { short: boolean }): React.ReactElement {
   )
 }
 
-/** Tasks of a work as a graph: one lane per workspace, columns by dependency. */
+/** Tasks of a work as a graph, one lane per workspace and columns by dependency, over the detail of the selected one. */
 export function WorkProgress({ context, work, header }: {
   context: WorkViewContext
   work: Work
   header: React.ReactNode
 }): React.ReactElement {
   const { t } = useTranslation()
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
+  // With a single task there is nothing to choose from.
+  const [selectedId, setSelectedId] = useState<string | null>(tasks.length === 1 ? tasks[0].id : null)
   const graph = buildWorkGraph(
     work.workspaceIds,
-    context.snapshot.tasks.filter((task) => task.workId === work.id),
+    tasks,
     work.phase === 'tasks'
       ? context.snapshot.questions.filter((question) => question.workId === work.id && question.answer === undefined)
       : [],
@@ -185,8 +187,9 @@ export function WorkProgress({ context, work, header }: {
       }}
     >
       {header}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @3xl:flex-row @3xl:overflow-hidden">
-        <div className="flex h-[440px] min-w-0 shrink-0 flex-col @3xl:h-auto @3xl:flex-1 @3xl:shrink">
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* As tall as the graph, up to half of the page; the panel takes the rest. */}
+        <div className="flex max-h-1/2 min-w-0 shrink-0 flex-col">
           <div role="group" aria-label={t('work.progress.graphLabel')} className="min-h-0 flex-1 overflow-auto px-6 py-3">
             <div className="relative" style={{ width: graph.width, height: graph.height }}>
               {graph.lanes.map((lane) => {
@@ -242,7 +245,7 @@ export function WorkProgress({ context, work, header }: {
           </div>
           <Legend short={work.flow === 'short'} />
         </div>
-        <WorkProgressAside context={context} work={work} graph={graph} selected={selected} onClear={() => setSelectedId(null)} />
+        <WorkProgressPanel context={context} work={work} graph={graph} selected={selected} onClear={() => setSelectedId(null)} />
       </div>
     </div>
   )

@@ -116,7 +116,7 @@ export function ZenSummaryDialog({
                       <span className="block truncate text-sm text-text-display">
                         {`${providerLabel} · ${eventLabel}`}
                       </span>
-                      <span className="mt-0.5 block truncate font-mono text-[10px] text-text-secondary">
+                      <span className="mt-0.5 block truncate tabular-nums text-[10px] text-text-secondary">
                         {name ? `${name} · ${timeLabel}` : timeLabel}
                       </span>
                     </span>

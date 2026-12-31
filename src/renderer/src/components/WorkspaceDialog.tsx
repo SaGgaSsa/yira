@@ -418,7 +418,7 @@ export function WorkspaceDialog({ request, onCancel, onConfirm, allowCustomScrip
                   <span className="nd-label mb-2 block text-text-secondary">{t('workspace.workspaceName')}</span>
                   <input
                     ref={nameInputRef}
-                    className="w-full rounded-full border border-border-visible bg-bg-primary px-4 py-3 font-mono text-sm text-text-display outline-hidden"
+                    className="w-full rounded-full border border-border-visible bg-bg-primary px-4 py-3 text-sm text-text-display outline-hidden"
                     value={value.name}
                     onChange={(event) => setValue((current) => current ? { ...current, name: event.target.value } : current)}
                     placeholder={t('workspace.workspaceName')}
@@ -688,7 +688,7 @@ export function WorkspaceDialog({ request, onCancel, onConfirm, allowCustomScrip
                       <label className="block min-w-0">
                         <span className="nd-label mb-2 block text-text-secondary">{t('workspace.customScriptName')}</span>
                         <input
-                          className="w-full rounded-md border border-border-visible bg-bg-secondary px-3 py-2 font-mono text-sm text-text-display outline-hidden"
+                          className="w-full rounded-md border border-border-visible bg-bg-secondary px-3 py-2 text-sm text-text-display outline-hidden"
                           value={script.name}
                           onChange={(event) => updateCustomScript(script.id, { name: event.target.value })}
                           placeholder={t('workspace.customScriptNamePlaceholder')}

@@ -461,7 +461,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
               <label htmlFor={`${ids}-role`} className="text-sm text-text-display">{t('bots.role')}</label>
               <textarea
                 id={`${ids}-role`}
-                className={`${FIELD_CLASS} mt-3 min-h-64 resize-y font-mono @4xl:min-h-72`}
+                className={`${FIELD_CLASS} mt-3 min-h-64 resize-y @4xl:min-h-72`}
                 value={form.role}
                 maxLength={BOT_ROLE_MAX_LENGTH}
                 placeholder={t('bots.rolePlaceholder')}

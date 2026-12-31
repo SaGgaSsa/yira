@@ -169,7 +169,7 @@ function Keycap({ children }: { children: React.ReactNode }): React.ReactElement
 
 function LastUsedBadge({ label }: { label: string }): React.ReactElement {
   return (
-    <span className="shrink-0 rounded-sm border border-accent px-1.5 py-0.5 font-mono text-[10.5px] text-accent">
+    <span className="shrink-0 rounded-sm border border-accent px-1.5 py-0.5 text-[10.5px] text-accent">
       {label}
     </span>
   )
@@ -629,7 +629,7 @@ export function CommandPalette({
       return (
         <div className="ml-2 flex shrink-0 items-center gap-2">
           {lastUsed && <LastUsedBadge label={t('commandPalette.lastUsed')} />}
-          <span className="font-mono text-[11px] text-text-secondary">
+          <span className="tabular-nums text-[11px] text-text-secondary">
             {formatActivityElapsed(item.session.startedAt, now)}
           </span>
         </div>
@@ -639,20 +639,20 @@ export function CommandPalette({
       return (
         <div className="ml-2 flex shrink-0 items-center gap-2">
           {lastUsed && <LastUsedBadge label={t('commandPalette.lastUsed')} />}
-          <span className="font-mono text-[11px] text-text-secondary">{newSessionDetail}</span>
+          <span className="text-[11px] text-text-secondary">{newSessionDetail}</span>
           <Keycap>{newSessionShortcut}</Keycap>
         </div>
       )
     }
     if (item.kind === 'new-session-prompt') {
-      return <span className="ml-2 shrink-0 font-mono text-[11px] text-text-secondary">{newSessionDetail}</span>
+      return <span className="ml-2 shrink-0 text-[11px] text-text-secondary">{newSessionDetail}</span>
     }
     if (item.kind === 'workspace') {
       return (
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {lastUsed && <LastUsedBadge label={t('commandPalette.lastUsed')} />}
           {item.workspace.id === activeWorkspaceId && (
-            <span className="font-mono text-[11px] text-text-secondary">{t('commandPalette.current')}</span>
+            <span className="text-[11px] text-text-secondary">{t('commandPalette.current')}</span>
           )}
         </div>
       )
@@ -672,7 +672,7 @@ export function CommandPalette({
         {item.action.shortcut
           ? <Keycap>{item.action.shortcut}</Keycap>
           : item.action.detail
-            ? <span className="font-mono text-[11px] text-text-secondary">{item.action.detail}</span>
+            ? <span className="text-[11px] text-text-secondary">{item.action.detail}</span>
             : null}
       </div>
     )
@@ -686,7 +686,7 @@ export function CommandPalette({
           <div className={`truncate text-[13.5px] leading-5${item.session.unseen ? ' font-medium' : ''}`}>
             <HighlightedLabel label={sessionLabel(item.session)} ranges={match?.ranges ?? []} />
           </div>
-          <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-text-secondary">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-text-secondary">
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-[2px]"
               style={{ backgroundColor: providerColor(item.session.provider) }}
@@ -765,7 +765,7 @@ export function CommandPalette({
         role="option"
         aria-selected={selected}
         data-command-palette-more="true"
-        className={`flex h-8 w-full cursor-pointer items-center rounded-lg pl-[38px] font-mono text-[11px] text-text-secondary transition-colors ${
+        className={`flex h-8 w-full cursor-pointer items-center rounded-lg pl-[38px] tabular-nums text-[11px] text-text-secondary transition-colors ${
           selected ? 'bg-accent-subtle' : 'hover:bg-hover-bg'
         }`}
         onMouseEnter={() => setSelectedKey('more:active')}
@@ -884,7 +884,7 @@ export function CommandPalette({
                     {action.shortcut
                       ? <Keycap>{action.shortcut}</Keycap>
                       : action.detail
-                        ? <span className="shrink-0 font-mono text-[11px] text-text-secondary">{action.detail}</span>
+                        ? <span className="shrink-0 text-[11px] text-text-secondary">{action.detail}</span>
                         : null}
                   </div>
                 )

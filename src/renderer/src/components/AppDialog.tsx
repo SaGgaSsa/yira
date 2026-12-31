@@ -137,7 +137,7 @@ export function AppDialog({ request, onCancel, onConfirm }: AppDialogProps): Rea
                 <CornerDownLeft size={14} className="shrink-0 text-text-secondary" />
                 <input
                   ref={inputRef}
-                  className="w-full bg-transparent font-mono text-sm text-text-display outline-hidden"
+                  className="w-full bg-transparent text-sm text-text-display outline-hidden"
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
                   placeholder={request.placeholder}

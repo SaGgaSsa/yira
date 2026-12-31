@@ -11,10 +11,6 @@ import { clickButton, flushReact, installTestDom, pressKey, TestEvent, typeInput
 type AnyRecord = Record<PropertyKey, any>
 
 const document = installTestDom()
-// React selects the option of a `<select>` through this list.
-Object.defineProperty(Object.getPrototypeOf(document.createElement('select')), 'options', {
-  get(this: AnyRecord) { return this.getElementsByTagName('option') },
-})
 await initializeI18n('en')
 
 function botFixture(id: string, name: string): BotDefinition {

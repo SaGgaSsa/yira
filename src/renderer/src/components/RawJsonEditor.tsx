@@ -47,7 +47,7 @@ export function RawJsonEditor({ open, workspaceId, workspaceType, state, onClose
           <div>
       <div className="nd-label text-text-secondary">{t('ui.rawState')}</div>
             <h2 className="mt-2 text-xl text-text-display">{workspaceType === 'grid' ? 'Grid JSON' : 'Canvas JSON'}</h2>
-            <p className="nd-caption mt-2 text-text-secondary">{workspaceId}</p>
+            <p className="nd-caption font-mono mt-2 text-text-secondary">{workspaceId}</p>
           </div>
           <button
             className="flex h-10 w-10 items-center justify-center rounded-full border border-border-visible text-text-secondary transition-colors hover:text-text-display"

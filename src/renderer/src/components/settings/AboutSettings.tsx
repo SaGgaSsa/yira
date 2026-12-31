@@ -91,9 +91,9 @@ export function AboutSettings({
           title={t('settings.currentVersion')}
           description={(
             <>
-              <div className="font-mono">v{currentVersion}</div>
+              <div className="tabular-nums">v{currentVersion}</div>
               {availableVersion && availableVersion !== currentVersion && (
-                <div className="font-mono">{t('settings.latestFound', { version: availableVersion })}</div>
+                <div className="tabular-nums">{t('settings.latestFound', { version: availableVersion })}</div>
               )}
             </>
           )}
