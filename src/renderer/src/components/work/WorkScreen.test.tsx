@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import React from 'react'
+import { EMPTY_WORK_SNAPSHOT, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
+import type { WorkApi } from '@shared/workApi'
+import { initializeI18n } from '../../i18n'
+import { clickButton, flushReact, installTestDom } from '../../testing/testDom'
+import type { WorkScreenProps } from './WorkScreen'
+
+const document = installTestDom()
+// React reads `select.options`, which this DOM does not have.
+Object.defineProperty(Object.getPrototypeOf(document.createElement('div')), 'options', {
+  configurable: true,
+  get() { return Array.from(this.getElementsByTagName('option')) },
+})
+
+// The SVG elements of the graph need a style object too.
+const createElementNS = document.createElementNS.bind(document)
+document.createElementNS = (namespace: string, name: string) => {
+  const element = createElementNS(namespace, name)
+  element.style = { setProperty: (property: string, value: string) => { element.style[property] = value } }
+  return element
+}
+
+await initializeI18n('en')
+
+const ReactDOM = await import('react-dom/client')
+const { AppDialogHost } = await import('../AppDialogHost')
+const { WorkScreen } = await import('./WorkScreen')
+
+const workspaces = [{ id: 'legacy', name: 'legacy' }, { id: 'web', name: 'web' }]
+
+const work: Work = {
+  id: 'w', key: 'CLI', title: 'Customer signup', objective: 'Sign customers up', criteria: ['Works'],
+  workspaceIds: ['legacy'], flow: 'short', phase: 'tasks', createdAt: '', updatedAt: '',
+  design: { status: 'pending', summary: '', contract: '', tasks: [], missingWorkspaces: [] },
+}
+
+const task: WorkTask = {
+  id: 'CLI-1', workId: 'w', workspaceId: 'legacy', title: 'Rules', description: '', criteria: ['Tested'],
+  dependsOn: [], stage: 'implement', evidence: [], rounds: [], failedRounds: 0, createdAt: '', updatedAt: '',
+}
+
+const snapshot: WorkSnapshot = {
+  ...EMPTY_WORK_SNAPSHOT,
+  works: [work],
+  tasks: [task, { ...task, id: 'CLI-2', title: 'Endpoint', dependsOn: ['CLI-1'] }],
+  questions: [{
+    id: 'P1', workId: 'w', stage: 'implement', text: 'Repeated id?', context: '', options: ['Reject', 'Warn'],
+    recommended: 'Reject', createdAt: '', taskIds: ['CLI-1'],
+  }],
+}
+
+function fakeApi(data: WorkSnapshot, failure?: string) {
+  const calls: unknown[][] = []
+  const record = (name: string) => async (...args: unknown[]) => {
+    calls.push([name, ...args])
+    if (failure) throw new Error(failure)
+    return { workspaceId: 'legacy', tileId: 'tile-1', provider: 'claude' }
+  }
+  const api = new Proxy({} as Record<string, unknown>, {
+    get: (target, name: string) => {
+      if (name === 'snapshot') return async () => data
+      if (name === 'onChanged') return () => () => undefined
+      return target[name] ??= record(name)
+    },
+  }) as unknown as WorkApi
+  return { api, calls }
+}
+
+async function mount(api: WorkApi, props: Partial<WorkScreenProps> = {}) {
+  const container = document.createElement('div') as HTMLElement
+  document.body.appendChild(container as never)
+  const root = ReactDOM.createRoot(container)
+  root.render(
+    <>
+      <WorkScreen
+        api={api}
+        workspaces={workspaces}
+        sessions={[]}
+        providers={['claude']}
+        onOpenSession={() => undefined}
+        {...props}
+      />
+      <AppDialogHost />
+    </>,
+  )
+  await flushReact()
+  return {
+    text: () => container.textContent ?? '',
+    buttons: (label: string) => Array.from(container.getElementsByTagName('button'))
+      .filter((button) => button.textContent === label),
+    unmount: async () => {
+      root.unmount()
+      container.parentNode?.removeChild(container)
+      await flushReact()
+    },
+  }
+}
+
+test('explains what a work is when there is none', async () => {
+  const view = await mount(fakeApi(EMPTY_WORK_SNAPSHOT).api)
+  assert.match(view.text(), /split into stages and tasks/)
+  assert.equal(view.buttons('New work').length, 2)
+
+  await clickButton('New work')
+  assert.match(view.text(), /Who does each stage/)
+  assert.match(view.text(), /Add a title\./)
+  await view.unmount()
+})
+
+test('lists what waits for the user and the stage columns, and answers a question', async () => {
+  const { api, calls } = fakeApi(snapshot)
+  const view = await mount(api)
+
+  assert.match(view.text(), /1 waiting for you/)
+  assert.match(view.text(), /Blocks CLI-1 in legacy\./)
+  assert.match(view.text(), /Not applicable/)
+  assert.match(view.text(), /Later: CLI-2, waits for CLI-1/)
+
+  await clickButton('Reject(recommended)')
+  assert.deepEqual(calls, [['answerQuestion', 'P1', 'Reject']])
+  await view.unmount()
+})
+
+test('shows a failed action until it is closed', async () => {
+  const view = await mount(fakeApi(snapshot, 'Question already answered').api)
+  await clickButton('Warn')
+  assert.match(view.text(), /Question already answered/)
+
+  const dismiss = Array.from(document.body.getElementsByTagName('button') as ArrayLike<Element>)
+    .find((button) => button.getAttribute('aria-label') === 'Dismiss error')!
+  dismiss.dispatchEvent(new Event('click', { bubbles: true }))
+  await flushReact()
+  assert.doesNotMatch(view.text(), /Question already answered/)
+  await view.unmount()
+})
+
+test('opens an agent for a task and goes to its session, but not for a blocked one', async () => {
+  const { api, calls } = fakeApi(snapshot)
+  const opened: string[][] = []
+  const view = await mount(api, { initialWorkId: 'w', onOpenSession: (...args) => opened.push(args) })
+
+  assert.match(view.text(), /Waits for CLI-1/)
+  assert.equal(view.buttons('Open agent').length, 1)
+  await clickButton('Open agent')
+  assert.deepEqual(calls, [['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'claude' }]])
+  assert.deepEqual(opened, [['legacy', 'tile-1']])
+  await view.unmount()
+})
+
+test('records a passed check and asks for a note to send a task back', async () => {
+  const { api, calls } = fakeApi({ ...snapshot, questions: [], tasks: [{ ...task, stage: 'test' }] })
+  const view = await mount(api, { initialWorkId: 'w' })
+
+  await clickButton('Passed')
+  assert.deepEqual(calls.pop(), ['recordTaskResult', 'CLI-1', { passed: true, note: '' }])
+
+  await clickButton('Implement again')
+  assert.match(document.body.textContent, /What failed\?/)
+  assert.equal(calls.length, 0)
+  await clickButton('Cancel')
+  assert.equal(calls.length, 0)
+  await view.unmount()
+})
+
+test('does not approve a design while a missing workspace is undecided', async () => {
+  const design: Work = {
+    ...work,
+    flow: 'full',
+    phase: 'design',
+    design: {
+      status: 'submitted', summary: 'Summary', contract: 'POST /customers',
+      tasks: [{ number: 1, workspaceId: 'legacy', title: 'Rules', description: '', criteria: [], dependsOn: [] }],
+      missingWorkspaces: [{ workspaceId: 'web', reason: 'The form lives there' }],
+    },
+  }
+  const { api, calls } = fakeApi({ ...EMPTY_WORK_SNAPSHOT, works: [design] })
+  const view = await mount(api, { initialWorkId: 'w' })
+
+  assert.match(view.text(), /First decide what to do with the missing workspaces\./)
+  assert.ok(view.buttons('Approve design')[0].hasAttribute('disabled'))
+  await clickButton('Add web')
+  assert.deepEqual(calls, [['resolveMissingWorkspace', 'w', 'web', 'added']])
+  await view.unmount()
+})
+
+/** Fires an event on the first element with that attribute value. */
+async function fire(attribute: string, value: string, type: string, init: Record<string, unknown> = {}): Promise<void> {
+  const element = Array.from(document.body.getElementsByTagName('*') as ArrayLike<Element>)
+    .find((candidate) => candidate.getAttribute(attribute) === value)
+  assert.ok(element, `missing ${attribute}=${value}`)
+  element.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), init))
+  await flushReact()
+}
+
+test('lists an answer that did not reach its session and sends it anyway', async () => {
+  const { api, calls } = fakeApi({
+    ...snapshot,
+    questions: [],
+    messages: [{ id: 'm1', workspaceId: 'legacy', tileId: 'tile-1', workId: 'w', questionId: 'P1', text: 'Reject', createdAt: '' }],
+  })
+  const session = {
+    sessionId: 's', tileId: 'tile-1', workspaceId: 'legacy', provider: 'claude' as const, status: 'done' as const,
+    startedAt: '', lastActivityAt: '',
+  }
+  const view = await mount(api, { sessions: [session] })
+
+  assert.match(view.text(), /1 waiting for you/)
+  assert.match(view.text(), /Answer not delivered/)
+  await clickButton('Send anyway')
+  assert.deepEqual(calls, [['deliverMessage', 'm1']])
+  await view.unmount()
+})
+
+test('fills a new work from something left undone', async () => {
+  const { api, calls } = fakeApi({
+    ...snapshot,
+    notDone: [{
+      id: 'n1', workId: 'w', stage: 'define', what: 'Search by id', reason: 'Not in the first version',
+      resumeWhen: 'Someone asks', author: 'user', createdAt: '',
+    }],
+  })
+  const view = await mount(api, { initialWorkId: 'w' })
+
+  await clickButton('Create work')
+  const fields = Array.from(document.body.getElementsByTagName('textarea') as ArrayLike<HTMLTextAreaElement>)
+  assert.equal(fields[0].defaultValue, 'Search by id\n\nNot in the first version')
+  assert.match(view.text(), /New work/)
+  await clickButton('Save')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], 'createWork')
+  await view.unmount()
+})
+
+test('shows the progress graph, follows a selected task and clears it with Escape', async () => {
+  const { api } = fakeApi(snapshot)
+  const view = await mount(api, { initialWorkId: 'w' })
+  await clickButton('Progress')
+
+  assert.match(view.text(), /Unblocks the most/)
+  assert.match(view.text(), /Blocks CLI-1\. Waiting behind: CLI-2\./)
+  assert.match(view.text(), /Longest pathCLI-1 → CLI-2/)
+
+  await fire('data-work-node', 'CLI-2', 'click')
+  assert.match(view.text(), /Clear selection/)
+  assert.match(view.text(), /Available when CLI-1 finish\./)
+  assert.ok(view.buttons('Open agent')[0].hasAttribute('disabled'))
+
+  await fire('data-work-node', 'CLI-2', 'keydown', { key: 'Escape' })
+  assert.doesNotMatch(view.text(), /Clear selection/)
+  await view.unmount()
+
+  // The chosen view is kept for the next work that opens.
+  const again = await mount(api, { initialWorkId: 'w' })
+  assert.match(again.text(), /Unblocks the most/)
+  await clickButton('Stages')
+  assert.doesNotMatch(again.text(), /Unblocks the most/)
+  await again.unmount()
+})

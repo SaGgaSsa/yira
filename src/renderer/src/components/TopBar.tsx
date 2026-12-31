@@ -2,12 +2,14 @@ import React from 'react'
 import { Settings, Grid3x3, LayoutGrid, Columns2, PanelLeft, PanelRight, SquareSplitHorizontal, SquareSplitVertical, Activity, RectangleVertical } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentProvider, AgentUsageSnapshot, SplitOrientation, ViewMode, WorkspaceConfig, WorkspaceType } from '@shared/types'
+import type { WorkApi } from '@shared/workApi'
 import type { MainView } from '../utils/layoutState'
 import { AgentUsageIndicator } from './AgentUsageIndicator'
 import { WorkspaceRunControl } from './WorkspaceRunControl'
 import { TileLauncher, type TileLauncherProps } from './TileLauncher'
 import { WorkspaceSwitcher, type WorkspaceSwitcherProps } from './WorkspaceSwitcher'
 import { ZenTimerControl } from './ZenTimerControl'
+import { WorkButton } from './work/WorkButton'
 import { useSettingsStore } from '@/store/settingsStore'
 
 interface TopBarProps {
@@ -26,6 +28,8 @@ interface TopBarProps {
   onToggleSidebar: () => void
   mainView: MainView
   onToggleActivity: () => void
+  workApi: WorkApi
+  onToggleWork: () => void
   /** Focus view limits terminals to the reading column. */
   readingMode: boolean
   agentProvider?: AgentProvider
@@ -90,6 +94,8 @@ export function TopBar({
   onToggleSidebar,
   mainView,
   onToggleActivity,
+  workApi,
+  onToggleWork,
   readingMode,
   agentProvider,
   agentUsage,
@@ -110,11 +116,13 @@ export function TopBar({
   const SplitIcon = splitOrientation === 'horizontal' ? SquareSplitVertical : SquareSplitHorizontal
   const isGridWorkspace = workspaceType === 'grid'
   const activityOpen = mainView === 'activity'
+  const workOpen = mainView === 'work'
   const homeOpen = mainView === 'home'
-  // With Activity or Home on top, no view button is selected and the tile controls are hidden.
+  // With Activity, Work or Home on top, no view button is selected and the tile controls are hidden.
   const overlayOpen = mainView !== 'workspace'
   const focusActive = !overlayOpen && viewMode === 'fullview'
   const FocusIcon = readingMode ? RectangleVertical : Columns2
+  const workButton = <WorkButton api={workApi} sessions={workspaceSwitcher.sessions} active={workOpen} onClick={onToggleWork} />
   const settingsButton = (
     <button
       className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display"
@@ -128,13 +136,18 @@ export function TopBar({
 
   return (
     <header className="window-titlebar nd-panel relative flex shrink-0 items-center border-x-0 border-t-0">
-      {/* Settings stay reachable before any workspace is open. */}
-      {!hasWorkspace && <div className="ml-auto flex items-center">{settingsButton}</div>}
+      {/* Work spans workspaces, so it and Settings stay reachable before any is open. */}
+      {!hasWorkspace && (
+        <>
+          {workButton}
+          <div className="ml-auto flex items-center">{settingsButton}</div>
+        </>
+      )}
       {hasWorkspace && (
         <>
           <div className="flex max-w-[calc(50%-16rem)] items-center gap-1 overflow-hidden">
             <button
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display"
+              className="inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display"
               onClick={onToggleSidebar}
               title={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
               aria-label={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
@@ -142,7 +155,7 @@ export function TopBar({
               <PanelLeft size={14} />
             </button>
             <button
-              className={`relative inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+              className={`relative inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md transition-colors ${
                 activityOpen
                   ? 'bg-text-primary text-text-inverse'
                   : 'text-text-secondary hover:bg-hover-bg hover:text-text-primary'
@@ -154,6 +167,7 @@ export function TopBar({
             >
               <Activity size={14} />
             </button>
+            {workButton}
             {agentProvider && agents[agentProvider]?.enabled && <AgentUsageIndicator provider={agentProvider} snapshot={agentUsage?.[agentProvider]} />}
           </div>
 
@@ -229,7 +243,7 @@ export function TopBar({
             )}
 
             {/* Scripts belong to the active workspace, so the control stays available in Agents View. */}
-            {workspaceId && !activityOpen && (
+            {workspaceId && !activityOpen && !workOpen && (
               <WorkspaceRunControl
                 workspaceId={workspaceId}
                 workspaceName={workspaceName}
@@ -239,7 +253,7 @@ export function TopBar({
               />
             )}
 
-            {hasWorkspacePanel && !activityOpen && !homeOpen && (
+            {hasWorkspacePanel && !overlayOpen && (
               <button
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display ${workspacePanelOpen ? 'text-text-display' : ''}`}
                 onClick={onToggleWorkspacePanel}

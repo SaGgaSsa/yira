@@ -1,4 +1,5 @@
 import type { SupportedLanguage } from './language'
+import { workTexts } from './workTexts'
 
 const en = {
   common: {
@@ -75,6 +76,8 @@ const en = {
     workingCount_one: '{{count}} working',
     workingCount_other: '{{count}} working',
   },
+  // The Work view is in English in every language, by choice.
+  work: workTexts,
   activity: {
     activity: 'Activity',
     openWorkspace: 'Open workspace',
@@ -1211,6 +1214,8 @@ const es: typeof en = {
     workingCount_one: '{{count}} trabajando',
     workingCount_other: '{{count}} trabajando',
   },
+  // The Work view is in English in every language, by choice.
+  work: workTexts,
   activity: {
     activity: 'Actividad',
     openWorkspace: 'Abrir espacio de trabajo',

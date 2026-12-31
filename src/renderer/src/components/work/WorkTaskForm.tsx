@@ -1,0 +1,90 @@
+import React, { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { WORK_LIMITS, isTaskFinished, type Work } from '@shared/work'
+import { splitLines } from '@/utils/workView'
+import { workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+
+export function WorkTaskForm({ context, work, onClose }: {
+  context: WorkViewContext
+  work: Work
+  onClose: () => void
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const [workspaceId, setWorkspaceId] = useState(work.workspaceIds[0] ?? '')
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [criteria, setCriteria] = useState('')
+  const [dependsOn, setDependsOn] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  const candidates = context.snapshot.tasks.filter((task) => task.workId === work.id && !isTaskFinished(task))
+
+  const complete = Boolean(title.trim() && workspaceId) && splitLines(criteria).length > 0
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (saving || !complete) return
+    setSaving(true)
+    const created = await context.run(() => context.api.createTask({
+      workId: work.id,
+      workspaceId,
+      title: title.trim(),
+      description: description.trim(),
+      criteria: splitLines(criteria),
+      dependsOn,
+    }))
+    setSaving(false)
+    if (created) onClose()
+  }
+
+  return (
+    <form
+      aria-label={t('work.task.newTitle')}
+      className="flex shrink-0 flex-col gap-3 rounded-lg border border-border-visible bg-bg-secondary p-4"
+      onSubmit={(event) => { void submit(event) }}
+    >
+      <h2 className="text-sm font-semibold text-text-display">{t('work.task.newTitle')}</h2>
+      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+        {t('work.task.title')}
+        <input className={workFieldClass} value={title} maxLength={WORK_LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+        {t('work.task.workspace')}
+        <select className={workFieldClass} value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)}>
+          {work.workspaceIds.map((id) => <option key={id} value={id}>{context.workspaceName(id)}</option>)}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+        {t('work.task.description')}
+        <textarea className={workFieldClass} rows={3} value={description} maxLength={WORK_LIMITS.text} onChange={(event) => setDescription(event.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+        {t('work.task.criteria')} ({t('work.task.criteriaHint')})
+        <textarea className={workFieldClass} rows={3} value={criteria} onChange={(event) => setCriteria(event.target.value)} />
+      </label>
+      {candidates.length > 0 && (
+        <fieldset className="flex flex-col gap-1 text-xs text-text-primary">
+          <legend className="mb-1 text-text-secondary">{t('work.task.dependsOn')}</legend>
+          {candidates.map((task) => (
+            <label key={task.id} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={dependsOn.includes(task.id)}
+                onChange={(event) => {
+                  const { checked } = event.target
+                  setDependsOn((current) => checked ? [...current, task.id] : current.filter((id) => id !== task.id))
+                }}
+              />
+              <span className="min-w-0 break-words">{task.id}: {task.title}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <div className="flex justify-end gap-2">
+        <button type="button" className={workButtonClass.secondary} onClick={onClose}>{t('work.task.cancel')}</button>
+        <button type="submit" className={workButtonClass.primary} disabled={saving || !complete}>
+          {t('work.task.create')}
+        </button>
+      </div>
+    </form>
+  )
+}
