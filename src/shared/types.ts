@@ -937,60 +937,6 @@ export type FilePreviewAssetResult =
   | { status: 'unsupported'; reason: string }
   | { status: 'missing' }
 
-// ─── Board ─────────────────────────────────────────────────────────────────
-
-export type BoardStatus = 'backlog' | 'ready' | 'in_progress' | 'review' | 'done'
-export type BoardActor = 'human' | 'mcp'
-
-export interface BoardNote {
-  id: string
-  actor: BoardActor
-  body: string
-  createdAt: string
-  sessionId?: string
-}
-
-export type BoardEventType = 'created' | 'updated' | 'status_changed' | 'note_added' | 'metadata_enriched'
-
-export interface BoardEvent {
-  id: string
-  type: BoardEventType
-  actor: BoardActor
-  timestamp: string
-  fromStatus?: BoardStatus
-  toStatus?: BoardStatus
-  note?: string
-  sessionId?: string
-}
-
-export interface BoardTask {
-  id: string
-  title: string
-  task: string
-  status: BoardStatus
-  createdAt: string
-  updatedAt: string
-  completedAt?: string
-  type?: string
-  context?: string
-  relatedTaskIds?: string[]
-  notes: BoardNote[]
-  events: BoardEvent[]
-}
-
-export interface BoardState {
-  enabled: boolean
-  tasks: BoardTask[]
-}
-
-export const BOARD_COLUMNS: Array<{ id: BoardStatus; label: string }> = [
-  { id: 'backlog', label: 'Backlog' },
-  { id: 'ready', label: 'Ready' },
-  { id: 'in_progress', label: 'In Progress' },
-  { id: 'review', label: 'Review' },
-  { id: 'done', label: 'Done' },
-]
-
 // ─── Tile Types ────────────────────────────────────────────────────────────
 
 export type TileType = 'terminal' | 'note' | 'browser' | 'files'
@@ -1151,13 +1097,11 @@ export interface CanvasState {
   focusedTileId: string | null
   viewMode: ViewMode
   fullviewActiveTileId: string | null
-  /** Legacy persisted layouts may omit this presentation property. */
-  boardVisible?: boolean
   splitViewState?: SplitViewState
 }
 
-export type CanvasViewMode = 'canvas' | 'fullview' | 'splitview' | 'board'
-export type GridViewMode = 'gridview' | 'fullview' | 'splitview' | 'board'
+export type CanvasViewMode = 'canvas' | 'fullview' | 'splitview'
+export type GridViewMode = 'gridview' | 'fullview' | 'splitview'
 export type ViewMode = CanvasViewMode | GridViewMode
 
 export type SplitPanelId = 'left' | 'right'
@@ -1200,8 +1144,6 @@ export interface GridWorkspaceState {
   focusedTileId: string | null
   fullviewActiveTileId: string | null
   viewMode: GridViewMode
-  /** Legacy persisted layouts may omit this presentation property. */
-  boardVisible?: boolean
   gridViewState: GridViewState
   splitViewState?: SplitViewState
 }

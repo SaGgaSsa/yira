@@ -20,7 +20,6 @@ import {
 } from './ipc/terminal'
 import { getEnabledAgentProviders, getEnabledAgentUsageSources, getWorktreesDirectory, loadStoredUserSettings, registerSettingsIPC } from './ipc/settings'
 import { registerNotesIPC } from './ipc/notes'
-import { registerBoardsIPC } from './ipc/boards'
 import { registerFilesIPC } from './ipc/files'
 import { registerGitIPC } from './ipc/git'
 import { clearAllWindowAttention, dismissAgentAlertNotificationsOnQuit, registerNotificationIPC } from './ipc/notifications'
@@ -390,7 +389,6 @@ app.whenReady().then(async () => {
     void agentUsageService.refresh()
   } })
   registerNotesIPC()
-  registerBoardsIPC()
   registerFilesIPC()
   registerGitIPC()
   registerNotificationIPC(() => mainWindow)

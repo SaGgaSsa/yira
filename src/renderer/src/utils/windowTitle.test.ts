@@ -60,8 +60,7 @@ test('avoids duplicate application names and normalizes title whitespace', () =>
   assert.equal(getTileWindowTitle({ ...note, label: ' A\n B ' }, {}, 'Project'), 'A B - Yira')
 })
 
-test('clears stale titles when showing the board, removing a tile, or changing workspace', () => {
-  assert.equal(getActiveWindowTitle({ ...state, viewMode: 'board' }), 'Project - Yira')
+test('clears stale titles when removing a tile or changing workspace', () => {
   assert.equal(getActiveWindowTitle({ ...state, tiles: [] }), 'Project - Yira')
   assert.equal(getActiveWindowTitle({ ...state, tiles: [], activeWorkspaceName: 'Other' }), 'Other - Yira')
   assert.equal(getActiveWindowTitle({ ...state, tiles: [], activeWorkspaceName: '' }), 'Yira')
@@ -69,7 +68,6 @@ test('clears stale titles when showing the board, removing a tile, or changing w
 
 test('reports the visible active tile per view mode', () => {
   assert.equal(getVisibleActiveTileId({ ...state, viewMode: 'canvas' }), terminal.id)
-  assert.equal(getVisibleActiveTileId({ ...state, viewMode: 'board' }), null)
   assert.equal(getVisibleActiveTileId({
     ...state, viewMode: 'splitview', splitViewState: { ...state.splitViewState, focusedPanel: 'right' },
   }), note.id)

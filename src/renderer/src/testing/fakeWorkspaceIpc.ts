@@ -25,7 +25,6 @@ export function canvasFixture(id: string): CanvasState {
     focusedTileId: `${id}-1`,
     viewMode: 'canvas',
     fullviewActiveTileId: `${id}-1`,
-    boardVisible: true,
     splitViewState: {
       leftTileIds: [],
       rightTileIds: [],
@@ -91,9 +90,6 @@ export function installFakeWorkspaceIpc() {
       canvas: {
         load: (id: string, type: WorkspaceType) => call(`load:${id}:${type}`, () => structuredClone(disk.get(`${id}:${type}`) ?? null)),
         save: (id: string, state: unknown, type: WorkspaceType) => call(`save:${id}:${type}`, () => ipc.write(id, type, state)),
-      },
-      board: {
-        load: (id: string) => call(`board:${id}`, () => ({ enabled: true, tasks: [{ id: `${id}-task` }] })),
       },
       workspace: {
         setActive: (id: string) => call(`setActive:${id}`, () => undefined),

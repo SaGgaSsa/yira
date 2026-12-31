@@ -35,7 +35,6 @@ import { useZenEffects } from './hooks/useZenEffects'
 import { useFloatingWindows } from './hooks/useFloatingWindows'
 import { useWorkspaceLifecycle } from './hooks/useWorkspaceLifecycle'
 import { useAgentAlerts } from './hooks/useAgentAlerts'
-import { useBoard } from './hooks/useBoard'
 import { useTileCreationPickers } from './hooks/useTileCreationPickers'
 import { useCommandPaletteActions, usePaletteScripts } from './hooks/useCommandPaletteActions'
 import { useAgentSessionActions, useCloseAgentSession } from './hooks/useAgentSessionActions'
@@ -103,7 +102,6 @@ import {
 } from './utils/terminalRuntimeCleanup'
 import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 
-const BoardView = React.lazy(() => import('./components/BoardView').then((module) => ({ default: module.BoardView })))
 const GridView = React.lazy(() => import('./components/GridView').then((module) => ({ default: module.GridView })))
 const SplitviewPanel = React.lazy(() => import('./components/SplitviewPanel').then((module) => ({ default: module.SplitviewPanel })))
 const WorkspaceActivityScreen = React.lazy(() => import('./components/WorkspaceActivityView').then((module) => ({ default: module.WorkspaceActivityScreen })))
@@ -197,7 +195,6 @@ function AppContent(): React.ReactElement {
   const selectedTileIds = useCanvasStore((s) => s.selectedTileIds)
   const viewMode = useCanvasStore((s) => s.viewMode)
   const fullviewActiveTileId = useCanvasStore((s) => s.fullviewActiveTileId)
-  const boardVisible = useCanvasStore((s) => s.boardVisible)
   const splitViewState = useCanvasStore((s) => s.splitViewState)
   const gridViewState = useCanvasStore((s) => s.gridViewState)
   const terminalAttention = useCanvasStore((s) => s.terminalAttention)
@@ -262,23 +259,6 @@ function AppContent(): React.ReactElement {
   const hasOpenedWorkspaceManager = useHasBeenOpen(showWorkspaceManager)
   const [workspaceMetadata, setWorkspaceMetadata] = useState<WorkspaceMetadata[]>([])
   const [pendingWorkspaceDeactivationIds, setPendingWorkspaceDeactivationIds] = useState<Set<string>>(new Set())
-  const {
-    boardState,
-    setBoardState,
-    resetBoard,
-    boardEnabled,
-    boardReviewCount,
-    boardReviewLabel,
-    openBoard,
-    closeBoard,
-    pressBoardButton,
-    handleCreateBoardTask,
-    updateBoardTask,
-    addBoardNote,
-    deleteBacklogBoardTask,
-    approveReviewBoardTask,
-    rejectReviewBoardTask,
-  } = useBoard()
   const [showSettings, setShowSettings] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
   const hasOpenedSettings = useHasBeenOpen(showSettings)
@@ -447,11 +427,10 @@ function AppContent(): React.ReactElement {
           focusedTileId,
           viewMode,
           fullviewActiveTileId,
-          boardVisible,
           splitViewState,
         })
       : null,
-    [activeWorkspaceType, boardVisible, focusedTileId, fullviewActiveTileId, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
+    [activeWorkspaceType, focusedTileId, fullviewActiveTileId, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
   )
   const currentGridState = useMemo(
     () => showJsonEditor && activeWorkspaceType === 'grid'
@@ -461,12 +440,11 @@ function AppContent(): React.ReactElement {
           focusedTileId,
           viewMode,
           fullviewActiveTileId,
-          boardVisible,
           gridViewState,
           splitViewState,
         })
       : null,
-    [activeWorkspaceType, boardVisible, focusedTileId, fullviewActiveTileId, gridViewState, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
+    [activeWorkspaceType, focusedTileId, fullviewActiveTileId, gridViewState, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
   )
 
   const refreshWorkspaceMetadata = useCallback(async (): Promise<WorkspaceMetadata[]> => {
@@ -566,8 +544,6 @@ function AppContent(): React.ReactElement {
     registry,
     updateWorkspaceAttentionCount,
     clearWorkspaceAttentionCount,
-    setBoardState,
-    resetBoard,
     resetFloatingRestore,
     setHomeOpen,
     markWorkspaceSessionActive,
@@ -584,7 +560,6 @@ function AppContent(): React.ReactElement {
       console.log('[App] Workspaces:', list)
 
       resetWorkspaceStore()
-      resetBoard()
       setHomeOpen(true)
 
       if (list.length > 0) return
@@ -608,7 +583,7 @@ function AppContent(): React.ReactElement {
     }).catch((err) => console.error('[App] Error loading shell profiles:', err))
     window.electron.terminal.sshAvailable().then(setRemoteSshAvailable)
       .catch((err) => console.error('[App] Error checking SSH client:', err))
-  }, [refreshWorkspaceMetadata, resetBoard, resetWorkspaceStore, setProfiles])
+  }, [refreshWorkspaceMetadata, resetWorkspaceStore, setProfiles])
 
   const switchWorkspace = useCallback(
     (workspace: WorkspaceMetadata) => {
@@ -903,10 +878,7 @@ function AppContent(): React.ReactElement {
     const currentMode = state.viewMode
     if (currentMode === 'fullview') return
 
-    if (workspaceType === 'grid' && currentMode !== 'splitview') {
-      if (currentMode === 'board') state.setViewMode('gridview')
-      return
-    }
+    if (workspaceType === 'grid' && currentMode !== 'splitview') return
 
     if (currentMode === 'splitview') {
       const split = state.splitViewState
@@ -925,7 +897,6 @@ function AppContent(): React.ReactElement {
       return
     }
 
-    if (currentMode === 'board') state.setViewMode('canvas')
     requestAnimationFrame(() => {
       requestAnimationFrame(() => getCanvasMethods()?.centerViewOnTile(tileId))
     })
@@ -1058,11 +1029,6 @@ function AppContent(): React.ReactElement {
   }), [addBrowser, openFileTile])
 
   const handleSetViewMode = useCallback((mode: ViewMode) => {
-    if (mode === 'board') {
-      if (boardState.enabled) openBoard()
-      return
-    }
-
     const transition = resolveViewModeTransition({
       activeWorkspaceType,
       currentViewMode: viewMode,
@@ -1116,7 +1082,7 @@ function AppContent(): React.ReactElement {
     }
 
     setViewMode(transition.viewMode)
-  }, [activeWorkspaceType, attachedTiles, boardState.enabled, focusTile, focusedTileId, fullviewActiveTileId, openBoard, selectTiles, setFullviewActiveTileId, setSplitViewState, setViewMode, splitViewState, switchWorkspaceType, viewMode])
+  }, [activeWorkspaceType, attachedTiles, focusTile, focusedTileId, fullviewActiveTileId, selectTiles, setFullviewActiveTileId, setSplitViewState, setViewMode, splitViewState, switchWorkspaceType, viewMode])
 
   // Shared by the top bar and the command palette so both leave an overlay the same way.
   const selectViewMode = useCallback((mode: ViewMode) => {
@@ -1592,12 +1558,6 @@ function AppContent(): React.ReactElement {
     setShowProfilePicker((v) => !v)
   }, [availableProfiles.length, defaultProfile, addTerminal, remoteTerminalConfigured, revealCreatedTile])
 
-  const handleBoardButton = useCallback(async () => {
-    if (!activeWorkspaceId) return
-    closeProfilePicker()
-    await pressBoardButton()
-  }, [activeWorkspaceId, closeProfilePicker, pressBoardButton])
-
   const { getSessionActions, pinSessionTileById, agentSessionTileActions } = useAgentSessionActions({
     activeWorkspaceId,
     sessions: agentsView.sessions,
@@ -1644,12 +1604,7 @@ function AppContent(): React.ReactElement {
   }, [attachedTiles, sortedTiles, fullviewActiveTileId, focusedTileId, viewMode, setFullviewActiveTileId, setViewMode])
 
   useEffect(() => {
-    if (viewMode === 'board' && (!boardState.enabled || !boardVisible)) {
-      setViewMode(activeWorkspaceType === 'grid' ? 'gridview' : 'fullview')
-      return
-    }
-
-    if (activeWorkspaceType === 'grid' && viewMode !== 'gridview' && viewMode !== 'fullview' && viewMode !== 'board' && viewMode !== 'splitview') {
+    if (activeWorkspaceType === 'grid' && viewMode !== 'gridview' && viewMode !== 'fullview' && viewMode !== 'splitview') {
       setViewMode('gridview')
       return
     }
@@ -1657,7 +1612,7 @@ function AppContent(): React.ReactElement {
     if (activeWorkspaceType === 'canvas' && viewMode === 'gridview') {
       setViewMode('fullview')
     }
-  }, [activeWorkspaceType, boardState.enabled, boardVisible, setViewMode, viewMode])
+  }, [activeWorkspaceType, setViewMode, viewMode])
 
   useEffect(() => {
     if (viewMode !== 'splitview') return
@@ -1807,9 +1762,6 @@ function AppContent(): React.ReactElement {
     canCreateNote,
     canCreateBrowser,
     canCreateTimer,
-    canCreateBoard: Boolean(activeWorkspaceId),
-    boardEnabled,
-    boardVisible,
     onCreateTerminal: createTerminalFromSidebar,
     onCreateAgent: () => {
       if (!tileCreationAvailability.agent) return
@@ -1841,14 +1793,6 @@ function AppContent(): React.ReactElement {
       setShowProfilePicker(false)
       useZenStore.getState().setMenuOpen(true)
     },
-    onCreateBoard: () => {
-      void handleBoardButton()
-    },
-    onOpenBoard: openBoard,
-    boardBadge: boardReviewLabel,
-    boardBadgeTitle: boardReviewLabel
-      ? `${boardReviewCount} board ${boardReviewCount === 1 ? 'task' : 'tasks'} waiting for review`
-      : undefined,
   }
   const openNewSessionFromPalette = useCallback((prompt?: string) => {
     agentsView.showNewSessionStep(undefined, prompt)
@@ -1911,9 +1855,6 @@ function AppContent(): React.ReactElement {
         viewMode={viewMode}
         splitOrientation={splitViewState.orientation}
         workspaceType={activeWorkspaceType}
-        boardEnabled={boardEnabled}
-        boardVisible={boardVisible}
-        boardReviewCount={boardReviewCount}
         canSplitView={attachedTiles.length >= 2}
         sidebarCollapsed={sidebarHidden}
         onToggleSidebar={toggleSidebar}
@@ -2060,21 +2001,7 @@ function AppContent(): React.ReactElement {
               )}
 
               <div className="relative min-h-0 flex-1">
-                {viewMode === 'board' && boardEnabled && boardVisible ? (
-                  <Suspense fallback={<div className="h-full w-full" />}>
-                    <BoardView
-                      workspaceId={activeWorkspaceId}
-                      board={boardState}
-                      onClose={closeBoard}
-                      onCreateTask={handleCreateBoardTask}
-                      onUpdateTask={updateBoardTask}
-                      onAddNote={addBoardNote}
-                      onDeleteBacklogTask={deleteBacklogBoardTask}
-                      onApproveReviewTask={approveReviewBoardTask}
-                      onRejectReviewTask={rejectReviewBoardTask}
-                    />
-                  </Suspense>
-                ) : activeWorkspaceType === 'grid' && viewMode === 'gridview' ? (
+                {activeWorkspaceType === 'grid' && viewMode === 'gridview' ? (
                   <Suspense fallback={<div className="h-full w-full" />}>
                     <GridView
                       key={activeWorkspaceId}

@@ -11,7 +11,6 @@ export function createEmptyCanvasState(): CanvasState {
     focusedTileId: null,
     viewMode: 'fullview',
     fullviewActiveTileId: null,
-    boardVisible: true,
     splitViewState: {
       leftTileIds: [],
       rightTileIds: [],
@@ -25,9 +24,9 @@ export function createEmptyCanvasState(): CanvasState {
 
 type CanvasSnapshotSource = Pick<
   ReturnType<typeof useCanvasStore.getState>,
-  'tiles' | 'viewport' | 'nextZIndex' | 'focusedTileId' | 'viewMode' | 'fullviewActiveTileId' | 'boardVisible' | 'splitViewState'
+  'tiles' | 'viewport' | 'nextZIndex' | 'focusedTileId' | 'viewMode' | 'fullviewActiveTileId' | 'splitViewState'
 >
-type GridSnapshotSource = Pick<ReturnType<typeof useCanvasStore.getState>, 'tiles' | 'nextZIndex' | 'focusedTileId' | 'viewMode' | 'fullviewActiveTileId' | 'boardVisible' | 'gridViewState' | 'splitViewState'>
+type GridSnapshotSource = Pick<ReturnType<typeof useCanvasStore.getState>, 'tiles' | 'nextZIndex' | 'focusedTileId' | 'viewMode' | 'fullviewActiveTileId' | 'gridViewState' | 'splitViewState'>
 
 // Temporary agent session tiles live only while their session runs, so they are never saved.
 export function createCanvasSnapshot(source: CanvasSnapshotSource): CanvasState {
@@ -38,7 +37,6 @@ export function createCanvasSnapshot(source: CanvasSnapshotSource): CanvasState 
     focusedTileId: source.focusedTileId,
     viewMode: source.viewMode,
     fullviewActiveTileId: source.fullviewActiveTileId,
-    boardVisible: source.boardVisible,
     splitViewState: {
       ...source.splitViewState,
       leftTileIds: [...source.splitViewState.leftTileIds],
@@ -59,7 +57,6 @@ export function createGridSnapshot(source: GridSnapshotSource): GridWorkspaceSta
       rightTileIds: [...source.splitViewState.rightTileIds],
     },
     fullviewActiveTileId: source.fullviewActiveTileId,
-    boardVisible: source.boardVisible,
     gridViewState: {
       rootNode: source.gridViewState.rootNode ? JSON.parse(JSON.stringify(source.gridViewState.rootNode)) as GridWorkspaceState['gridViewState']['rootNode'] : null,
     },

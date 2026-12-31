@@ -14,7 +14,7 @@ if (i18n.t('workspace.deactivateConfirmTitle', { name: 'Yira' }) !== '¿Desactiv
   throw new Error('Spanish resources must translate interpolated values')
 }
 
-if (i18n.t('ui.taskCount', { count: 2 }) !== '2 tareas') {
+if (i18n.t('ui.noteWordCount', { count: 2 }) !== '2 palabras') {
   throw new Error('Spanish resources must translate pluralized values')
 }
 

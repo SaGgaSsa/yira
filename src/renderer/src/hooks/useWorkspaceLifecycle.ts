@@ -4,7 +4,6 @@ import { createEmptyGridWorkspaceState, normalizeGridWorkspaceState } from '@sha
 import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 import type {
   AgentActiveSessionSnapshot,
-  BoardState,
   CanvasState,
   GridWorkspaceState,
   ViewMode,
@@ -56,8 +55,6 @@ interface UseWorkspaceLifecycleOptions {
   registry: WorkspaceRuntimeRegistry
   updateWorkspaceAttentionCount: (workspaceId: string, count: number) => void
   clearWorkspaceAttentionCount: (workspaceId: string) => void
-  setBoardState: (board: BoardState) => void
-  resetBoard: () => void
   resetFloatingRestore: () => void
   setHomeOpen: (open: boolean) => void
   markWorkspaceSessionActive: (workspaceId: string) => void
@@ -74,8 +71,6 @@ export function useWorkspaceLifecycle({
   registry,
   updateWorkspaceAttentionCount,
   clearWorkspaceAttentionCount,
-  setBoardState,
-  resetBoard,
   resetFloatingRestore,
   setHomeOpen,
   markWorkspaceSessionActive,
@@ -138,12 +133,9 @@ export function useWorkspaceLifecycle({
       await window.electron.floating.closeWorkspace(currentWorkspaceId)
     }
 
-    // Canvas/Grid and Board state are active-workspace-only data. The workspace list stays metadata-only.
+    // Canvas/Grid state is active-workspace-only data. The workspace list stays metadata-only.
     const workspaceType = workspace.config.type
-    const [state, board] = await Promise.all([
-      window.electron.canvas.load(workspace.id, workspaceType),
-      window.electron.board.load(workspace.id),
-    ])
+    const state = await window.electron.canvas.load(workspace.id, workspaceType)
     if (transitionId !== workspaceTransitionRef.current) return
 
     const rememberedTileId = state
@@ -172,7 +164,6 @@ export function useWorkspaceLifecycle({
     }
 
     skipNextAutosave()
-    setBoardState(board)
     if (workspaceType === 'grid') {
       restoreGridWorkspaceState(workspace.id, workspace.name, workspace.config, restoredState as GridWorkspaceState)
     } else {
@@ -213,7 +204,7 @@ export function useWorkspaceLifecycle({
     }
 
     clearWorkspaceAttentionCount(workspace.id)
-  }, [agentSessionSnapshotRef, clearAutosave, clearWorkspaceAttentionCount, focusTile, markWorkspaceSessionActive, registry, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk, selectTiles, setBoardState, setExpandedActiveWorkspaceIds, setFullviewActiveTileId, setHomeOpen, setViewMode, skipNextAutosave, updateWorkspaceAttentionCount])
+  }, [agentSessionSnapshotRef, clearAutosave, clearWorkspaceAttentionCount, focusTile, markWorkspaceSessionActive, registry, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk, selectTiles, setExpandedActiveWorkspaceIds, setFullviewActiveTileId, setHomeOpen, setViewMode, skipNextAutosave, updateWorkspaceAttentionCount])
 
   const unloadActiveWorkspace = useCallback(async (workspaceId: string): Promise<boolean> => {
     const state = useCanvasStore.getState()
@@ -231,12 +222,11 @@ export function useWorkspaceLifecycle({
       || useCanvasStore.getState().activeWorkspaceId !== workspaceId) return false
 
     resetFloatingRestore()
-    resetBoard()
     resetWorkspaceStore()
     closePanels()
     setHomeOpen(true)
     return true
-  }, [clearAutosave, closePanels, resetBoard, resetFloatingRestore, resetWorkspaceStore, saveToDisk, setHomeOpen])
+  }, [clearAutosave, closePanels, resetFloatingRestore, resetWorkspaceStore, saveToDisk, setHomeOpen])
 
   const switchWorkspaceType = useCallback(async (nextType: WorkspaceType, nextViewMode?: ViewMode) => {
     const state = useCanvasStore.getState()
@@ -262,7 +252,7 @@ export function useWorkspaceLifecycle({
     const currentState = useCanvasStore.getState()
     const stillOnScreen = currentState.activeWorkspaceId === workspaceId
     // While it is on screen, take the tiles as they are now, with the changes made during the waits above.
-    const { tiles, boardVisible } = stillOnScreen ? currentState : state
+    const { tiles } = stillOnScreen ? currentState : state
     // Session tiles come back from the running sessions once the new type is active.
     const sharedTiles = tiles
       .filter((tile) => !isAgentSessionTile(tile))
@@ -270,7 +260,7 @@ export function useWorkspaceLifecycle({
     if (stillOnScreen) skipNextAutosave()
 
     if (nextType === 'grid') {
-      const nextState = reconcileGridStateWithSharedTiles(targetRawState as GridWorkspaceState | null, sharedTiles, boardVisible)
+      const nextState = reconcileGridStateWithSharedTiles(targetRawState as GridWorkspaceState | null, sharedTiles)
       const restoredState: GridWorkspaceState = {
         ...nextState,
         viewMode: nextViewMode === 'fullview' ? 'fullview' : 'gridview',
@@ -280,10 +270,10 @@ export function useWorkspaceLifecycle({
       return
     }
 
-    const nextState = reconcileCanvasStateWithSharedTiles(targetRawState as CanvasState | null, sharedTiles, boardVisible)
+    const nextState = reconcileCanvasStateWithSharedTiles(targetRawState as CanvasState | null, sharedTiles)
     const restoredState: CanvasState = {
       ...nextState,
-      viewMode: nextViewMode === 'fullview' || nextViewMode === 'splitview' || nextViewMode === 'board'
+      viewMode: nextViewMode === 'fullview' || nextViewMode === 'splitview'
         ? nextViewMode
         : 'canvas',
     }

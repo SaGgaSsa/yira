@@ -116,3 +116,15 @@ if (
 ) {
   throw new Error('canvas normalization must restore every persisted files tile field')
 }
+
+const savedWithUnknownViewMode = normalizeCanvasStateForJson({
+  ...state,
+  viewMode: 'board',
+  boardVisible: false,
+} as unknown as CanvasState)
+if (savedWithUnknownViewMode.viewMode !== 'fullview') {
+  throw new Error('canvas normalization must open an unknown view mode in focus view')
+}
+if ('boardVisible' in savedWithUnknownViewMode) {
+  throw new Error('canvas normalization must not keep unknown properties')
+}

@@ -80,7 +80,7 @@ if (!canDropTileInSplit('fullview', 'agent-1', 'terminal-1')) {
   throw new Error('focus view must accept a different tile to pair with')
 }
 
-if (canDropTileInSplit('gridview', 'agent-1', 'terminal-1') || canDropTileInSplit('board', 'agent-1', 'terminal-1')) {
+if (canDropTileInSplit('gridview', 'agent-1', 'terminal-1') || canDropTileInSplit('canvas', 'agent-1', 'terminal-1')) {
   throw new Error('only focus and split views can accept tile drops')
 }
 

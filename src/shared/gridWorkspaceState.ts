@@ -429,7 +429,6 @@ export function createEmptyGridWorkspaceState(): GridWorkspaceState {
     focusedTileId: null,
     fullviewActiveTileId: null,
     viewMode: 'gridview',
-    boardVisible: true,
     gridViewState: {
       rootNode: null,
     },
@@ -457,7 +456,6 @@ export function normalizeGridWorkspaceState(state: GridWorkspaceState): GridWork
     fullviewActiveTileId,
     viewMode: normalizeViewMode(state.viewMode),
     splitViewState: state.splitViewState,
-    boardVisible: state.boardVisible !== false,
     gridViewState: {
       rootNode: normalizeGridLayout(state.gridViewState?.rootNode, tiles),
     },

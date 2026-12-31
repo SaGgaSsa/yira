@@ -56,7 +56,7 @@ function existingTileId(tiles: TileState[], tileId: string | null | undefined): 
 }
 
 function normalizeCanvasViewMode(mode: ViewMode | undefined): ViewMode {
-  return mode === 'fullview' || mode === 'splitview' || mode === 'board' ? mode : 'canvas'
+  return mode === 'fullview' || mode === 'splitview' ? mode : 'canvas'
 }
 
 function mergeSharedTileWithCanvasLayout(sharedTile: TileState, canvasTile: TileState | undefined): TileState {
@@ -138,7 +138,6 @@ export function createCanvasStateForWorkspaceTypeSwitch(sharedTiles: TileState[]
     focusedTileId: activeTileId,
     viewMode: 'canvas',
     fullviewActiveTileId: activeTileId,
-    boardVisible: true,
     splitViewState: { ...EMPTY_SPLIT_VIEW_STATE },
   }
 }
@@ -146,15 +145,8 @@ export function createCanvasStateForWorkspaceTypeSwitch(sharedTiles: TileState[]
 export function reconcileCanvasStateWithSharedTiles(
   state: CanvasState | null | undefined,
   sharedTiles: TileState[],
-  sourceBoardVisible?: boolean,
 ): CanvasState {
-  if (!state) {
-    const initialState = createCanvasStateForWorkspaceTypeSwitch(sharedTiles)
-    return {
-      ...initialState,
-      boardVisible: sourceBoardVisible ?? initialState.boardVisible,
-    }
-  }
+  if (!state) return createCanvasStateForWorkspaceTypeSwitch(sharedTiles)
 
   const canvasTilesById = new Map(state.tiles.map((tile) => [tile.id, tile]))
   const tiles = sharedTiles.map((tile) => mergeSharedTileWithCanvasLayout(tile, canvasTilesById.get(tile.id)))
@@ -168,7 +160,6 @@ export function reconcileCanvasStateWithSharedTiles(
     focusedTileId,
     viewMode: normalizeCanvasViewMode(state.viewMode),
     fullviewActiveTileId,
-    boardVisible: sourceBoardVisible ?? (state.boardVisible !== false),
     splitViewState: normalizeSplitViewForTiles(state.splitViewState, tiles, fullviewActiveTileId ?? focusedTileId),
   }
 }
@@ -176,13 +167,11 @@ export function reconcileCanvasStateWithSharedTiles(
 export function reconcileGridStateWithSharedTiles(
   state: GridWorkspaceState | null | undefined,
   sharedTiles: TileState[],
-  sourceBoardVisible?: boolean,
 ): GridWorkspaceState {
   const base = state ?? createEmptyGridWorkspaceState()
 
   return normalizeGridWorkspaceState({
     ...base,
-    boardVisible: sourceBoardVisible ?? base.boardVisible,
     tiles: sharedTiles.map(cloneTile),
     nextZIndex: maxNextZIndex(sharedTiles, base.nextZIndex),
     gridViewState: {

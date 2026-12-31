@@ -61,14 +61,14 @@ function moveTileIdToFront(tileIds: string[], tileId: string | null): string[] {
 }
 
 function normalizeViewMode(mode: CanvasState['viewMode'] | undefined): ViewMode {
-  return mode === 'canvas' || mode === 'fullview' || mode === 'splitview' || mode === 'board'
+  return mode === 'canvas' || mode === 'fullview' || mode === 'splitview'
     ? mode
     : 'fullview'
 }
 
 function normalizeWorkspaceViewMode(mode: ViewMode | undefined, type: WorkspaceType): ViewMode {
-  if (type === 'grid') return mode === 'board' || mode === 'fullview' || mode === 'splitview' ? mode : 'gridview'
-  return mode === 'canvas' || mode === 'splitview' || mode === 'fullview' || mode === 'board' ? mode : 'fullview'
+  if (type === 'grid') return mode === 'fullview' || mode === 'splitview' ? mode : 'gridview'
+  return mode === 'canvas' || mode === 'splitview' || mode === 'fullview' ? mode : 'fullview'
 }
 
 function normalizeSplitViewState(
@@ -230,7 +230,6 @@ interface CanvasStore {
   focusedTileId: string | null
   viewMode: ViewMode
   fullviewActiveTileId: string | null
-  boardVisible: boolean
   splitViewState: SplitViewState
   gridViewState: GridViewState
   selectedTileIds: string[]
@@ -255,7 +254,6 @@ interface CanvasStore {
   updateTilePositions: (positions: Array<{ id: string; x: number; y: number }>) => void
   focusTile: (tileId: string | null) => void
   setViewMode: (mode: ViewMode) => void
-  setBoardVisible: (visible: boolean) => void
   setFullviewActiveTileId: (tileId: string | null) => void
   setSplitViewState: (state: SplitViewState) => void
   setGridViewState: (state: GridViewState) => void
@@ -284,7 +282,6 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   focusedTileId: null,
   viewMode: 'fullview',
   fullviewActiveTileId: null,
-  boardVisible: true,
   splitViewState: { ...EMPTY_SPLIT_VIEW_STATE },
   gridViewState: { ...EMPTY_GRID_VIEW_STATE },
   selectedTileIds: [],
@@ -344,7 +341,6 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       nextZIndex: state.nextZIndex,
       focusedTileId: state.focusedTileId ?? null,
       viewMode: normalizeViewMode(state.viewMode),
-      boardVisible: state.boardVisible !== false,
       fullviewActiveTileId,
       splitViewState: normalizeSplitViewState(state.splitViewState, normalizedTiles, state.focusedTileId ?? null, fullviewActiveTileId),
       gridViewState: { ...EMPTY_GRID_VIEW_STATE },
@@ -516,7 +512,6 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
 
   focusTile: (tileId) => set({ focusedTileId: tileId }),
   setViewMode: (mode) => set({ viewMode: mode }),
-  setBoardVisible: (boardVisible) => set({ boardVisible }),
   setFullviewActiveTileId: (tileId) => set({ fullviewActiveTileId: tileId }),
   setSplitViewState: (splitViewState) => set({ splitViewState }),
   setGridViewState: (gridViewState) => set((s) => ({
@@ -658,7 +653,6 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       nextZIndex: state.nextZIndex,
       focusedTileId: state.focusedTileId ?? null,
       viewMode: normalizeViewMode(state.viewMode),
-      boardVisible: state.boardVisible !== false,
       fullviewActiveTileId,
       splitViewState: normalizeSplitViewState(state.splitViewState, normalizedTiles, state.focusedTileId ?? null, fullviewActiveTileId),
       gridViewState: { ...EMPTY_GRID_VIEW_STATE },
@@ -682,7 +676,6 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
       nextZIndex: normalized.nextZIndex,
       focusedTileId: normalized.focusedTileId,
       viewMode: normalized.viewMode,
-      boardVisible: normalized.boardVisible !== false,
       fullviewActiveTileId: normalized.fullviewActiveTileId,
       splitViewState: normalizeSplitViewState(normalized.splitViewState, normalized.tiles, normalized.focusedTileId, normalized.fullviewActiveTileId),
       gridViewState: normalized.gridViewState,

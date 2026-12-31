@@ -19,7 +19,6 @@ function source(overrides: Partial<Parameters<typeof createGridSnapshot>[0]> = {
     focusedTileId: 'a',
     viewMode: 'splitview' as const,
     fullviewActiveTileId: 'b',
-    boardVisible: false,
     splitViewState: {
       leftTileIds: ['a'],
       rightTileIds: ['b'],
@@ -56,7 +55,6 @@ test('creates a new empty canvas state on every call', () => {
     focusedTileId: null,
     viewMode: 'fullview',
     fullviewActiveTileId: null,
-    boardVisible: true,
     splitViewState: {
       leftTileIds: [],
       rightTileIds: [],
@@ -105,7 +103,7 @@ test('snapshots the grid without sharing tiles, split arrays or the layout tree'
 test('keeps only fullview and splitview as grid view modes', () => {
   assert.equal(createGridSnapshot(source({ viewMode: 'fullview' })).viewMode, 'fullview')
   assert.equal(createGridSnapshot(source({ viewMode: 'splitview' })).viewMode, 'splitview')
-  for (const viewMode of ['gridview', 'canvas', 'board'] as const) {
+  for (const viewMode of ['gridview', 'canvas'] as const) {
     assert.equal(createGridSnapshot(source({ viewMode })).viewMode, 'gridview')
   }
 })

@@ -29,7 +29,6 @@ import type {
   AgentUsageHistoryRequest,
   AgentUsageHistorySnapshot,
   AgentUsageSnapshot,
-  BoardTask,
   FileCreateInput,
   FileListOptions,
   FileRenameInput,
@@ -207,26 +206,6 @@ contextBridge.exposeInMainWorld('electron', {
     save: (tileId: string, data: unknown) => ipcRenderer.invoke('note:save', tileId, data),
     load: (tileId: string) => ipcRenderer.invoke('note:load', tileId),
     delete: (tileId: string) => ipcRenderer.invoke('note:delete', tileId),
-  },
-
-  // Boards
-  board: {
-    load: (workspaceId: string) =>
-      ipcRenderer.invoke('board:load', workspaceId),
-    enable: (workspaceId: string) =>
-      ipcRenderer.invoke('board:enable', workspaceId),
-    createUserTask: (workspaceId: string, input: Pick<BoardTask, 'title' | 'task'>) =>
-      ipcRenderer.invoke('board:createUserTask', workspaceId, input),
-    updateUserTask: (workspaceId: string, input: { taskId: string; title?: string; task?: string }) =>
-      ipcRenderer.invoke('board:updateUserTask', workspaceId, input),
-    addUserNote: (workspaceId: string, input: { taskId: string; note: string }) =>
-      ipcRenderer.invoke('board:addUserNote', workspaceId, input),
-    deleteBacklogTask: (workspaceId: string, taskId: string) =>
-      ipcRenderer.invoke('board:deleteBacklogTask', workspaceId, taskId),
-    approveReviewTask: (workspaceId: string, taskId: string) =>
-      ipcRenderer.invoke('board:approveReviewTask', workspaceId, taskId),
-    rejectReviewTask: (workspaceId: string, input: { taskId: string; note: string }) =>
-      ipcRenderer.invoke('board:rejectReviewTask', workspaceId, input),
   },
 
   // Files
