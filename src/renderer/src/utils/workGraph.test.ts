@@ -155,3 +155,13 @@ test('lines reach a card in the order of their origins and a level one goes stra
   assert.equal(arrival('CLI-2', 'CLI-6').length, 2)
   assert.equal(arrival('CLI-1', 'CLI-5').length, 2)
 })
+
+test('of two tasks in one row the nearest reaches the end straight and the other from below', () => {
+  const graph = buildWorkGraph(['legacy', 'web'], [task(1, 'legacy'), task(2, 'web'), task(3, 'legacy'), task(4, 'web', [3])], [])
+  const arrival = (from: string) => graph.edges.find((edge) => edge.from === from && edge.to === FINAL_ID)!.points
+
+  assert.equal(arrival('CLI-4').length, 2)
+  assert.ok(arrival('CLI-2').at(-1)!.y > arrival('CLI-4').at(-1)!.y)
+  assert.ok(arrival('CLI-1').at(-1)!.y < arrival('CLI-4').at(-1)!.y)
+  assertClean(graph)
+})

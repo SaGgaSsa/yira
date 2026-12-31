@@ -243,15 +243,18 @@ export function buildWorkGraph(
   }
   if (final) for (const sink of sinks) enter(FINAL_ID, sink.id)
 
-  const sourceY = new Map<string, number>()
-  for (const node of nodes) sourceY.set(node.id, node.y + node.height / 2)
-
   /** Spreads the lines that arrive at the same card, top to bottom like their origins; a level one goes straight. */
   const entryY = (box: GraphBox, to: string, from: string): number => {
     const middle = box.y + box.height / 2
     // Questions sit above every task.
-    const height = (id: string): number => sourceY.get(id) ?? 0
-    const all = [...(incoming.get(to) ?? [from])].sort((left, right) => height(left) - height(right))
+    const height = (id: string): number => {
+      const source = placed.get(id)?.node
+      return source ? source.y + source.height / 2 : 0
+    }
+    // In one row the nearest task has the free way; the ones behind it come from the channel below.
+    const all = [...(incoming.get(to) ?? [from])].sort((left, right) => (
+      height(left) - height(right) || (placed.get(right)?.node.column ?? 0) - (placed.get(left)?.node.column ?? 0)
+    ))
     const level = all.findIndex((id) => Math.abs(height(id) - middle) < 1)
     const center = level >= 0 ? level : (all.length - 1) / 2
     const farthest = Math.max(1, center, all.length - 1 - center)

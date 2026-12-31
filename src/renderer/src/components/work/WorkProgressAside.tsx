@@ -16,7 +16,7 @@ import {
 } from './shared'
 import { TaskActions, TaskDetails } from './WorkTaskActions'
 
-const sectionClass = 'flex flex-col gap-2 border-t border-border pt-4'
+const sectionClass = 'flex flex-col gap-2 border-t border-border pt-4 first:border-t-0 first:pt-0'
 
 const COUNTS = [
   { key: 'answers', statuses: ['waitingAnswers'], tone: 'text-warning', always: true },
