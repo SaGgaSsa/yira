@@ -301,7 +301,9 @@ export function formatWorkContext(
     ...section('Decisions in force', bullets(decisions.map(decisionLine))),
     ...section('Not done', bullets(snapshot.notDone
       .filter((entry) => entry.workId === work.id)
-      .map((entry) => `${entry.what} Reason: ${entry.reason} Resume when: ${entry.resumeWhen}`))),
+      .map((entry) => `${entry.what} Reason: ${entry.reason} ` + (entry.dismissedAt
+        ? 'Dismissed by the user: do not work on it or record it again.'
+        : `Resume when: ${entry.resumeWhen}`)))),
     ...(designing ? previousDesignSections(work, workspaceName) : []),
     ...(!designing && work.design.status === 'approved' ? [
       ...section('Approved design: contract', work.design.contract ? [work.design.contract] : []),

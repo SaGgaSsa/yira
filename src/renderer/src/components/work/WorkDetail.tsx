@@ -118,9 +118,14 @@ export function WorkDetail({ context, work, focus }: {
           </Line>
         ))}
         {notDone.map((entry) => (
-          <Line key={entry.id} label={t('work.detail.notDone')} action={<CreateWorkButton context={context} entry={entry} />}>
+          <Line
+            key={entry.id}
+            label={t('work.detail.notDone')}
+            action={entry.dismissedAt === undefined && <CreateWorkButton context={context} entry={entry} />}
+          >
             {entry.what}
             <p className="text-sm text-text-secondary">
+              {entry.dismissedAt !== undefined && `${t('work.decisions.dismissed')} · `}
               {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
             </p>
           </Line>

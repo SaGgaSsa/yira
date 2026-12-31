@@ -127,6 +127,7 @@ export const WORK_MIGRATIONS: readonly string[] = [
     at TEXT NOT NULL
   );
   `,
+  'ALTER TABLE not_done ADD COLUMN dismissed_at TEXT;',
 ]
 
 function schemaVersion(database: DatabaseSync): number {

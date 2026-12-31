@@ -435,6 +435,99 @@ test('shows why something was left out and offers a work for it', async () => {
   await view.unmount()
 })
 
+const leftUndone = {
+  id: 'n1', workId: 'w', stage: 'define' as const, what: 'Search by id', reason: 'Not in the first version',
+  resumeWhen: 'Someone asks', author: 'user' as const, createdAt: '2026-12-31T10:00:00.000Z',
+}
+const undoneLater = { ...leftUndone, id: 'n2', what: 'Export', createdAt: '2026-12-31T09:00:00.000Z' }
+
+test('dismisses something left undone and moves to the next one', async () => {
+  const { api, calls } = fakeApi({ ...snapshot, notDone: [leftUndone, undoneLater] })
+  const view = await mount(api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Not done 2')
+  assert.equal(view.buttons('Show dismissed (0)').length, 0)
+
+  await clickButton('Dismiss')
+  assert.deepEqual(calls, [['dismissNotDone', 'n1']])
+  assert.equal(card('n2').getAttribute('aria-current'), 'true')
+  await view.unmount()
+})
+
+test('keeps what was dismissed out of the count until asked for, and restores it', async () => {
+  const { api, calls } = fakeApi({ ...snapshot, notDone: [{ ...leftUndone, dismissedAt: '2026-12-31T11:00:00.000Z' }] })
+  const view = await mount(api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Not done 0')
+  assert.match(view.text(), /Nothing left out\./)
+  assert.doesNotMatch(view.text(), /Search by id/)
+
+  await clickButton('Show dismissed (1)')
+  assert.equal(view.buttons('Hide dismissed')[0]!.getAttribute('aria-expanded'), 'true')
+  assert.match(view.text(), /Search by id/)
+  assert.match(view.text(), /DismissedCustomer signup/)
+  assert.equal(view.buttons('Create work').length, 0)
+  assert.equal(view.buttons('Dismiss').length, 0)
+  await clickButton('Restore')
+  assert.deepEqual(calls, [['restoreNotDone', 'n1']])
+
+  // Changing the view closes it.
+  await clickButton('All decisions 0')
+  await clickButton('Not done 0')
+  assert.equal(view.buttons('Show dismissed (1)').length, 1)
+  await view.unmount()
+})
+
+test('follows a restored card with the focus once it is back in the list', async (t) => {
+  let data: WorkSnapshot = {
+    ...snapshot,
+    notDone: [leftUndone, { ...undoneLater, dismissedAt: '2026-12-31T11:00:00.000Z' }],
+  }
+  let changed = () => {}
+  const { api } = fakeApi(data)
+  const live = new Proxy(api, {
+    get: (target, name) => {
+      if (name === 'snapshot') return async () => data
+      if (name === 'onChanged') return (callback: () => void) => { changed = callback; return () => undefined }
+      return Reflect.get(target, name)
+    },
+  })
+  // Restoring mounts the card again, so the new element is the one to watch.
+  const createElement = document.createElement
+  const focused: Array<string | null> = []
+  document.createElement = ((...args: Parameters<typeof createElement>) => {
+    const element = createElement.apply(document, args)
+    element.focus = () => { focused.push(element.getAttribute('data-work-entry')) }
+    return element
+  }) as typeof createElement
+  t.after(() => { document.createElement = createElement })
+
+  const view = await mount(live)
+  await clickButton('Decisions and discards0')
+  await clickButton('Not done 1')
+  await clickButton('Show dismissed (1)')
+  await clickButton('Restore')
+  assert.deepEqual(focused, [])
+
+  data = { ...data, notDone: [leftUndone, undoneLater] }
+  changed()
+  await flushReact()
+  assert.deepEqual(focused, ['n2'])
+  assert.equal(card('n2').getAttribute('aria-current'), 'true')
+  assert.match(view.text(), /Not done 2/)
+  assert.equal(view.buttons('Hide dismissed').length, 0)
+  await view.unmount()
+})
+
+test('keeps a dismissed item in the history of its work, without offering a work for it', async () => {
+  const view = await mount(fakeApi({
+    ...snapshot, notDone: [{ ...leftUndone, dismissedAt: '2026-12-31T11:00:00.000Z' }],
+  }).api, { initialWorkId: 'w' })
+  assert.match(view.text(), /Search by idDismissed · Reason: Not in the first version/)
+  assert.equal(view.buttons('Create work').length, 0)
+  await view.unmount()
+})
+
 async function changeDecision(what: string): Promise<void> {
   await clickButton('Change')
   const [newWhat, why] = Array.from(document.body.getElementsByTagName('textarea') as ArrayLike<HTMLTextAreaElement>)

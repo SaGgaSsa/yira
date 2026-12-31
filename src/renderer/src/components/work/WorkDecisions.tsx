@@ -4,7 +4,7 @@ import type { WorkDecision, WorkNotDone } from '@shared/work'
 import { filterEntries, isWorkActive, worksInWorkspace, type WorkFilters } from '@/utils/workView'
 import { SegmentedControl } from '../settings/controls'
 import { workButtonClass, type WorkViewContext } from './shared'
-import { DecisionCard, NotDoneCard, RecordDecision, type CardSelection } from './WorkDecisionCards'
+import { DecisionCard, NotDoneCard, RecordDecision, linkClass, type CardSelection } from './WorkDecisionCards'
 
 type DecisionsView = 'review' | 'all' | 'notDone'
 
@@ -26,8 +26,10 @@ export function WorkDecisions({ context, filters }: {
   const decisions = filterEntries(snapshot, snapshot.decisions, filters)
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
   const toReview = decisions.filter((decision) => decision.state === 'to-review')
-  const notDone = filterEntries(snapshot, snapshot.notDone, filters)
+  const leftOut = filterEntries(snapshot, snapshot.notDone, filters)
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+  const notDone = leftOut.filter((entry) => entry.dismissedAt === undefined)
+  const dismissed = leftOut.filter((entry) => entry.dismissedAt !== undefined)
   // A finished work takes no more decisions.
   const openWorks = worksInWorkspace(snapshot.works, filters.workspaceId).filter(isWorkActive)
 
@@ -35,15 +37,24 @@ export function WorkDecisions({ context, filters }: {
   const [selectedId, setSelectedId] = useState('')
   const [changingIds, setChangingIds] = useState<readonly string[]>([])
   const [recording, setRecording] = useState(false)
+  const [showDismissed, setShowDismissed] = useState(false)
   const cards = useRef(new Map<string, HTMLLIElement>())
   const pendingFocus = useRef('')
+  const pendingRestore = useRef('')
 
   const listed = view === 'review' ? toReview : decisions
-  const rows: readonly (WorkDecision | WorkNotDone)[] = view === 'notDone' ? notDone : listed
+  const shownNotDone = showDismissed ? [...notDone, ...dismissed] : notDone
+  const rows: readonly (WorkDecision | WorkNotDone)[] = view === 'notDone' ? shownNotDone : listed
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0]
   const decision = selected && 'state' in selected ? selected : undefined
 
   useEffect(() => {
+    // A restored card is mounted again in the other list, so the focus waits for the new snapshot.
+    if (notDone.some((entry) => entry.id === pendingRestore.current)) {
+      pendingFocus.current = pendingRestore.current
+      pendingRestore.current = ''
+      if (dismissed.length === 0) setShowDismissed(false)
+    }
     const card = cards.current.get(pendingFocus.current)
     if (!card) return
     pendingFocus.current = ''
@@ -61,11 +72,13 @@ export function WorkDecisions({ context, filters }: {
     setSelectedId('')
     setChangingIds([])
     setRecording(false)
+    setShowDismissed(false)
   }
   /** From a card: the other decision may not be in the current list. */
   const openDecision = (id: string) => {
     setView('all')
     setRecording(false)
+    setShowDismissed(false)
     focusCard(id)
   }
   const setChanging = (id: string, changing: boolean) => {
@@ -89,6 +102,16 @@ export function WorkDecisions({ context, filters }: {
     }
     const next = rows[index + 1] ?? rows[index - 1]
     if (next) focusCard(next.id)
+  }
+  const dismiss = async (target: WorkNotDone) => {
+    const index = notDone.findIndex((entry) => entry.id === target.id)
+    if (!await context.run(() => context.api.dismissNotDone(target.id))) return
+    const next = notDone[index + 1] ?? notDone[index - 1]
+    if (next) focusCard(next.id)
+  }
+  const restore = async (target: WorkNotDone) => {
+    pendingRestore.current = target.id
+    if (!await context.run(() => context.api.restoreNotDone(target.id))) pendingRestore.current = ''
   }
   const agreeAll = () => context.run(async () => {
     for (const target of toReview) await context.api.acceptDecision(target.id)
@@ -118,6 +141,17 @@ export function WorkDecisions({ context, filters }: {
     onCurrent: () => setSelectedId(id),
   })
   const emptyText = { review: 'noneToReview', all: 'none', notDone: 'noNotDone' }[view]
+  const empty = (view === 'notDone' ? notDone : listed).length === 0
+  const notDoneCard = (entry: WorkNotDone) => (
+    <NotDoneCard
+      key={entry.id}
+      context={context}
+      entry={entry}
+      onDismiss={() => { void dismiss(entry) }}
+      onRestore={() => { void restore(entry) }}
+      {...selection(entry.id)}
+    />
+  )
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -153,12 +187,12 @@ export function WorkDecisions({ context, filters }: {
           <RecordDecision context={context} works={openWorks} initialWorkId={filters.workId} onClose={() => setRecording(false)} />
         )}
 
-        {rows.length === 0 ? (
+        {empty ? (
           <p className="py-6 text-base text-text-secondary">{t(`work.decisions.${emptyText}`)}</p>
         ) : (
           <ul className="flex flex-col gap-3.5" onKeyDown={handleKeyDown}>
             {view === 'notDone'
-              ? notDone.map((entry) => <NotDoneCard key={entry.id} context={context} entry={entry} {...selection(entry.id)} />)
+              ? notDone.map(notDoneCard)
               : listed.map((row) => (
                 <DecisionCard
                   key={row.id}
@@ -173,6 +207,21 @@ export function WorkDecisions({ context, filters }: {
                 />
               ))}
           </ul>
+        )}
+        {view === 'notDone' && dismissed.length > 0 && (
+          <>
+            <button
+              type="button"
+              className={`${linkClass} self-start py-3.5 text-sm`}
+              aria-expanded={showDismissed}
+              onClick={() => setShowDismissed(!showDismissed)}
+            >
+              {showDismissed ? t('work.decisions.hideDismissed') : t('work.decisions.showDismissed', { count: dismissed.length })}
+            </button>
+            {showDismissed && (
+              <ul className="flex flex-col gap-3.5" onKeyDown={handleKeyDown}>{dismissed.map(notDoneCard)}</ul>
+            )}
+          </>
         )}
         {view === 'review' && rows.length > 0 && <p className="pt-3 text-sm text-text-secondary">{t('work.decisions.keys')}</p>}
       </div>

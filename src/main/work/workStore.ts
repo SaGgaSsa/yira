@@ -9,6 +9,7 @@ import {
   workStageOf,
   type Work,
   type WorkDesign,
+  type WorkNotDone,
   type WorkSession,
   type WorkStage,
   type WorkTask,
@@ -98,6 +99,15 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       .map((question) => question.id)
 
   const questionNumberOf = (questionId: string): number => Number(questionId.slice(1))
+
+  function setDismissed(notDoneId: string, dismissed: boolean): WorkNotDone {
+    const entry = read.requireNotDone(notDoneId)
+    if ((entry.dismissedAt !== undefined) === dismissed) return entry
+    run('UPDATE not_done SET dismissed_at = ? WHERE id = ?', dismissed ? timestamp() : null, entry.id)
+    const type = dismissed ? 'not-done-dismissed' : 'not-done-restored'
+    addEvent(entry.workId, type, 'user', entry.what, entry.taskId)
+    return read.requireNotDone(entry.id)
+  }
 
   return {
     snapshot: () => read.snapshot(),
@@ -424,6 +434,10 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       addEvent(previous.workId, 'decision-replaced', 'user', decision.what, previous.taskId)
       return decision
     }),
+
+    dismissNotDone: (notDoneId) => mutate(() => setDismissed(notDoneId, true)),
+
+    restoreNotDone: (notDoneId) => mutate(() => setDismissed(notDoneId, false)),
 
     closeWork: (workId) => mutate(() => {
       const work = requirePhase(read.requireWork(workId), 'tasks', 'close the work')

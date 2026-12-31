@@ -63,6 +63,9 @@ export interface WorkStore {
   acceptDecision(decisionId: string): WorkDecision
   /** Records the user's decision in place of this one and returns the new decision. */
   replaceDecision(decisionId: string, input: WorkDecisionInput): WorkDecision
+  /** Also in finished works. Repeating either call changes nothing. */
+  dismissNotDone(notDoneId: string): WorkNotDone
+  restoreNotDone(notDoneId: string): WorkNotDone
   closeWork(workId: string): Work
   discardWork(workId: string, reason: string): Work
 

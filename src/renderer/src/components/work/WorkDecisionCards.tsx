@@ -6,7 +6,7 @@ import { SelectMenu } from '../SelectMenu'
 import { ChangeDecisionForm, CreateWorkButton, useApplyDecision } from './entries'
 import { SectionLabel, WorkspaceChip, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
 
-const linkClass = 'text-left text-text-primary underline decoration-border-visible underline-offset-4 hover:decoration-text-primary focus-visible:outline-2 focus-visible:outline-accent'
+export const linkClass = 'text-left text-text-primary underline decoration-border-visible underline-offset-4 hover:decoration-text-primary focus-visible:outline-2 focus-visible:outline-accent'
 
 /** How a card takes part in the selection and the roving focus of the list. */
 export interface CardSelection {
@@ -149,20 +149,34 @@ export function DecisionCard({ context, decision, showState, changing, onChangin
   )
 }
 
-export function NotDoneCard({ context, entry, ...selection }: CardSelection & {
+export function NotDoneCard({ context, entry, onDismiss, onRestore, ...selection }: CardSelection & {
   context: WorkViewContext
   entry: WorkNotDone
+  onDismiss: () => void
+  onRestore: () => void
 }): React.ReactElement {
   const { t } = useTranslation()
+  const dismissed = entry.dismissedAt !== undefined
   return (
     <Card id={entry.id} {...selection}>
-      <h2 className="whitespace-pre-wrap break-words text-base font-semibold text-text-display">{entry.what}</h2>
+      <h2 className={`whitespace-pre-wrap break-words text-base font-semibold ${dismissed ? 'text-text-secondary' : 'text-text-display'}`}>
+        {entry.what}
+      </h2>
       {entry.reason && <Field label={t('work.decisions.reason')}>{entry.reason}</Field>}
       {entry.resumeWhen && <Field label={t('work.decisions.resumeWhen')}>{entry.resumeWhen}</Field>}
       <div className="flex flex-wrap items-center gap-3">
-        <EntrySource context={context} entry={entry} />
-        <div className="ml-auto flex">
-          <CreateWorkButton context={context} entry={entry} variant={selection.current ? 'primary' : 'secondary'} />
+        <EntrySource context={context} entry={entry}>
+          {dismissed && <span>{t('work.decisions.dismissed')}</span>}
+        </EntrySource>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {dismissed ? (
+            <button type="button" className={workButtonClass.secondary} onClick={onRestore}>{t('work.decisions.restore')}</button>
+          ) : (
+            <>
+              <button type="button" className={workButtonClass.secondary} onClick={onDismiss}>{t('work.decisions.dismiss')}</button>
+              <CreateWorkButton context={context} entry={entry} variant={selection.current ? 'primary' : 'secondary'} />
+            </>
+          )}
         </div>
       </div>
     </Card>
