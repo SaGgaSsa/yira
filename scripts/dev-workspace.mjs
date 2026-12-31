@@ -1,8 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 const DEV_DATA_DIRECTORY_NAME = '.yira-dev'
 
@@ -282,8 +284,19 @@ export async function seedDevDataDirectory(dataDirectory, platform = process.pla
     activeWorkspaceId: DEV_WORKSPACE_SEEDS[0].id,
     settings: {},
   }, null, 2))
+  await writeFile(join(dataDirectory, 'settings.json'), JSON.stringify({ work: { enabled: true } }, null, 2))
 
   return true
+}
+
+/** Adds example works to a new profile. The store is TypeScript, so it runs in its own process. */
+export async function seedDevWorks(dataDirectory) {
+  const require = createRequire(import.meta.url)
+  const script = fileURLToPath(new URL('./seed-dev-works.ts', import.meta.url))
+  await promisify(execFile)(process.execPath, [require.resolve('tsx/cli'), script, dataDirectory], {
+    cwd: resolve(dirname(script), '..'),
+    windowsHide: true,
+  })
 }
 
 function killProcessTree(pid, platform = process.platform) {
@@ -321,6 +334,10 @@ export async function stopProfileTerminalDaemon(dataDirectory, { kill = killProc
 async function runDevServer() {
   const workspace = await createDevDataDirectory(process.env, { temporary: process.argv.includes('--temp') })
   const seeded = await seedDevDataDirectory(workspace.dataDirectory)
+  if (seeded) {
+    // The app is still useful without the examples.
+    await seedDevWorks(workspace.dataDirectory).catch((error) => console.warn(`[dev] Could not create the example works: ${error.message}`))
+  }
   // Windows .cmd shims need a shell with Node 22.
   const isWindows = process.platform === 'win32'
   const command = isWindows ? 'electron-vite.cmd' : 'electron-vite'
@@ -350,7 +367,7 @@ async function runDevServer() {
   })
 
   console.log(`[dev] Using ${workspace.temporary ? 'temporary test' : 'isolated'} data directory: ${workspace.dataDirectory}`)
-  if (seeded) console.log('[dev] Created example workspaces for the development profile.')
+  if (seeded) console.log('[dev] Created example workspaces and works for the development profile.')
 }
 
 const scriptPath = process.argv[1] && resolve(process.argv[1])

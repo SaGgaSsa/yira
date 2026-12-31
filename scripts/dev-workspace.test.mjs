@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 
 import {
   createDevDataDirectory,
   getDefaultDevDataDirectory,
   seedDevDataDirectory,
+  seedDevWorks,
   stopProfileTerminalDaemon,
 } from './dev-workspace.mjs'
 
@@ -124,6 +126,26 @@ test('stops the terminal daemon recorded in a profile before it is deleted', asy
     await writeFile(join(dataDirectory, 'terminal-runtime', 'endpoint.json'), JSON.stringify({ pid: 424242 }))
     assert.equal(await stopProfileTerminalDaemon(dataDirectory, { kill: async (pid) => { killed.push(pid) } }), true)
     assert.deepEqual(killed, [424242])
+  } finally {
+    await rm(dataDirectory, { recursive: true, force: true })
+  }
+})
+
+test('turns Work on and seeds a work in each phase, only in a profile without works', async () => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), 'yira-dev-works-'))
+  try {
+    await seedDevDataDirectory(dataDirectory)
+    assert.equal(JSON.parse(await readFile(join(dataDirectory, 'settings.json'), 'utf8')).work.enabled, true)
+
+    await seedDevWorks(dataDirectory)
+    const database = new DatabaseSync(join(dataDirectory, 'work.db'), { readOnly: true })
+    const phases = database.prepare('SELECT phase FROM works ORDER BY phase').all().map(({ phase }) => phase)
+    const future = database.prepare('SELECT count(*) AS total FROM events WHERE at > ?').get(new Date().toISOString())
+    database.close()
+    assert.deepEqual(phases, ['define', 'design', 'discarded', 'done', 'tasks'])
+    assert.equal(future.total, 0)
+
+    await assert.rejects(seedDevWorks(dataDirectory), /Already exists/)
   } finally {
     await rm(dataDirectory, { recursive: true, force: true })
   }
