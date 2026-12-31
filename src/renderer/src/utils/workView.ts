@@ -203,6 +203,33 @@ export function filterEntries<Entry extends WorkDecision | WorkNotDone>(
   ))
 }
 
+export type FinishedResultFilter = 'all' | 'done' | 'discarded'
+
+/** Lowercase and without accents. */
+function searchText(value: string): string {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+}
+
+/** Done and discarded works that have every word of the query, latest first. */
+export function filterFinishedWorks(
+  snapshot: WorkSnapshot,
+  works: readonly Work[],
+  { query, result }: { query: string; result: FinishedResultFilter },
+): Work[] {
+  const words = searchText(query).split(/\s+/).filter(Boolean)
+  return works
+    .filter((work) => {
+      if (result !== 'all' && work.phase !== result) return false
+      const tasks = snapshot.tasks.filter((task) => task.workId === work.id)
+      const text = searchText([
+        work.title, work.key, work.objective, work.discardReason ?? '',
+        ...tasks.flatMap((task) => [task.id, task.title]),
+      ].join('\n'))
+      return words.every((word) => text.includes(word))
+    })
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+}
+
 /** Time for today, date and time for anything older. */
 export function formatWorkTime(at: string, now = new Date()): string {
   const date = new Date(at)

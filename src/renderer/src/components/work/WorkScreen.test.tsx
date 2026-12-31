@@ -503,3 +503,45 @@ test('starts from the defaults chosen in Settings', async () => {
   assert.equal((calls.at(-1)?.[1] as { provider: string }).provider, 'claude')
   await claudeOnly.unmount()
 })
+
+test('lists finished works in a table that can be filtered, searched and opened', async () => {
+  const discarded: Work = {
+    ...work, id: 'x', key: 'PAY', title: 'Online payments', objective: 'Charge online', phase: 'discarded',
+    discardReason: 'No budget',
+  }
+  const view = await mount(fakeApi({
+    ...snapshot,
+    works: [{ ...work, phase: 'done' }, discarded],
+    tasks: [{ ...task, stage: 'done' }, { ...task, id: 'CLI-2', stage: 'discarded' }],
+    questions: [],
+    decisions: [decided],
+  }).api)
+  const rows = () => Array.from(document.body.getElementsByTagName('tr') as ArrayLike<Element>).slice(1)
+    .map((row) => row.textContent)
+
+  assert.match(view.text(), /FinishedAll 2Done 1Discarded 1/)
+  assert.deepEqual(rows(), [
+    'Customer signupSign customers upDone1 of 2 done1legacy',
+    'Online paymentsCharge onlineDiscardedNo budget––legacy',
+  ])
+
+  await clickButton('Discarded 1')
+  assert.equal(rows().length, 1)
+  assert.match(rows()[0]!, /No budget/)
+  await clickButton('All 2')
+
+  const [search] = Array.from(document.body.getElementsByTagName('input') as ArrayLike<HTMLInputElement>)
+  assert.equal(search.getAttribute('aria-label'), 'Search finished works')
+  await typeIn(search, 'signup cli-2')
+  assert.equal(rows().length, 1)
+  await typeIn(search, 'nothing like this')
+  assert.match(view.text(), /No finished works match\./)
+  assert.match(view.text(), /All 2Done 1Discarded 1/)
+  await fire('aria-label', 'Search finished works', 'keydown', { key: 'Escape' })
+  assert.equal(rows().length, 2)
+
+  await clickButton('Customer signup')
+  assert.doesNotMatch(view.text(), /Search|All 2/)
+  assert.match(view.text(), /Customer signup/)
+  await view.unmount()
+})

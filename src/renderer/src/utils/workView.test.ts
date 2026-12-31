@@ -8,6 +8,7 @@ import {
   decisionFollowUp,
   errorText,
   filterEntries,
+  filterFinishedWorks,
   liveWorkSessions,
   startBlocker,
   taskStatus,
@@ -125,4 +126,28 @@ test('only messages Yira cannot deliver on its own count as held', () => {
   assert.equal(undeliveredMessages(snapshot, [], later).length, 1)
   assert.equal(undeliveredMessages({ ...snapshot, messages: [{ ...message, deliveredAt: 'x' }] }, [], later).length, 0)
   assert.equal(undeliveredMessages(snapshot, [], later, 'other').length, 0)
+})
+
+test('searches finished works by words and result, latest first', () => {
+  const work = { key: 'CLI', objective: '', workspaceIds: ['web'], phase: 'done' }
+  const works = [
+    { ...work, id: 'w', title: 'Alta de clientes', updatedAt: '2026-12-01' },
+    { ...work, id: 'x', key: 'PAY', title: 'Pagos', objective: 'Cobrar en línea', phase: 'discarded', discardReason: 'Sin presupuesto', updatedAt: '2026-12-02' },
+  ] as unknown as Work[]
+  const ids = (query: string, result: 'all' | 'done' | 'discarded' = 'all') => (
+    filterFinishedWorks(snapshot, works, { query, result }).map((item) => item.id)
+  )
+
+  assert.deepEqual(ids(''), ['x', 'w'])
+  assert.deepEqual(ids('', 'done'), ['w'])
+  assert.deepEqual(ids('', 'discarded'), ['x'])
+  assert.deepEqual(ids('  CLIENTES alta '), ['w'])
+  assert.deepEqual(ids('alta pagos'), [])
+  assert.deepEqual(ids('linea'), ['x'])
+  assert.deepEqual(ids('Presupuésto'), ['x'])
+  assert.deepEqual(ids('pay'), ['x'])
+  // Tasks of the work count too, by id and by title.
+  assert.deepEqual(ids('cli-2'), ['w'])
+  assert.deepEqual(ids('form'), ['w'])
+  assert.deepEqual(ids('form', 'discarded'), [])
 })
