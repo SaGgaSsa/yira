@@ -70,7 +70,7 @@ export function WorkHistory({ context, works }: {
   const searchLabel = t('work.list.searchLabel')
 
   return (
-    <section aria-label={t('work.list.historyLabel')} className="flex w-full max-w-[80rem] shrink-0 flex-col gap-2">
+    <section aria-label={t('work.list.historyLabel')} className="mt-4 flex shrink-0 flex-col gap-2 first:mt-0">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <SectionLabel>{t('work.list.historyTitle')}</SectionLabel>
         <SegmentedControl
