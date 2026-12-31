@@ -2,7 +2,8 @@ import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { WORK_STAGES } from '@shared/work'
 import { isWorkActive, pendingInWorkspace, undeliveredMessages, worksInWorkspace } from '@/utils/workView'
-import { workButtonClass, type WorkViewContext } from './shared'
+import type { WorkViewContext } from './shared'
+import { WorkHistory } from './WorkHistory'
 import { WorkLane, workLaneColumns } from './WorkLane'
 import { WorkPendingList } from './WorkPendingList'
 
@@ -40,28 +41,7 @@ export function WorkList({ context, workspaceId }: {
 
       {works.length === 0 && <p className="text-base text-text-secondary">{t('work.list.noMatches')}</p>}
 
-      {finished.length > 0 && (
-        <details className="shrink-0">
-          <summary className="cursor-pointer text-base text-text-secondary">
-            {t('work.list.finished', { count: finished.length })}
-          </summary>
-          <ul className="mt-2 flex flex-col">
-            {finished.map((work) => (
-              <li key={work.id} className="flex flex-wrap items-center gap-3 border-t border-border py-2">
-                <span className="min-w-0 flex-1 break-words text-base text-text-primary">{work.title}</span>
-                <span className="text-sm text-text-secondary">
-                  {work.phase === 'done'
-                    ? t('work.list.closed')
-                    : t('work.list.discardedBecause', { reason: work.discardReason ?? '' })}
-                </span>
-                <button type="button" className={workButtonClass.small} onClick={() => context.openWork(work.id)}>
-                  {t('work.list.open')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      {finished.length > 0 && <WorkHistory context={context} works={finished} />}
     </div>
   )
 }
