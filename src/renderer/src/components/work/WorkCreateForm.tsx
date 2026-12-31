@@ -60,16 +60,16 @@ export function WorkCreateForm({ context, work, initial }: {
   const skipped = (stage: WorkStage) => flow === 'short' && (stage === 'design' || stage === 'review')
   const actors = (
     <>
-      <h2 className="text-sm font-semibold text-text-display">{t('work.create.actors')}</h2>
+      <h2 className="text-base font-semibold text-text-display">{t('work.create.actors')}</h2>
       <ol>
         {WORK_STAGES.map((stage, index) => (
           <li key={stage} className="flex items-baseline gap-3 border-t border-border py-3">
-            <span className="w-4 shrink-0 tabular-nums text-xs text-text-secondary">{index + 1}</span>
-            <h3 className="w-24 shrink-0 text-sm font-semibold text-text-display">{t(`work.stages.${stage}`)}</h3>
-            <div className="min-w-0 text-sm text-text-primary">
+            <span className="w-4 shrink-0 tabular-nums text-sm text-text-secondary">{index + 1}</span>
+            <h3 className="w-24 shrink-0 text-base font-semibold text-text-display">{t(`work.stages.${stage}`)}</h3>
+            <div className="min-w-0 text-base text-text-primary">
               {t(`work.create.${skipped(stage) ? 'actorSkipped' : ACTORS[stage]}`)}
               {stage === 'design' && !skipped(stage) && (
-                <p className="text-xs text-text-secondary">{t('work.create.actorDesignNote')}</p>
+                <p className="text-sm text-text-secondary">{t('work.create.actorDesignNote')}</p>
               )}
             </div>
           </li>
@@ -77,7 +77,7 @@ export function WorkCreateForm({ context, work, initial }: {
       </ol>
       <div className="mt-auto flex flex-col gap-3">
         {blocker && (
-          <p id="work-start-blocker" className="text-xs text-warning">
+          <p id="work-start-blocker" className="text-sm text-warning">
             {t(`work.create.${blocker}`, { count: WORK_LIMITS.listItems })}
           </p>
         )}
@@ -111,24 +111,24 @@ export function WorkCreateForm({ context, work, initial }: {
       aside={actors}
       asideLabel={t('work.create.actors')}
     >
-      <label className="flex flex-col gap-2 text-sm font-semibold text-text-display">
+      <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
         {t('work.create.title')}
         <input className={`${workFieldClass} font-normal`} value={title} maxLength={WORK_LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-2 text-sm font-semibold text-text-display">
+      <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
         {t('work.create.objective')}
         <textarea className={`${workFieldClass} font-normal`} rows={initial ? 8 : 4} value={objective} maxLength={WORK_LIMITS.text} onChange={(event) => setObjective(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-2 text-sm font-semibold text-text-display">
+      <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
         {t('work.create.criteria')}
-        <span className="text-xs font-normal text-text-secondary">{t('work.create.criteriaHint')}</span>
+        <span className="text-sm font-normal text-text-secondary">{t('work.create.criteriaHint')}</span>
         <textarea className={`${workFieldClass} font-normal`} rows={4} value={criteriaText} onChange={(event) => setCriteriaText(event.target.value)} />
       </label>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm font-semibold text-text-display">{t('work.create.workspaces')}</legend>
+        <legend className="mb-2 text-base font-semibold text-text-display">{t('work.create.workspaces')}</legend>
         {context.workspaces.length === 0 ? (
-          <p className="text-sm text-text-secondary">{t('work.create.noWorkspaces')}</p>
+          <p className="text-base text-text-secondary">{t('work.create.noWorkspaces')}</p>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <MultiSelectMenu
@@ -141,7 +141,7 @@ export function WorkCreateForm({ context, work, initial }: {
             {workspaceIds.map((id) => {
               const name = context.workspaceName(id)
               return (
-                <span key={id} className="inline-flex min-w-0 max-w-60 items-center gap-1 rounded-full border border-border-visible bg-bg-tertiary py-1 pl-3 pr-1.5 text-sm text-text-primary">
+                <span key={id} className="inline-flex min-w-0 max-w-60 items-center gap-1 rounded-full border border-border-visible bg-bg-tertiary py-1 pl-3 pr-1.5 text-base text-text-primary">
                   <span className="min-w-0 truncate" title={name}>{name}</span>
                   <button
                     type="button"
@@ -156,11 +156,11 @@ export function WorkCreateForm({ context, work, initial }: {
             })}
           </div>
         )}
-        <p className="text-xs text-text-secondary">{t('work.create.workspacesHint')}</p>
+        <p className="text-sm text-text-secondary">{t('work.create.workspacesHint')}</p>
       </fieldset>
 
       <fieldset className="shrink-0">
-        <legend className="mb-2 text-sm font-semibold text-text-display">{t('work.create.flow')}</legend>
+        <legend className="mb-2 text-base font-semibold text-text-display">{t('work.create.flow')}</legend>
         <div className="grid gap-3 @xl:grid-cols-2">
           {(['full', 'short'] as const).map((option) => (
             <button
@@ -174,10 +174,10 @@ export function WorkCreateForm({ context, work, initial }: {
               }`}
               onClick={() => setFlow(option)}
             >
-              <span className="text-sm font-semibold text-text-display">
+              <span className="text-base font-semibold text-text-display">
                 {t(option === 'full' ? 'work.create.flowFull' : 'work.create.flowShort')}
               </span>
-              <span className="text-xs text-text-secondary">
+              <span className="text-sm text-text-secondary">
                 {t(option === 'full' ? 'work.create.flowFullHint' : 'work.create.flowShortHint')}
               </span>
             </button>

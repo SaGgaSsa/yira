@@ -144,7 +144,7 @@ function Legend({ short }: { short: boolean }): React.ReactElement {
     ['h-1 w-5 rounded-full bg-text-primary', short ? 'work.progress.legendStagesShort' : 'work.progress.legendStages'],
   ] as const
   return (
-    <ul className="flex shrink-0 flex-wrap gap-x-5 gap-y-1 px-6 py-2 text-xs text-text-secondary">
+    <ul className="flex shrink-0 flex-wrap gap-x-5 gap-y-1 px-6 py-2 text-sm text-text-secondary">
       {items.map(([sample, label]) => (
         <li key={label} className="flex items-center gap-2">
           <span aria-hidden="true" className={sample} />

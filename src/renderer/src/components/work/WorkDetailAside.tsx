@@ -36,12 +36,12 @@ export function WorkDetailAside({ context, work, onAddTask }: {
     <>
       {active && questions.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-warning">{t('work.detail.questions', { count: questions.length })}</h2>
+          <h2 className="text-base font-semibold text-warning">{t('work.detail.questions', { count: questions.length })}</h2>
           {questions.map((question) => (
             <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
-              <h3 className="break-words text-sm font-semibold text-text-display">{question.text}</h3>
-              {question.context && <p className="break-words text-xs text-text-secondary">{question.context}</p>}
-              <p className="text-xs text-text-secondary">{questionSource(question)}</p>
+              <h3 className="break-words text-base font-semibold text-text-display">{question.text}</h3>
+              {question.context && <p className="break-words text-sm text-text-secondary">{question.context}</p>}
+              <p className="text-sm text-text-secondary">{questionSource(question)}</p>
               <QuestionAnswers context={context} question={question} />
             </div>
           ))}
@@ -49,12 +49,12 @@ export function WorkDetailAside({ context, work, onAddTask }: {
       )}
       {active && <UndeliveredMessages context={context} workId={work.id} />}
       <section className="flex flex-col items-start gap-3">
-        <h2 className="text-sm font-semibold text-text-display">{t('work.detail.workspaces')}</h2>
+        <h2 className="text-base font-semibold text-text-display">{t('work.detail.workspaces')}</h2>
         <ul className="flex w-full flex-col gap-2">
           {work.workspaceIds.map((id) => (
             <li key={id} className="flex items-center justify-between gap-2">
               <WorkspaceChip name={context.workspaceName(id)} />
-              <span className="text-xs text-text-secondary">
+              <span className="text-sm text-text-secondary">
                 {t('work.detail.taskCount', { count: tasks.filter((task) => task.workspaceId === id).length })}
               </span>
             </li>
@@ -80,12 +80,12 @@ export function WorkDetailAside({ context, work, onAddTask }: {
           <button type="button" className={workButtonClass.secondary} onClick={onAddTask}>{t('work.detail.addTask')}</button>
           <MarkDoneButton context={context} work={work} disabled={!closable} describedBy={closable ? undefined : 'work-close-blocker'} />
           {!closable && (
-            <p id="work-close-blocker" className="text-xs text-text-secondary">
+            <p id="work-close-blocker" className="text-sm text-text-secondary">
               {t(finished ? 'work.detail.closeBlockedQuestions' : 'work.detail.closeBlocked')}
             </p>
           )}
           <DiscardWorkButton context={context} workId={work.id} />
-          <p className="text-xs text-text-secondary">{t('work.detail.failedRounds', { count: WORK_LIMITS.failedRounds })}</p>
+          <p className="text-sm text-text-secondary">{t('work.detail.failedRounds', { count: WORK_LIMITS.failedRounds })}</p>
         </section>
       )}
     </>

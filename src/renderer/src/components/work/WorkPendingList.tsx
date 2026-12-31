@@ -69,15 +69,15 @@ export function WorkPendingList({ context, pending, undelivered }: {
   const heading = t('work.pending.title', { count })
   return (
     <section aria-label={heading} className="shrink-0 overflow-hidden rounded-xl border border-warning/40 bg-warning/5">
-      <h2 className="px-4 py-2 text-sm font-semibold text-warning">{heading}</h2>
+      <h2 className="px-4 py-2 text-base font-semibold text-warning">{heading}</h2>
       <ul>
         {pending.map((item) => {
           const { title, body, action } = describe(item)
           return (
             <li key={pendingKey(item)} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-4 py-2.5">
               <div className="min-w-0 max-w-full flex-[1_1_320px]">
-                <h3 className="break-words text-sm font-semibold text-text-display">{title}</h3>
-                <p className="break-words text-xs text-text-secondary">{body}</p>
+                <h3 className="break-words text-base font-semibold text-text-display">{title}</h3>
+                <p className="break-words text-sm text-text-secondary">{body}</p>
               </div>
               {item.kind === 'question' ? (
                 <QuestionAnswers context={context} question={item.question} />

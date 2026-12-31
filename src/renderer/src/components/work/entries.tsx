@@ -62,17 +62,17 @@ export function ChangeDecisionForm({ context, decision, onClose, onChanged }: {
       className="flex min-w-0 basis-full flex-col gap-3 rounded-lg border border-border-visible bg-bg-primary p-4"
       onSubmit={(event) => { void submit(event) }}
     >
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+      <label className="flex flex-col gap-1 text-sm text-text-secondary">
         {t('work.decisions.newWhat')}
         <textarea autoFocus className={workFieldClass} rows={3} maxLength={WORK_LIMITS.text} value={what} onChange={(event) => setWhat(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+      <label className="flex flex-col gap-1 text-sm text-text-secondary">
         {t('work.decisions.why')}
         <textarea className={workFieldClass} rows={2} maxLength={WORK_LIMITS.text} value={why} onChange={(event) => setWhy(event.target.value)} />
       </label>
       {followUp ? (
-        <fieldset className="flex flex-col gap-2 text-sm text-text-primary">
-          <legend className="mb-2 text-xs text-text-secondary">
+        <fieldset className="flex flex-col gap-2 text-base text-text-primary">
+          <legend className="mb-2 text-sm text-text-secondary">
             {t(`work.decisions.${followUp.reason}`, { task: decision.taskId })}
           </legend>
           {([true, false] as const).map((option) => (
@@ -83,7 +83,7 @@ export function ChangeDecisionForm({ context, decision, onClose, onChanged }: {
           ))}
         </fieldset>
       ) : (
-        <p className="text-xs text-text-secondary">{t('work.decisions.sessionGetsIt')}</p>
+        <p className="text-sm text-text-secondary">{t('work.decisions.sessionGetsIt')}</p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={workButtonClass.secondary} onClick={onClose}>{t('work.decisions.cancel')}</button>

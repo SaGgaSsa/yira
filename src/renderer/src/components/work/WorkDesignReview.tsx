@@ -56,10 +56,10 @@ export function WorkDesignReview({ context, work }: {
   const aside = (
     <>
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-text-display">{t('work.design.approvalTitle')}</h2>
-        {blocker && <p id="work-approve-blocker" className="text-xs text-warning">{t(`work.design.${blocker}`)}</p>}
+        <h2 className="text-base font-semibold text-text-display">{t('work.design.approvalTitle')}</h2>
+        {blocker && <p id="work-approve-blocker" className="text-sm text-warning">{t(`work.design.${blocker}`)}</p>}
         {!blocker && unreviewed > 0 && (
-          <p className="text-xs text-text-secondary">{t('work.design.approveAccepts', { count: unreviewed })}</p>
+          <p className="text-sm text-text-secondary">{t('work.design.approveAccepts', { count: unreviewed })}</p>
         )}
         <div className="flex flex-wrap gap-2">
           <button
@@ -84,11 +84,11 @@ export function WorkDesignReview({ context, work }: {
       </section>
       {questions.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-warning">{t('work.detail.questions', { count: questions.length })}</h2>
+          <h2 className="text-base font-semibold text-warning">{t('work.detail.questions', { count: questions.length })}</h2>
           {questions.map((question) => (
             <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 p-3">
-              <h3 className="text-sm font-semibold text-text-display">{question.text}</h3>
-              {question.context && <p className="text-xs text-text-secondary">{question.context}</p>}
+              <h3 className="text-base font-semibold text-text-display">{question.text}</h3>
+              {question.context && <p className="text-sm text-text-secondary">{question.context}</p>}
               <QuestionAnswers context={context} question={question} />
             </div>
           ))}
@@ -97,8 +97,8 @@ export function WorkDesignReview({ context, work }: {
       <UndeliveredMessages context={context} workId={work.id} />
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <SectionLabel>{t('work.design.asked')}</SectionLabel>
-        <p className="whitespace-pre-wrap break-words text-sm text-text-primary">{work.objective}</p>
-        <ul className="list-disc pl-4 text-sm text-text-primary">
+        <p className="whitespace-pre-wrap break-words text-base text-text-primary">{work.objective}</p>
+        <ul className="list-disc pl-4 text-base text-text-primary">
           {work.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}
         </ul>
       </section>
@@ -116,19 +116,19 @@ export function WorkDesignReview({ context, work }: {
           title={work.title}
           details={work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
         >
-          <span className="text-xs text-warning">{t('work.stageOf', { stage: t('work.stages.design'), number: 2 })}</span>
+          <span className="text-sm text-warning">{t('work.stageOf', { stage: t('work.stages.design'), number: 2 })}</span>
         </WorkPageHeader>
       )}
       aside={aside}
       asideLabel={t('work.design.approvalTitle')}
     >
-      <p className="text-sm text-text-secondary">{t('work.design.intro')}</p>
+      <p className="text-base text-text-secondary">{t('work.design.intro')}</p>
 
       {design.missingWorkspaces.map((missing) => {
         const workspace = context.workspaceName(missing.workspaceId)
         if (missing.resolution) {
           return (
-            <p key={missing.workspaceId} className="text-xs text-text-secondary">
+            <p key={missing.workspaceId} className="text-sm text-text-secondary">
               {t(missing.resolution === 'added' ? 'work.design.added' : 'work.design.leftOut', { workspace })}
             </p>
           )
@@ -139,8 +139,8 @@ export function WorkDesignReview({ context, work }: {
         return (
           <section key={missing.workspaceId} className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3">
             <div className="min-w-0 flex-[1_1_280px]">
-              <h2 className="text-sm font-semibold text-text-display">{t('work.design.missingTitle', { workspace })}</h2>
-              <p className="text-xs text-text-secondary">{missing.reason}</p>
+              <h2 className="text-base font-semibold text-text-display">{t('work.design.missingTitle', { workspace })}</h2>
+              <p className="text-sm text-text-secondary">{missing.reason}</p>
             </div>
             <button type="button" className={workButtonClass.secondary} onClick={() => resolve('added')}>
               {t('work.design.addWorkspace', { workspace })}
@@ -154,7 +154,7 @@ export function WorkDesignReview({ context, work }: {
 
       {design.status !== 'submitted' && (
         <section className="flex flex-col items-start gap-3 rounded-lg border border-border-visible bg-bg-secondary p-4">
-          <p className="whitespace-pre-wrap text-sm text-text-primary">
+          <p className="whitespace-pre-wrap text-base text-text-primary">
             {design.status === 'changes-requested'
               ? t('work.design.changesRequested', { feedback: design.feedback ?? '' })
               : t('work.design.waiting')}
@@ -166,13 +166,13 @@ export function WorkDesignReview({ context, work }: {
       {design.summary && (
         <section className="flex flex-col gap-2">
           <SectionLabel>{t('work.design.summary')}</SectionLabel>
-          <p className="whitespace-pre-wrap break-words text-sm text-text-primary">{design.summary}</p>
+          <p className="whitespace-pre-wrap break-words text-base text-text-primary">{design.summary}</p>
         </section>
       )}
       {design.contract && (
         <section className="flex flex-col gap-2">
           <SectionLabel>{t('work.design.contract')}</SectionLabel>
-          <div className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-border-subtle bg-bg-secondary p-4 font-mono text-xs text-text-primary">
+          <div className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-border-subtle bg-bg-secondary p-4 font-mono text-sm text-text-primary">
             {design.contract}
           </div>
         </section>
@@ -185,16 +185,16 @@ export function WorkDesignReview({ context, work }: {
             {design.tasks.map((task) => (
               <li key={task.number} className="border-t border-border py-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="w-14 shrink-0 tabular-nums text-xs text-text-secondary">{work.key}-{task.number}</span>
+                  <span className="w-14 shrink-0 tabular-nums text-sm text-text-secondary">{work.key}-{task.number}</span>
                   <WorkspaceChip name={context.workspaceName(task.workspaceId)} />
-                  <span className="min-w-0 flex-1 break-words text-sm text-text-display">{task.title}</span>
-                  <span className="text-xs text-text-secondary">
+                  <span className="min-w-0 flex-1 break-words text-base text-text-display">{task.title}</span>
+                  <span className="text-sm text-text-secondary">
                     {task.dependsOn.length === 0
                       ? t('work.status.ready')
                       : t('work.status.waitingTasks', { tasks: task.dependsOn.map((number) => `${work.key}-${number}`).join(', ') })}
                   </span>
                 </div>
-                <details className="mt-1 text-xs text-text-secondary">
+                <details className="mt-1 text-base text-text-secondary">
                   <summary className="cursor-pointer">{t('work.task.criteria')}</summary>
                   <p className="mt-1 whitespace-pre-wrap break-words">{task.description}</p>
                   <ul className="list-disc pl-4">
@@ -214,8 +214,8 @@ export function WorkDesignReview({ context, work }: {
             {decisions.map((decision) => (
               <li key={decision.id} className="flex flex-wrap items-baseline gap-3 border-t border-border py-2">
                 <div className="min-w-0 flex-[1_1_280px]">
-                  <h3 className="break-words text-sm text-text-display">{decision.what}</h3>
-                  <p className="break-words text-xs text-text-secondary">
+                  <h3 className="break-words text-base text-text-display">{decision.what}</h3>
+                  <p className="break-words text-sm text-text-secondary">
                     {decision.why}
                     {decision.ifWrong && `${decision.why ? ' · ' : ''}${t('work.decisions.ifWrong')}: ${decision.ifWrong}`}
                   </p>
@@ -233,8 +233,8 @@ export function WorkDesignReview({ context, work }: {
           <ul>
             {leftOut.map((entry) => (
               <li key={entry.id} className="border-t border-border py-2">
-                <h3 className="break-words text-sm text-text-display">{entry.what}</h3>
-                <p className="break-words text-xs text-text-secondary">
+                <h3 className="break-words text-base text-text-display">{entry.what}</h3>
+                <p className="break-words text-sm text-text-secondary">
                   {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
                 </p>
                 <CreateWorkButton context={context} entry={entry} />

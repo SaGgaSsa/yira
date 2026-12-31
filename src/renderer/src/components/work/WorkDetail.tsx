@@ -41,8 +41,8 @@ function Line({ label, children, action }: {
   action?: React.ReactNode
 }): React.ReactElement {
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-      <span className="w-24 shrink-0 text-xs text-text-secondary">{label}</span>
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-base">
+      <span className="w-24 shrink-0 text-sm text-text-secondary">{label}</span>
       <div className="min-w-0 flex-[1_1_220px] break-words text-text-primary">{children}</div>
       {action}
     </div>
@@ -78,7 +78,7 @@ export function WorkDetail({ context, work, focus }: {
   }
 
   const stageBody = (stage: WorkStage, skipped: boolean) => {
-    if (skipped) return <p className="text-xs text-text-secondary">{t('work.detail.skipped')}</p>
+    if (skipped) return <p className="text-sm text-text-secondary">{t('work.detail.skipped')}</p>
     const stageTasks = tasks.filter((task) => STAGE_TASKS[stage].includes(task.stage))
     const decisions = context.snapshot.decisions.filter((decision) => (
       decision.workId === work.id && decision.stage === stage && decision.state !== 'replaced'
@@ -90,7 +90,7 @@ export function WorkDetail({ context, work, focus }: {
         {stage === 'define' && (
           <Line label={t('work.detail.delivered')}>
             {t('work.detail.deliveredDefine', { count: work.criteria.length })}
-            <details className="text-xs text-text-secondary">
+            <details className="text-base text-text-secondary">
               <summary className="cursor-pointer">{t('work.detail.showDelivered')}</summary>
               <p className="mt-1 whitespace-pre-wrap">{work.objective}</p>
               <ul className="list-disc pl-4">{work.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
@@ -100,7 +100,7 @@ export function WorkDetail({ context, work, focus }: {
         {stage === 'design' && work.design.status === 'approved' && (
           <Line label={t('work.detail.delivered')}>
             {t('work.detail.deliveredDesign', { count: work.design.tasks.length })}
-            <details className="text-xs text-text-secondary">
+            <details className="text-base text-text-secondary">
               <summary className="cursor-pointer">{t('work.detail.showDelivered')}</summary>
               <p className="mt-1 whitespace-pre-wrap">{work.design.summary}</p>
               <p className="mt-2 whitespace-pre-wrap font-mono">{work.design.contract}</p>
@@ -120,13 +120,13 @@ export function WorkDetail({ context, work, focus }: {
         {notDone.map((entry) => (
           <Line key={entry.id} label={t('work.detail.notDone')} action={<CreateWorkButton context={context} entry={entry} />}>
             {entry.what}
-            <p className="text-xs text-text-secondary">
+            <p className="text-sm text-text-secondary">
               {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
             </p>
           </Line>
         ))}
         {stage === 'close' && work.phase === 'tasks' && (
-          <p className="text-xs text-text-secondary">{t('work.detail.closeWhen')}</p>
+          <p className="text-sm text-text-secondary">{t('work.detail.closeWhen')}</p>
         )}
       </>
     )
@@ -139,9 +139,9 @@ export function WorkDetail({ context, work, focus }: {
       details={(
         <>
           {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
-          {work.phase === 'done' && <span className="text-xs text-success">{t('work.list.closed')}</span>}
+          {work.phase === 'done' && <span className="text-sm text-success">{t('work.list.closed')}</span>}
           {work.phase === 'discarded' && (
-            <span className="min-w-0 break-words text-xs text-text-secondary">
+            <span className="min-w-0 break-words text-sm text-text-secondary">
               {t('work.list.discardedBecause', { reason: work.discardReason ?? '' })}
             </span>
           )}
@@ -149,7 +149,7 @@ export function WorkDetail({ context, work, focus }: {
       )}
     >
       {view === 'progress' && (
-        <span className="flex items-center gap-3 text-xs text-text-secondary">
+        <span className="flex items-center gap-3 text-sm text-text-secondary">
           {[
             isPassed('define') && 'work.progress.defined',
             isPassed('design') && work.flow === 'full' && 'work.progress.designApproved',
@@ -199,12 +199,12 @@ export function WorkDetail({ context, work, focus }: {
           return (
             <li key={stage} className="flex flex-col gap-2 border-t border-border py-3 first:border-t-0 first:pt-0 @4xl:flex-row @4xl:gap-4" data-work-stage={stage}>
               <div className="flex gap-3 @4xl:w-48 @4xl:shrink-0">
-                <span className="w-4 shrink-0 pt-0.5 tabular-nums text-xs text-text-secondary">
+                <span className="w-4 shrink-0 pt-0.5 tabular-nums text-sm text-text-secondary">
                   {passed ? <Check size={14} className="text-success" aria-hidden="true" /> : index + 1}
                 </span>
                 <div className="min-w-0">
-                  <h2 className={`text-sm font-semibold ${color}`}>{t(`work.stages.${stage}`)}</h2>
-                  {!skipped && <p className="text-xs text-text-secondary">{t(`work.detail.${ACTORS[stage]}`)}</p>}
+                  <h2 className={`text-base font-semibold ${color}`}>{t(`work.stages.${stage}`)}</h2>
+                  {!skipped && <p className="text-sm text-text-secondary">{t(`work.detail.${ACTORS[stage]}`)}</p>}
                 </div>
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-3">{stageBody(stage, skipped)}</div>

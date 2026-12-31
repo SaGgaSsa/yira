@@ -12,7 +12,7 @@ function TextSection({ label, children }: { label: string; children: React.React
   return (
     <section className="flex flex-col gap-1">
       <SectionLabel>{label}</SectionLabel>
-      <p className="whitespace-pre-wrap break-words text-sm text-text-primary">{children}</p>
+      <p className="whitespace-pre-wrap break-words text-base text-text-primary">{children}</p>
     </section>
   )
 }
@@ -33,7 +33,7 @@ function EntrySource({ context, entry }: {
     </>
   )
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 border-t border-border pt-4 text-xs">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
       {work && row(t('work.decisions.work'), (
         <button type="button" className={linkClass} onClick={() => context.openWork(work.id)}>{work.title}</button>
       ))}
@@ -75,7 +75,7 @@ export function DecisionDetail({ context, decision, changing, onChanging, onAgre
   return (
     <>
       <div className="flex flex-col gap-1">
-        <p className={`text-xs ${decision.state === 'to-review' ? 'text-warning' : 'text-text-secondary'}`}>
+        <p className={`text-sm ${decision.state === 'to-review' ? 'text-warning' : 'text-text-secondary'}`}>
           {t(`work.decisions.${decision.author === 'agent' ? 'byAgent' : 'byYou'}`)}
           {(decision.author === 'agent' || decision.state === 'replaced') && ` · ${t(`work.decisions.state.${decision.state}`)}`}
         </p>
@@ -106,7 +106,7 @@ export function DecisionDetail({ context, decision, changing, onChanging, onAgre
       {decision.why && <TextSection label={t('work.decisions.why')}>{decision.why}</TextSection>}
       {decision.ifWrong && <TextSection label={t('work.decisions.ifWrong')}>{decision.ifWrong}</TextSection>}
       {([['replaces', previous], ['replacedBy', next]] as const).map(([label, other]) => other && (
-        <section key={label} className="flex flex-col items-start gap-1 text-sm text-text-primary">
+        <section key={label} className="flex flex-col items-start gap-1 text-base text-text-primary">
           <SectionLabel>{t(`work.decisions.${label}`)}</SectionLabel>
           <button type="button" className={`${linkClass} max-w-full break-words`} onClick={() => onSelect(other.id)}>{other.what}</button>
         </section>
@@ -157,9 +157,9 @@ export function RecordDecision({ context, works, initialWorkId, onClose }: {
     <form aria-label={t('work.decisions.record')} className="flex flex-col gap-4" onSubmit={(event) => { void submit(event) }}>
       <div className="flex flex-col gap-1">
         <SectionLabel>{t('work.decisions.record')}</SectionLabel>
-        <p className="text-xs text-text-secondary">{t('work.decisions.recordHint')}</p>
+        <p className="text-sm text-text-secondary">{t('work.decisions.recordHint')}</p>
       </div>
-      <div className="flex flex-col items-start gap-1 text-xs text-text-secondary">
+      <div className="flex flex-col items-start gap-1 text-sm text-text-secondary">
         <span aria-hidden="true">{t('work.decisions.work')}</span>
         <SelectMenu
           ariaLabel={t('work.decisions.work')}
@@ -168,11 +168,11 @@ export function RecordDecision({ context, works, initialWorkId, onClose }: {
           onChange={setChoice}
         />
       </div>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+      <label className="flex flex-col gap-1 text-sm text-text-secondary">
         {t('work.decisions.what')}
         <textarea className={workFieldClass} rows={3} maxLength={WORK_LIMITS.text} value={what} onChange={(event) => setWhat(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+      <label className="flex flex-col gap-1 text-sm text-text-secondary">
         {t('work.decisions.why')}
         <textarea className={workFieldClass} rows={2} maxLength={WORK_LIMITS.text} value={why} onChange={(event) => setWhy(event.target.value)} />
       </label>

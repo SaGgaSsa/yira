@@ -9,7 +9,7 @@ import { DecisionDetail, NotDoneDetail, RecordDecision } from './WorkDecisionPan
 type DecisionsView = 'review' | 'all' | 'notDone'
 
 const headClass = 'nd-label px-3 py-2 text-left font-normal text-text-secondary'
-const cellClass = 'truncate px-3 py-2.5 text-xs text-text-secondary'
+const cellClass = 'truncate px-3 py-2.5 text-sm text-text-secondary'
 
 /** Decisions and things left undone as a table of titles; the selected one is read and handled beside it. */
 export function WorkDecisions({ context, filters }: {
@@ -119,7 +119,7 @@ export function WorkDecisions({ context, filters }: {
           </button>
         )}
         {openWorks.length === 0
-          ? <span className="text-xs text-text-secondary">{t('work.decisions.recordNoWorks')}</span>
+          ? <span className="text-sm text-text-secondary">{t('work.decisions.recordNoWorks')}</span>
           : (
             <button type="button" className={workButtonClass.secondary} aria-pressed={recording} onClick={() => setRecording(true)}>
               {t('work.decisions.record')}
@@ -130,7 +130,7 @@ export function WorkDecisions({ context, filters }: {
       <div className="flex min-h-0 flex-1 flex-col @4xl:flex-row">
         <div className={`min-w-0 overflow-y-auto px-3 pb-4 @4xl:max-h-none @4xl:flex-1 ${selected || recording ? 'max-h-1/2 shrink-0 @4xl:shrink' : 'flex-1'}`}>
           {rows.length === 0 ? (
-            <p className="px-3 py-6 text-sm text-text-secondary">{t(`work.decisions.${emptyText}`)}</p>
+            <p className="px-3 py-6 text-base text-text-secondary">{t(`work.decisions.${emptyText}`)}</p>
           ) : (
             <>
               <table className="w-full table-fixed border-collapse" onKeyDown={handleKeyDown}>
@@ -178,7 +178,7 @@ export function WorkDecisions({ context, filters }: {
                             }}
                             aria-current={current || undefined}
                             title={row.what}
-                            className={`block w-full truncate text-left text-sm focus-visible:outline-2 focus-visible:outline-accent ${
+                            className={`block w-full truncate text-left text-base focus-visible:outline-2 focus-visible:outline-accent ${
                               replaced ? 'text-text-secondary line-through' : 'text-text-display'
                             }`}
                           >
@@ -199,7 +199,7 @@ export function WorkDecisions({ context, filters }: {
                   })}
                 </tbody>
               </table>
-              {view === 'review' && <p className="hidden px-3 pt-3 text-xs text-text-secondary @4xl:block">{t('work.decisions.keys')}</p>}
+              {view === 'review' && <p className="hidden px-3 pt-3 text-sm text-text-secondary @4xl:block">{t('work.decisions.keys')}</p>}
             </>
           )}
         </div>

@@ -44,12 +44,12 @@ export function WorkTaskForm({ context, work, draft, onClose }: {
       className="flex shrink-0 flex-col gap-3 rounded-lg border border-border-visible bg-bg-secondary p-4"
       onSubmit={(event) => { void submit(event) }}
     >
-      <h2 className="text-sm font-semibold text-text-display">{t('work.task.newTitle')}</h2>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+      <h2 className="text-base font-semibold text-text-display">{t('work.task.newTitle')}</h2>
+      <label className="flex flex-col gap-1 text-sm text-text-secondary">
         {t('work.task.title')}
         <input className={workFieldClass} value={title} maxLength={WORK_LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
       </label>
-      <div className="flex flex-col items-start gap-1 text-xs text-text-secondary">
+      <div className="flex flex-col items-start gap-1 text-sm text-text-secondary">
         <span aria-hidden="true">{t('work.task.workspace')}</span>
         <SelectMenu
           ariaLabel={t('work.task.workspace')}
@@ -58,16 +58,16 @@ export function WorkTaskForm({ context, work, draft, onClose }: {
           onChange={setWorkspaceId}
         />
       </div>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+      <label className="flex flex-col gap-1 text-sm text-text-secondary">
         {t('work.task.description')}
         <textarea className={workFieldClass} rows={3} value={description} maxLength={WORK_LIMITS.text} onChange={(event) => setDescription(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+      <label className="flex flex-col gap-1 text-sm text-text-secondary">
         {t('work.task.criteria')} ({t('work.task.criteriaHint')})
         <textarea className={workFieldClass} rows={3} value={criteria} onChange={(event) => setCriteria(event.target.value)} />
       </label>
       {candidates.length > 0 && (
-        <fieldset className="flex flex-col gap-1 text-xs text-text-primary">
+        <fieldset className="flex flex-col gap-1 text-sm text-text-primary">
           <legend className="mb-1 text-text-secondary">{t('work.task.dependsOn')}</legend>
           {candidates.map((task) => (
             <label key={task.id} className="flex items-center gap-2">
