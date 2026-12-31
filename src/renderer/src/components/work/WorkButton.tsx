@@ -24,7 +24,7 @@ export function WorkButton({ api, sessions, active, onClick }: WorkButtonProps):
   return (
     <button
       type="button"
-      className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors ${
+      className={`inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-xs transition-colors ${
         active
           ? 'bg-text-primary text-text-inverse'
           : 'text-text-secondary hover:bg-hover-bg hover:text-text-primary'
@@ -35,7 +35,6 @@ export function WorkButton({ api, sessions, active, onClick }: WorkButtonProps):
       aria-pressed={active}
     >
       <ClipboardList size={14} />
-      <span>{t('work.title')}</span>
       {pending > 0 && (
         <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 font-mono text-[10px] leading-none text-black">
           {pending > 99 ? '99+' : pending}
