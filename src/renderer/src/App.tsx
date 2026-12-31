@@ -27,6 +27,7 @@ import { useAgentsView } from './hooks/useAgentsView'
 import { useAgentSessionSnapshot } from './hooks/useAgentSessionSnapshot'
 import { useAgentSessionTiles } from './hooks/useAgentSessionTiles'
 import { useBots } from '@/hooks/useBots'
+import { leaveUnsavedChanges } from './hooks/useUnsavedChanges'
 import { BotCallConfirmHost } from './components/BotCallConfirmHost'
 import { useTheme } from './hooks/useTheme'
 import { useAgentUsage } from './hooks/useAgentUsage'
@@ -267,7 +268,11 @@ function AppContent(): React.ReactElement {
   const hasOpenedJsonEditor = useHasBeenOpen(showJsonEditor)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [narrowOverride, setNarrowOverride] = useState({ sidebar: false, workspacePanel: false })
-  const [requestedOverlayView, setOverlayView] = useState<OverlayView | null>(null)
+  const [requestedOverlayView, setRequestedOverlayView] = useState<OverlayView | null>(null)
+  // Every way out of Settings goes through here, so a bot being edited is not dropped without asking.
+  const setOverlayView = useCallback((view: React.SetStateAction<OverlayView | null>, stay?: () => void) => {
+    leaveUnsavedChanges(() => setRequestedOverlayView(view), stay)
+  }, [])
   const workSettings = useSettingsStore((s) => s.work)
   // Work can be turned off while it is the view to go back to.
   const overlayView = requestedOverlayView === 'work' && !workSettings.enabled ? null : requestedOverlayView
@@ -325,9 +330,9 @@ function AppContent(): React.ReactElement {
   const [pendingAgentSession, setPendingAgentSession] = useState<{ workspaceId: string; tileId: string; reveal: 'current-view' | 'focus' } | null>(null)
   const pendingAgentSessionSourceRef = useRef('')
   useEffect(() => {
-    if (agentsView.sessionDialogOpen) setOverlayView(null)
+    if (agentsView.sessionDialogOpen) setOverlayView(null, agentsView.closeSessionDialog)
     if (overlayView || agentsView.sessionDialogOpen) setHomeOpen(false)
-  }, [overlayView, agentsView.sessionDialogOpen])
+  }, [overlayView, agentsView.closeSessionDialog, agentsView.sessionDialogOpen, setOverlayView])
   const paletteScripts = usePaletteScripts(activeWorkspaceId, agentsView.commandPaletteStep)
   const sidebarBeforeActivityRef = useRef(false)
   const previousActivityOpenRef = useRef(false)
@@ -622,9 +627,10 @@ function AppContent(): React.ReactElement {
     setShowWorkspaceManager(false)
     setTileMenu(null)
     setTileEditor(null)
-    if (settingsOpen) closeSettings()
-    else setHomeOpen(false)
-    cancelAppDialog()
+    // Escape on a dialog over Settings only answers the dialog.
+    const dialogCancelled = cancelAppDialog()
+    if (!settingsOpen) setHomeOpen(false)
+    else if (!dialogCancelled) closeSettings()
   }, [closeProfilePicker, closeSettings, settingsOpen])
 
   // Keyboard shortcuts (extracted hook)
@@ -1101,7 +1107,7 @@ function AppContent(): React.ReactElement {
   }, [activeWorkspaceType, attachedTiles, focusTile, focusedTileId, fullviewActiveTileId, selectTiles, setFullviewActiveTileId, setSplitViewState, setViewMode, splitViewState, switchWorkspaceType, viewMode])
 
   // Shared by the top bar and the command palette so both leave an overlay the same way.
-  const selectViewMode = useCallback((mode: ViewMode) => {
+  const selectViewMode = useCallback((mode: ViewMode) => leaveUnsavedChanges(() => {
     const overlayOpen = mainView !== 'workspace'
     setHomeOpen(false)
     setOverlayView(null)
@@ -1114,7 +1120,7 @@ function AppContent(): React.ReactElement {
       return
     }
     handleSetViewMode(mode)
-  }, [handleSetViewMode, mainView, setTerminalReadingMode, terminalReadingMode, viewMode])
+  }), [handleSetViewMode, mainView, setTerminalReadingMode, terminalReadingMode, viewMode])
 
   const openTileEditor = useCallback((tile: TileState) => {
     setTileMenu(null)
@@ -1182,12 +1188,12 @@ function AppContent(): React.ReactElement {
     focusTileInFullview(tile)
   }, [focusTileInFullview])
 
-  const openActivityWorkspace = useCallback((workspace: WorkspaceMetadata) => {
+  const openActivityWorkspace = useCallback((workspace: WorkspaceMetadata) => leaveUnsavedChanges(() => {
     agentsView.closeSessionDialog()
     setOverlayView(null)
     setHomeOpen(false)
     switchWorkspace(workspace)
-  }, [agentsView.closeSessionDialog, switchWorkspace])
+  }), [agentsView.closeSessionDialog, switchWorkspace])
 
   // 'focus' opens the session tile in Focus like other agent tiles; 'current-view' shows it where the view put it.
   const openAgentsViewSession = useCallback((workspaceId: string, tileId: string, reveal: 'current-view' | 'focus' = 'focus') => {
@@ -1537,13 +1543,13 @@ function AppContent(): React.ReactElement {
     })
   }, [t])
 
-  const openHome = useCallback(() => {
+  const openHome = useCallback(() => leaveUnsavedChanges(() => {
     agentsView.closeSessionDialog()
     setOverlayView(null)
     setShowProfilePicker(false)
     setShowNotePicker(false)
     setHomeOpen(true)
-  }, [agentsView.closeSessionDialog])
+  }), [agentsView.closeSessionDialog])
 
   useEffect(() => {
     const handleOpenHomeShortcut = (event: KeyboardEvent): void => {
@@ -2188,7 +2194,7 @@ function AppContent(): React.ReactElement {
       {workspaceMetadata.length > 0 && hasOpenedCommandPalette && (
         <Suspense fallback={null}>
           <CommandPalette
-            open={agentsView.commandPaletteStep === 'palette'}
+            open={agentsView.commandPaletteStep === 'palette' && !settingsOpen}
             workspaces={sidebarWorkspaces}
             activeWorkspaceId={activeWorkspaceId}
             sessions={agentsView.snapshot.sessions}
@@ -2211,7 +2217,7 @@ function AppContent(): React.ReactElement {
       {workspaceMetadata.length > 0 && hasOpenedAgentSessionDialog && (
         <Suspense fallback={null}>
           <AgentSessionDialog
-            open={agentsView.commandPaletteStep === 'new-session'}
+            open={agentsView.commandPaletteStep === 'new-session' && !settingsOpen}
             workspaces={agentSessionWorkspaces}
             initialWorkspaceId={agentsView.sessionDialogInitialWorkspaceId}
             initialPrompt={agentsView.sessionDialogInitialPrompt}

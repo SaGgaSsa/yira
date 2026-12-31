@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import React from 'react'
+import { UNSAVED_CHANGES_ERROR } from '@shared/types'
 import { canvasFixture, gridFixture, installFakeWorkspaceIpc, workspaceFixture } from '../testing/fakeWorkspaceIpc'
 import { installTestDom, settleReact } from '../testing/testDom'
 import type { WorkspaceAutosave } from './useWorkspaceAutosave'
@@ -11,6 +12,7 @@ const ipc = installFakeWorkspaceIpc()
 const ReactDOM = await import('react-dom/client')
 const { useCanvasStore } = await import('../store/canvasStore')
 const { windowBufferRegistry } = await import('../utils/windowBufferRegistry')
+const { useUnsavedChanges } = await import('./useUnsavedChanges')
 const { useWorkspaceAutosave } = await import('./useWorkspaceAutosave')
 
 const initialStore = useCanvasStore.getState()
@@ -110,5 +112,26 @@ test('only flushes the buffers on the flush phase, and also saves on the persist
   assert.equal(flushes, 2)
   assert.deepEqual(ipc.log, ['save:one:canvas'])
   mock.timers.tick(1000)
+  assert.deepEqual(ipc.log, ['save:one:canvas'])
+})
+
+test('refuses to close over unsaved changes until the user discards them', async (t) => {
+  let flushes = 0
+  t.after(windowBufferRegistry.register('unsaved-test', () => { flushes += 1 }))
+  await restore('one')
+  await rename('one-1', 'closing')
+  function Form(): null {
+    useUnsavedChanges(true)
+    return null
+  }
+  root.render(React.createElement(React.Fragment, null, React.createElement(Probe), React.createElement(Form)))
+  await settleReact()
+
+  await assert.rejects(ipc.requestClose('flush'), { message: UNSAVED_CHANGES_ERROR })
+  assert.equal(flushes, 0)
+
+  await ipc.requestClose('flush', { discardUnsavedChanges: true })
+  await ipc.requestClose('persist')
+  assert.equal(flushes, 2)
   assert.deepEqual(ipc.log, ['save:one:canvas'])
 })

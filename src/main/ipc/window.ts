@@ -5,6 +5,7 @@ import {
   WindowBridgeRequestBroker,
   type RendererRequestTarget,
   type WindowPreparationPhase,
+  type WindowPreparationRequest,
 } from '../windowBridgeRequestBroker'
 import { getWindowBackgroundMaterial, getWindowBackgroundMaterialState, setWindowBackgroundMaterial } from '../windowMaterial'
 
@@ -22,7 +23,11 @@ function normalizeWindowTitle(title: string): string {
 }
 
 export interface WindowClosePreparationBridge {
-  requestAll: (phase: WindowPreparationPhase, timeoutMs: number) => Promise<void>
+  requestAll: (
+    phase: WindowPreparationPhase,
+    timeoutMs: number,
+    options?: Pick<WindowPreparationRequest, 'discardUnsavedChanges'>,
+  ) => Promise<void>
   requestPrimary: (phase: WindowPreparationPhase, timeoutMs: number) => Promise<void>
 }
 
@@ -106,10 +111,11 @@ export function registerWindowIPC(getMainWindow: () => BrowserWindow | null): Wi
   })
 
   return {
-    requestAll: (phase, timeoutMs) => broker.request(
+    requestAll: (phase, timeoutMs, options) => broker.request(
       BrowserWindow.getAllWindows().map(toRequestTarget),
       phase,
       timeoutMs,
+      options,
     ),
     requestPrimary: (phase, timeoutMs) => {
       const mainWindow = getMainWindow()

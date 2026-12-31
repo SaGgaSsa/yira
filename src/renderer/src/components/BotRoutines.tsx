@@ -11,6 +11,7 @@ import {
 import type { Routine, RoutineInput, RoutineRunResult, RoutineSchedule } from '@shared/routines'
 import type { WorkspaceMetadata } from '@shared/types'
 import { useRoutines } from '@/hooks/useRoutines'
+import { leaveUnsavedChanges, useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import {
   ROUTINE_WEEKDAYS,
   ROUTINE_WEEK_ORDER,
@@ -194,6 +195,7 @@ export function BotRoutines({ bot }: { bot: BotDefinition }): React.ReactElement
                   routine={routine}
                   workspaceName={workspaceName(routine.workspaceId)}
                   now={now}
+                  editDisabled={editing !== null}
                   onEdit={() => setEditing({ kind: 'routine', id: routine.id })}
                 />
               )}
@@ -219,10 +221,12 @@ interface RoutineRowProps {
   routine: Routine
   workspaceName: string
   now: Date
+  /** Another routine is being edited; opening this one would drop its changes. */
+  editDisabled: boolean
   onEdit: () => void
 }
 
-function RoutineRow({ routine, workspaceName, now, onEdit }: RoutineRowProps): React.ReactElement {
+function RoutineRow({ routine, workspaceName, now, editDisabled, onEdit }: RoutineRowProps): React.ReactElement {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -315,7 +319,7 @@ function RoutineRow({ routine, workspaceName, now, onEdit }: RoutineRowProps): R
         <button type="button" className={SMALL_BUTTON_CLASS} disabled={busy} onClick={() => void runNow()}>
           {t('bots.routines.runNow')}
         </button>
-        <button type="button" className={SMALL_BUTTON_CLASS} disabled={busy} onClick={onEdit}>
+        <button type="button" className={SMALL_BUTTON_CLASS} disabled={busy || editDisabled} onClick={onEdit}>
           {t('bots.routines.edit')}
         </button>
         {confirmingDelete ? (
@@ -357,9 +361,12 @@ interface RoutineEditorProps {
 function RoutineEditor({ bot, routine, workspaces, onDone }: RoutineEditorProps): React.ReactElement {
   const { t } = useTranslation()
   const ids = useId()
-  const [form, setForm] = useState<RoutineForm>(() => (routine ? formFromRoutine(routine) : emptyForm()))
+  const [initialForm] = useState<RoutineForm>(() => (routine ? formFromRoutine(routine) : emptyForm()))
+  const [form, setForm] = useState<RoutineForm>(initialForm)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  useUnsavedChanges(JSON.stringify(form) !== JSON.stringify(initialForm))
 
   const update = (patch: Partial<RoutineForm>): void => setForm((current) => ({ ...current, ...patch }))
 

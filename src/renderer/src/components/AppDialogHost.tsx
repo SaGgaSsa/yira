@@ -61,9 +61,11 @@ function cancelDialog(dialog: ActiveDialogState): void {
   useAppDialogStore.setState({ dialog: null })
 }
 
-/** Cancels the open dialog, if any. */
-export function cancelAppDialog(): void {
-  cancelDialog(useAppDialogStore.getState().dialog)
+/** Cancels the open dialog. Returns true when there was one. */
+export function cancelAppDialog(): boolean {
+  const { dialog } = useAppDialogStore.getState()
+  cancelDialog(dialog)
+  return dialog !== null
 }
 
 export function AppDialogHost(): React.ReactElement {
