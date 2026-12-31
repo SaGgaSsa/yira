@@ -52,11 +52,11 @@ export const workButtonClass = {
   secondary: `${pillClass} border-border-visible text-text-primary hover:bg-hover-bg`,
   danger: `${pillClass} border-danger/50 text-danger hover:bg-danger/10`,
   /** Secondary actions inside a row or a card. */
-  small: `shrink-0 rounded-full border border-border-visible px-3 py-1 text-xs text-text-primary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`,
+  small: `shrink-0 rounded-full border border-border-visible px-3 py-1 text-sm text-text-primary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`,
   icon: `inline-flex size-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display ${focusClass}`,
 }
 
-export const workFieldClass = `w-full rounded-lg border border-border-visible bg-bg-secondary px-3 py-2 text-sm text-text-display disabled:opacity-60 ${focusClass}`
+export const workFieldClass = `w-full rounded-lg border border-border-visible bg-bg-secondary px-3 py-2 text-base text-text-display disabled:opacity-60 ${focusClass}`
 
 export const workToneClass: Record<WorkTone, string> = {
   accent: 'text-accent',
@@ -75,7 +75,7 @@ export function WorkspaceChip({ name }: { name: string }): React.ReactElement {
 }
 
 export function SectionLabel({ children }: { children: React.ReactNode }): React.ReactElement {
-  return <h2 className="text-sm font-semibold text-text-display">{children}</h2>
+  return <h2 className="text-base font-semibold text-text-display">{children}</h2>
 }
 
 export function BackButton({ onClick }: { onClick: () => void }): React.ReactElement {
@@ -159,7 +159,7 @@ export function SessionLauncher({ context, input, label, allowWorktree, primary 
         />
       )}
       {allowWorktree && (
-        <label htmlFor={id} className="flex items-center gap-1.5 text-xs text-text-secondary">
+        <label htmlFor={id} className="flex items-center gap-1.5 text-sm text-text-secondary">
           <input id={id} type="checkbox" checked={worktree} onChange={(event) => setWorktree(event.target.checked)} />
           {t('work.session.worktree')}
         </label>
@@ -172,7 +172,7 @@ export function SessionLauncher({ context, input, label, allowWorktree, primary 
       >
         {label}
       </button>
-      {providers.length === 0 && <span className="text-xs text-text-secondary">{t('work.session.noProvider')}</span>}
+      {providers.length === 0 && <span className="text-sm text-text-secondary">{t('work.session.noProvider')}</span>}
     </div>
   )
 }
@@ -201,7 +201,7 @@ export function QuestionAnswers({ context, question }: {
             onClick={() => { void answer(option) }}
           >
             {option}
-            {recommended && <span className="text-xs text-warning">({t('work.pending.recommended')})</span>}
+            {recommended && <span className="text-sm text-warning">({t('work.pending.recommended')})</span>}
           </button>
         )
       })}
@@ -221,11 +221,11 @@ export function UndeliveredMessage({ context, message }: {
   const work = context.snapshot.works.find((candidate) => candidate.id === message.workId)
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">
-      <h3 className="text-sm font-semibold text-warning">
+      <h3 className="text-base font-semibold text-warning">
         {t(message.questionId ? 'work.messages.undeliveredAnswer' : 'work.messages.undelivered')}
-        <span className="ml-2 text-xs font-normal text-text-secondary">{work?.title}</span>
+        <span className="ml-2 text-sm font-normal text-text-secondary">{work?.title}</span>
       </h3>
-      <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-text-secondary">{message.text}</p>
+      <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-text-secondary">{message.text}</p>
       {findLiveSession(message, context.sessions) ? (
         <button
           type="button"
@@ -235,7 +235,7 @@ export function UndeliveredMessage({ context, message }: {
           {t('work.messages.sendAnyway')}
         </button>
       ) : (
-        <p className="text-xs text-text-secondary">{t('work.messages.sessionClosed')}</p>
+        <p className="text-sm text-text-secondary">{t('work.messages.sessionClosed')}</p>
       )}
     </div>
   )

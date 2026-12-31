@@ -18,7 +18,7 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
   ]
 
   return (
-    <div className="flex flex-col gap-4 text-text-secondary">
+    <div className="flex flex-col gap-4 text-text-primary">
       {task.description && (
         <section className="flex flex-col gap-1">
           <h3 className="font-semibold text-text-display">{t('work.task.description')}</h3>
@@ -31,7 +31,7 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
           <ul className="flex flex-col gap-3">
             {rows.map(({ criterion, evidence }, index) => (
               <li key={index} className="flex flex-col gap-1 border-l-2 border-border-visible pl-3">
-                <p className="break-words text-text-primary">{criterion}</p>
+                <p className="break-words font-medium text-text-display">{criterion}</p>
                 {evidence.map((text, position) => <p key={position} className="whitespace-pre-wrap break-words">{text}</p>)}
               </li>
             ))}
@@ -57,9 +57,9 @@ export function TaskDetails({ task }: { task: WorkTask }): React.ReactElement {
   const { t } = useTranslation()
   const checking = task.stage === 'test' || task.stage === 'review'
   return (
-    <details className="text-xs text-text-secondary" open={checking || undefined}>
+    <details className="text-sm text-text-secondary" open={checking || undefined}>
       <summary className="cursor-pointer">{t('work.task.details')}</summary>
-      <div className="mt-2 pb-2">
+      <div className="mt-2 pb-2 text-base">
         <TaskDetailsBody task={task} />
       </div>
     </details>

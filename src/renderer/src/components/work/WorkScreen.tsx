@@ -83,7 +83,7 @@ export function WorkScreen({
   const work = route.name === 'work' ? snapshot.works.find((candidate) => candidate.id === route.workId) : undefined
 
   const renderPage = () => {
-    if (loading) return <p role="status" className="p-6 text-sm text-text-secondary">{t('work.loading')}</p>
+    if (loading) return <p role="status" className="p-6 text-base text-text-secondary">{t('work.loading')}</p>
     if (route.name === 'new') return <WorkCreateForm key="new" context={context} initial={route.draft} />
     if (route.name === 'work') {
       // A work just created is not in the snapshot until the next reload.
@@ -95,7 +95,7 @@ export function WorkScreen({
     if (snapshot.works.length === 0) {
       return (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-          <p className="max-w-md text-sm text-text-secondary">{t('work.emptyBody')}</p>
+          <p className="max-w-md text-base text-text-secondary">{t('work.emptyBody')}</p>
           <button type="button" className={workButtonClass.primary} onClick={() => setRoute({ name: 'new' })}>
             {t('work.newWork')}
           </button>
@@ -162,7 +162,7 @@ export function WorkScreen({
         </header>
       )}
       {error && (
-        <div role="alert" className="flex shrink-0 items-start gap-3 border-b border-danger/40 bg-danger/10 px-6 py-2 text-sm text-danger">
+        <div role="alert" className="flex shrink-0 items-start gap-3 border-b border-danger/40 bg-danger/10 px-6 py-2 text-base text-danger">
           <span className="min-w-0 flex-1 break-words">{error}</span>
           <button type="button" aria-label={t('work.dismissError')} title={t('work.dismissError')} className="focus-visible:outline-2 focus-visible:outline-accent" onClick={dismissError}>
             <X size={16} aria-hidden="true" />

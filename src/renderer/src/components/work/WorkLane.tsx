@@ -17,7 +17,7 @@ export const workLaneColumns = 'grid grid-cols-[minmax(0,.82fr)_minmax(0,.82fr)_
 
 function Passed({ label }: { label: string }): React.ReactElement {
   return (
-    <p className="flex items-center gap-1 text-xs text-text-primary">
+    <p className="flex items-center gap-1 text-sm text-text-primary">
       <Check size={12} className="shrink-0 text-success" aria-hidden="true" />
       {label}
     </p>
@@ -26,7 +26,7 @@ function Passed({ label }: { label: string }): React.ReactElement {
 
 function Note({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 'muted' | 'warning' | 'primary' }): React.ReactElement {
   const color = tone === 'warning' ? 'text-warning' : tone === 'primary' ? 'text-text-primary' : 'text-text-secondary'
-  return <p className={`break-words text-xs ${color}`}>{children}</p>
+  return <p className={`break-words text-sm ${color}`}>{children}</p>
 }
 
 function TaskCard({ context, task }: { context: WorkViewContext; task: WorkTask }): React.ReactElement {
@@ -41,11 +41,11 @@ function TaskCard({ context, task }: { context: WorkViewContext; task: WorkTask 
       onClick={() => context.openWork(task.workId, { taskId: task.id })}
     >
       <span className="flex max-w-full items-center gap-2">
-        <span className="shrink-0 tabular-nums text-xs text-text-secondary">{task.id}</span>
+        <span className="shrink-0 tabular-nums text-sm text-text-secondary">{task.id}</span>
         <WorkspaceChip name={context.workspaceName(task.workspaceId)} />
       </span>
-      <span className="max-w-full break-words text-sm font-semibold text-text-display">{task.title}</span>
-      <span className={`text-xs ${workToneClass[status.tone]}`}>
+      <span className="max-w-full break-words text-base font-semibold text-text-display">{task.title}</span>
+      <span className={`text-sm ${workToneClass[status.tone]}`}>
         {t(`work.status.${status.key}`, { count: status.count, tasks: status.tasks })}
         {task.failedRounds > 0 && `, ${t('work.status.round', { number: task.failedRounds + 1 })}`}
       </span>
@@ -57,7 +57,7 @@ export function WorkLane({ context, work }: { context: WorkViewContext; work: Wo
   const { t } = useTranslation()
   const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
   const inTasks = work.phase === 'tasks'
-  const empty = <p className="text-xs text-text-secondary"><span aria-hidden="true">{t('work.none')}</span><span className="sr-only">{t('work.notYet')}</span></p>
+  const empty = <p className="text-sm text-text-secondary"><span aria-hidden="true">{t('work.none')}</span><span className="sr-only">{t('work.notYet')}</span></p>
   const skipped = <Note>{t('work.list.notApplicable')}</Note>
 
   const taskColumn = (stage: 'implement' | 'test' | 'review') => {
@@ -122,7 +122,7 @@ export function WorkLane({ context, work }: { context: WorkViewContext; work: Wo
   return (
     <li className="flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-border-subtle bg-bg-secondary px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 break-words text-sm font-semibold text-text-display">{work.title}</h3>
+        <h3 className="min-w-0 break-words text-base font-semibold text-text-display">{work.title}</h3>
         {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
         <span className="flex-1" />
         <button type="button" className={workButtonClass.small} onClick={() => context.openWork(work.id)}>
