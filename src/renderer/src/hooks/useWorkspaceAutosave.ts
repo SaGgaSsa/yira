@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type { WorkspaceType } from '@shared/types'
+import { UNSAVED_CHANGES_ERROR, type WorkspaceType } from '@shared/types'
 import { useCanvasStore } from '../store/canvasStore'
+import { hasUnsavedChanges } from './useUnsavedChanges'
 import { windowBufferRegistry } from '../utils/windowBufferRegistry'
 import { createCanvasSnapshot, createGridSnapshot } from '../utils/workspaceSnapshot'
 
@@ -49,8 +50,10 @@ export function useWorkspaceAutosave(): WorkspaceAutosave {
     skipNextAutosaveRef.current = true
   }, [])
 
-  useEffect(() => window.electron.window.onClosePreparationRequest(async ({ phase }) => {
+  useEffect(() => window.electron.window.onClosePreparationRequest(async ({ phase, discardUnsavedChanges }) => {
     if (phase === 'flush') {
+      // The main process asks the user, and repeats the request when they discard the changes.
+      if (!discardUnsavedChanges && hasUnsavedChanges()) throw new Error(UNSAVED_CHANGES_ERROR)
       await windowBufferRegistry.flush()
       return
     }

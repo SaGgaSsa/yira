@@ -754,7 +754,12 @@ export type WindowClosePreparationPhase = 'flush' | 'persist'
 export interface WindowClosePreparationRequest {
   requestId: string
   phase: WindowClosePreparationPhase
+  /** The user already chose to close without saving the forms that have their own Save button. */
+  discardUnsavedChanges?: boolean
 }
+
+/** Error of a `flush` response when a form holds changes that only the user can save. */
+export const UNSAVED_CHANGES_ERROR = 'unsaved-changes'
 
 export interface WindowClosePreparationResponse extends WindowClosePreparationRequest {
   ok: boolean

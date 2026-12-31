@@ -5,6 +5,7 @@ type MainTextKey =
   | 'installUpdateDetail' | 'installUpdate' | 'later'
   | 'unsavedFileDrafts' | 'collectDraftsFailed' | 'saveWorkspaceFailed'
   | 'closeTerminalsFailed' | 'retry' | 'closeWithoutSaving' | 'cancel'
+  | 'unsavedChangesTitle' | 'unsavedChangesMessage' | 'keepEditing'
   | 'remoteHostUnresolved' | 'wakeOnLanFailed' | 'hostRespondedSshUnavailable'
   | 'wakeUnconfirmed' | 'sshOutsideDeadline' | 'selectWorkspaceRootFolder'
   | 'automaticUpdatesUnavailable' | 'newVersionAvailable' | 'alreadyLatestVersion'
@@ -28,6 +29,9 @@ const texts: Record<SupportedLanguage, Record<MainTextKey, string>> = {
     retry: 'Retry',
     closeWithoutSaving: 'Close without saving',
     cancel: 'Cancel',
+    unsavedChangesTitle: 'Unsaved changes',
+    unsavedChangesMessage: 'The bot or routine you are editing in Settings has changes that are not saved.',
+    keepEditing: 'Keep editing',
     remoteHostUnresolved: 'Could not resolve the remote host',
     wakeOnLanFailed: 'Could not send Wake-on-LAN',
     hostRespondedSshUnavailable: 'Host responded, but SSH was unavailable after 60 seconds',
@@ -64,6 +68,9 @@ const texts: Record<SupportedLanguage, Record<MainTextKey, string>> = {
     retry: 'Reintentar',
     closeWithoutSaving: 'Cerrar sin guardar',
     cancel: 'Cancelar',
+    unsavedChangesTitle: 'Cambios sin guardar',
+    unsavedChangesMessage: 'El bot o la rutina que estás editando en Ajustes tiene cambios sin guardar.',
+    keepEditing: 'Seguir editando',
     remoteHostUnresolved: 'No se pudo resolver el host remoto',
     wakeOnLanFailed: 'No se pudo enviar Wake-on-LAN',
     hostRespondedSshUnavailable: 'El equipo respondió, pero SSH no estuvo disponible tras 60 segundos',

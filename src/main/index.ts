@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'fs/promises'
 import { is } from '@electron-toolkit/utils'
 import { MOD_PANEL_BRIDGE_FILE_ENV } from '@shared/modPanels'
 import { normalizeExternalUrl } from '@shared/externalUrl'
-import type { AgentActiveSession } from '@shared/types'
+import { UNSAVED_CHANGES_ERROR, type AgentActiveSession } from '@shared/types'
 import { getWorkspaceRootFolderById, getWorkspaceRootFolders, getWorkspaceSummaries, initWorkspaces, registerWorkspaceIPC } from './ipc/workspace'
 import { registerCanvasIPC } from './ipc/canvas'
 import {
@@ -215,6 +215,22 @@ async function promptClosePreparationFailure(phase: 'flush' | 'persist' | 'termi
   return 'cancel'
 }
 
+async function confirmCloseWithUnsavedChanges(): Promise<boolean> {
+  const options = {
+    type: 'warning' as const,
+    title: mainText('unsavedChangesTitle'),
+    message: mainText('unsavedChangesMessage'),
+    buttons: [mainText('closeWithoutSaving'), mainText('keepEditing')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  }
+  const result = mainWindow && !mainWindow.isDestroyed()
+    ? await dialog.showMessageBox(mainWindow, options)
+    : await dialog.showMessageBox(options)
+  return result.response === 0
+}
+
 async function drainTerminalSessions(): Promise<void> {
   await shutdownTerminalSessions()
   // The daemon outlives the app. Left running, it would block the Windows
@@ -258,11 +274,19 @@ async function prepareApplicationClose(): Promise<boolean> {
       return true
     }
 
+    let discardUnsavedChanges = false
     const result = await coordinateWindowClose({
-      flushRenderers: () => bridge.requestAll('flush', CLOSE_PREPARATION_TIMEOUT_MS),
+      flushRenderers: () => bridge.requestAll('flush', CLOSE_PREPARATION_TIMEOUT_MS, { discardUnsavedChanges }),
       persistPrimary: () => bridge.requestPrimary('persist', CLOSE_PREPARATION_TIMEOUT_MS),
       drainTerminals: drainTerminalSessions,
-      promptFailure: ({ phase, error }) => promptClosePreparationFailure(phase, error),
+      promptFailure: async ({ phase, error }) => {
+        if (!(error instanceof Error) || error.message !== UNSAVED_CHANGES_ERROR) {
+          return promptClosePreparationFailure(phase, error)
+        }
+        // Retrying, instead of discarding, still saves everything else before closing.
+        discardUnsavedChanges = await confirmCloseWithUnsavedChanges()
+        return discardUnsavedChanges ? 'retry' : 'cancel'
+      },
       timeoutMs: CLOSE_PREPARATION_TIMEOUT_MS,
     })
     closePreparationApproved = result === 'proceed'

@@ -74,8 +74,11 @@ export function installFakeWorkspaceIpc() {
     write(workspaceId: string, type: WorkspaceType, state: unknown): void {
       disk.set(`${workspaceId}:${type}`, structuredClone(state))
     },
-    async requestClose(phase: WindowClosePreparationRequest['phase']): Promise<void> {
-      await closeListener?.({ phase } as WindowClosePreparationRequest)
+    async requestClose(
+      phase: WindowClosePreparationRequest['phase'],
+      options: Pick<WindowClosePreparationRequest, 'discardUnsavedChanges'> = {},
+    ): Promise<void> {
+      await closeListener?.({ requestId: 'close', phase, ...options })
     },
     reset(): void {
       disk.clear()

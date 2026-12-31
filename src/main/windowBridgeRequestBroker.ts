@@ -31,12 +31,13 @@ export class WindowBridgeRequestBroker {
     targets: RendererRequestTarget[],
     phase: WindowPreparationPhase,
     timeoutMs: number,
+    options: Pick<WindowPreparationRequest, 'discardUnsavedChanges'> = {},
   ): Promise<void> {
     const liveTargets = targets.filter((target) => !target.isDestroyed())
     if (liveTargets.length === 0) return Promise.resolve()
 
     const requestId = `window-prepare-${Date.now()}-${this.nextRequestSequence += 1}`
-    const payload: WindowPreparationRequest = { requestId, phase }
+    const payload: WindowPreparationRequest = { requestId, phase, ...options }
 
     return new Promise<void>((resolve, reject) => {
       const timeoutId = setTimeout(() => {

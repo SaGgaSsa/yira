@@ -1,6 +1,6 @@
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
 import type { ShortcutId } from '@shared/shortcuts'
-import React, { useEffect, useState, useCallback, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
@@ -8,7 +8,9 @@ import {
   LayoutGrid, Keyboard, Terminal, Bot, BotMessageSquare, ClipboardList,
 } from 'lucide-react'
 import { createUserSettingsDraft, useSettingsStore } from '@/store/settingsStore'
+import { leaveUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { MOD_PANEL_PROMPT } from '@/utils/modPanelPrompt'
+import { windowBufferRegistry } from '@/utils/windowBufferRegistry'
 import type { AgentDetectionSnapshot, AgentProvider, AgentUsageSource, UserSettings, WindowBackgroundMaterial } from '@shared/types'
 import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { TerminalThemeId } from '@shared/terminalThemes'
@@ -55,11 +57,13 @@ type ThemePreview = {
 type CommittedTextInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
   value: string
   onCommit: (value: string) => void
+  /** Holds the commit of the text on screen, for when Settings goes away before the field loses focus. */
+  commitRef: React.RefObject<(() => void) | null>
 }
 
 // Keeps the typed text local and only hands it to the settings draft on blur or Enter.
 // Escape reverts the text and is not allowed to reach the page-level handler that closes Settings.
-function CommittedTextInput({ value, onCommit, onBlur, onKeyDown, ...inputProps }: CommittedTextInputProps): React.ReactElement {
+function CommittedTextInput({ value, onCommit, commitRef, onBlur, onKeyDown, ...inputProps }: CommittedTextInputProps): React.ReactElement {
   const [localValue, setLocalValue] = useState(value)
 
   useEffect(() => {
@@ -69,6 +73,13 @@ function CommittedTextInput({ value, onCommit, onBlur, onKeyDown, ...inputProps 
   const commit = () => {
     if (localValue !== value) onCommit(localValue)
   }
+
+  useLayoutEffect(() => {
+    commitRef.current = commit
+    return () => {
+      commitRef.current = null
+    }
+  })
 
   return (
     <input
@@ -151,8 +162,10 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
   const restoreLegalDocumentFocusRef = useRef<LegalDocumentId | null>(null)
   // Last serialized value known to be persisted; the autosave effect compares the draft against it.
   const lastPersistedRef = useRef(serializeDraft(draft))
+  // Always the newest draft, also before React renders it.
   const draftRef = useRef(draft)
-  const savingRef = useRef(false)
+  const savingRef = useRef<Promise<void> | null>(null)
+  const commitTextRef = useRef<(() => void) | null>(null)
   const savedIndicatorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Set while the theme preview writes to the store, so the external-change sync ignores it.
   const previewingThemeRef = useRef(false)
@@ -170,45 +183,49 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
     previewingThemeRef.current = false
   }, [])
 
-  const updateDraft = (patch: Partial<UserSettings>) => setDraft((current) => ({ ...current, ...patch }))
-  const setAgentEnabled = (provider: AgentUsageSource, enabled: boolean) => setDraft((current) => ({
+  const changeDraft = (change: (current: UserSettings) => UserSettings) => {
+    draftRef.current = change(draftRef.current)
+    setDraft(draftRef.current)
+  }
+  const updateDraft = (patch: Partial<UserSettings>) => changeDraft((current) => ({ ...current, ...patch }))
+  const setAgentEnabled = (provider: AgentUsageSource, enabled: boolean) => changeDraft((current) => ({
     ...current,
     agents: { ...current.agents, [provider]: { enabled } },
   }))
   const setAppearance = (appearance: UserSettings['appearance']) => {
-    setDraft((current) => ({ ...current, appearance }))
+    changeDraft((current) => ({ ...current, appearance }))
     previewTheme({ appearance })
   }
   const setThemeId = (themeId: UserSettings['themeId']) => {
-    setDraft((current) => ({ ...current, themeId }))
+    changeDraft((current) => ({ ...current, themeId }))
     previewTheme({ themeId })
   }
   const setGridSize = (gridSize: number) => updateDraft({ gridSize: Math.max(8, Math.min(80, Math.round(gridSize))) })
-  const setBrowserHomeUrl = (homeUrl: string) => setDraft((current) => ({ ...current, browser: { homeUrl } }))
-  const setTerminalAttentionEnabled = (attentionEnabled: boolean) => setDraft((current) => ({
+  const setBrowserHomeUrl = (homeUrl: string) => changeDraft((current) => ({ ...current, browser: { homeUrl } }))
+  const setTerminalAttentionEnabled = (attentionEnabled: boolean) => changeDraft((current) => ({
     ...current,
     terminal: { ...current.terminal, attentionEnabled },
   }))
-  const setAgentAlertsEnabled = (agentAlertsEnabled: boolean) => setDraft((current) => ({
+  const setAgentAlertsEnabled = (agentAlertsEnabled: boolean) => changeDraft((current) => ({
     ...current,
     terminal: { ...current.terminal, agentAlertsEnabled },
   }))
   const setTerminalThemeId = (themeId: TerminalThemeId) => {
-    setDraft((current) => ({
+    changeDraft((current) => ({
       ...current,
       terminal: { ...current.terminal, themeId },
     }))
     previewTheme({ terminalThemeId: themeId })
   }
-  const setNotificationAttentionDelayEnabled = (attentionDelayEnabled: boolean) => setDraft((current) => ({
+  const setNotificationAttentionDelayEnabled = (attentionDelayEnabled: boolean) => changeDraft((current) => ({
     ...current,
     notifications: { ...current.notifications, attentionDelayEnabled },
   }))
-  const setDesktopAlertsEnabled = (desktopAlertsEnabled: boolean) => setDraft((current) => ({
+  const setDesktopAlertsEnabled = (desktopAlertsEnabled: boolean) => changeDraft((current) => ({
     ...current,
     notifications: { ...current.notifications, desktopAlertsEnabled },
   }))
-  const setTileCreationAvailable = (type: keyof UserSettings['tiles']['creationAvailability'], available: boolean) => setDraft((current) => ({
+  const setTileCreationAvailable = (type: keyof UserSettings['tiles']['creationAvailability'], available: boolean) => changeDraft((current) => ({
     ...current,
     tiles: {
       creationAvailability: {
@@ -218,17 +235,13 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
       },
     },
   }))
-  const updateDraftShortcut = (id: ShortcutId, accelerator: string) => setDraft((current) => ({
+  const updateDraftShortcut = (id: ShortcutId, accelerator: string) => changeDraft((current) => ({
     ...current,
     shortcuts: { ...current.shortcuts, [id]: accelerator },
   }))
 
   useEffect(() => {
     setActiveSection(initialSection)
-    const freshDraft = createUserSettingsDraft(useSettingsStore.getState())
-    lastPersistedRef.current = serializeDraft(freshDraft)
-    draftRef.current = freshDraft
-    setDraft(freshDraft)
     setSaveStatus('idle')
     setSupportLinkFailed(false)
     setLegalDocument(null)
@@ -238,21 +251,21 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
       .catch(() => setBackgroundMaterialSupported(['none']))
   }, [initialSection])
 
-  // Persists the latest draft. Saves are serialized: while one runs, newer edits are picked up by the loop.
-  const flushSave = useCallback(async () => {
-    if (savingRef.current) return
-    savingRef.current = true
-    try {
+  // Persists the latest draft and rejects when it cannot. Saves are serialized: while one runs, newer edits
+  // are picked up by its loop and callers wait for that same run.
+  const flushSave = useCallback((): Promise<void> => {
+    if (savingRef.current) return savingRef.current
+    const saveUntilCurrent = async (): Promise<void> => {
       while (true) {
         const snapshot = draftRef.current
         const serialized = serializeDraft(snapshot)
-        if (serialized === lastPersistedRef.current) break
+        if (serialized === lastPersistedRef.current) return
         try {
           await applySettings(snapshot)
         } catch (error) {
           console.error('[SettingsPanel] Failed to save settings:', error)
           setSaveStatus('error')
-          break
+          throw error
         }
         lastPersistedRef.current = serialized
         setSaveStatus('saved')
@@ -271,27 +284,40 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
           }
         }
       }
-    } finally {
-      savingRef.current = false
     }
+    const run = saveUntilCurrent().finally(() => {
+      savingRef.current = null
+    })
+    savingRef.current = run
+    return run
   }, [applySettings])
 
-  const flushSaveRef = useRef(flushSave)
-  flushSaveRef.current = flushSave
+  // The save status already tells the user about a failure.
+  const autosave = useCallback(() => {
+    void flushSave().catch(() => undefined)
+  }, [flushSave])
+
+  // Also takes the text still being typed, which otherwise waits for the field to lose focus.
+  const flushPendingEdits = useCallback((): Promise<void> => {
+    commitTextRef.current?.()
+    return flushSave()
+  }, [flushSave])
 
   useEffect(() => {
-    draftRef.current = draft
     if (serializeDraft(draft) === lastPersistedRef.current) return
-    const timer = setTimeout(() => void flushSaveRef.current(), SETTINGS_AUTOSAVE_DELAY_MS)
+    const timer = setTimeout(autosave, SETTINGS_AUTOSAVE_DELAY_MS)
     return () => clearTimeout(timer)
-  }, [draft])
+  }, [autosave, draft])
 
-  // Flush pending edits when the page closes or unmounts.
-  useEffect(() => {
+  // Leaving Settings by any route unmounts it. A layout cleanup runs while the text field is still registered.
+  useLayoutEffect(() => {
     return () => {
-      void flushSaveRef.current()
+      void flushPendingEdits().catch(() => undefined)
     }
-  }, [])
+  }, [flushPendingEdits])
+
+  // Closing the app waits for the pending edits, and asks what to do when they cannot be saved.
+  useEffect(() => windowBufferRegistry.register('settings', flushPendingEdits), [flushPendingEdits])
 
   useEffect(() => {
     return () => {
@@ -334,16 +360,6 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
       setSupportLinkFailed(true)
     })
   }
-
-  const handleClose = useCallback(() => {
-    void flushSaveRef.current()
-    onClose()
-  }, [onClose])
-
-  const handleOpenJsonEditor = useCallback(() => {
-    void flushSaveRef.current()
-    onOpenJsonEditor()
-  }, [onOpenJsonEditor])
 
   const handleLegalDocumentBack = useCallback(() => {
     restoreLegalDocumentFocusRef.current = legalDocument
@@ -431,7 +447,7 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
         <WorkSettings
           value={draft.work}
           enabledProviders={enabledProviders}
-          onChange={(patch) => setDraft((current) => ({ ...current, work: { ...current.work, ...patch } }))}
+          onChange={(patch) => changeDraft((current) => ({ ...current, work: { ...current.work, ...patch } }))}
         />
       )
     }
@@ -472,7 +488,7 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
                   type="button"
                   className={settingsButtonClass}
                   aria-label={`${t('common.edit')}: ${t('settings.openRawCanvasJson')}`}
-                  onClick={handleOpenJsonEditor}
+                  onClick={onOpenJsonEditor}
                 >
                   {t('common.edit')}
                 </button>
@@ -528,6 +544,7 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
                 className={`${settingsFieldClass} w-full font-mono`}
                 value={draft.browser.homeUrl}
                 onCommit={setBrowserHomeUrl}
+                commitRef={commitTextRef}
                 spellCheck={false}
               />
             </SettingRow>
@@ -579,17 +596,23 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
         if (event.key !== 'Escape') return
         event.preventDefault()
         event.stopPropagation()
-        handleClose()
+        onClose()
       }}
     >
       <SettingsNav
         sections={SETTINGS_SECTIONS.map(({ id, icon }) => ({ id, icon, label: getSectionLabel(t, id) }))}
         active={activeSection}
         onSelect={(id) => {
-          setLegalDocument(null)
-          setActiveSection(id)
+          if (id === activeSection) {
+            setLegalDocument(null)
+            return
+          }
+          leaveUnsavedChanges(() => {
+            setLegalDocument(null)
+            setActiveSection(id)
+          })
         }}
-        onBack={handleClose}
+        onBack={onClose}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg-primary">
         <header className="flex shrink-0 items-baseline justify-between gap-4 border-b border-border px-6 py-3.5">

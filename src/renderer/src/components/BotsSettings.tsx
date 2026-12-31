@@ -22,6 +22,7 @@ import type {
 } from '@shared/bots'
 import type { AgentProvider, WorkspaceMetadata } from '@shared/types'
 import { useBots } from '@/hooks/useBots'
+import { leaveUnsavedChanges, useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { agentProviderDetails } from './AgentUsageIndicator'
 import { BOT_ICON_COMPONENTS, BotAvatar } from './botVisuals'
 import { BotRoutines } from './BotRoutines'
@@ -150,8 +151,15 @@ export function BotsSettings({ enabledProviders }: BotsSettingsProps): React.Rea
 
   const startNewBot = (): void => {
     if (selection?.kind === 'new') return
-    setDraftCounter((counter) => counter + 1)
-    setSelection({ kind: 'new', key: draftCounter + 1 })
+    leaveUnsavedChanges(() => {
+      setDraftCounter((counter) => counter + 1)
+      setSelection({ kind: 'new', key: draftCounter + 1 })
+    })
+  }
+
+  const selectBot = (id: string): void => {
+    if (effectiveSelection?.kind === 'bot' && effectiveSelection.id === id) return
+    leaveUnsavedChanges(() => setSelection({ kind: 'bot', id }))
   }
 
   const handleSaved = (bot: BotDefinition): void => {
@@ -170,7 +178,7 @@ export function BotsSettings({ enabledProviders }: BotsSettingsProps): React.Rea
         bots={visibleBots}
         loaded={loaded}
         selection={effectiveSelection}
-        onSelect={(id) => setSelection({ kind: 'bot', id })}
+        onSelect={selectBot}
         onNew={startNewBot}
       />
       {effectiveSelection && (
@@ -274,6 +282,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
   const [error, setError] = useState('')
 
   const dirty = !formsEqual(form, baseline)
+  useUnsavedChanges(dirty)
   const modelValid = isValidBotModel(form.model.trim())
   const canSave = form.name.trim().length > 0 && modelValid && !saving
   const update = (patch: Partial<BotForm>): void => setForm((current) => ({ ...current, ...patch }))
@@ -283,6 +292,8 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
     setError('')
     try {
       const saved = await window.electron.bots.save(toInput(form, bot?.id))
+      // Saving trims the texts; show what was stored so the form does not look edited.
+      setForm((current) => (current === form ? formFromBot(saved) : current))
       onSaved(saved)
     } catch (saveError) {
       setError(getErrorMessage(saveError, t('bots.saveFailed')))
