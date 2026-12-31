@@ -3,18 +3,19 @@ import { useTranslation } from 'react-i18next'
 import { WORK_LIMITS, isTaskFinished, type Work } from '@shared/work'
 import { splitLines } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
-import { workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+import { workButtonClass, workFieldClass, type NewTaskDraft, type WorkViewContext } from './shared'
 
-export function WorkTaskForm({ context, work, onClose }: {
+export function WorkTaskForm({ context, work, draft, onClose }: {
   context: WorkViewContext
   work: Work
+  draft?: NewTaskDraft
   onClose: () => void
 }): React.ReactElement {
   const { t } = useTranslation()
-  const [workspaceId, setWorkspaceId] = useState(work.workspaceIds[0] ?? '')
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [criteria, setCriteria] = useState('')
+  const [workspaceId, setWorkspaceId] = useState(draft?.workspaceId ?? work.workspaceIds[0] ?? '')
+  const [title, setTitle] = useState(draft?.title ?? '')
+  const [description, setDescription] = useState(draft?.description ?? '')
+  const [criteria, setCriteria] = useState(t('work.create.defaultCriteria'))
   const [dependsOn, setDependsOn] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const candidates = context.snapshot.tasks.filter((task) => task.workId === work.id && !isTaskFinished(task))

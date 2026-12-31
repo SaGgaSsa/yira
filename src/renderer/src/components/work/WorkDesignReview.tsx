@@ -29,6 +29,7 @@ export function WorkDesignReview({ context, work }: {
   const decisions = context.snapshot.decisions.filter((decision) => (
     decision.workId === work.id && decision.stage === 'design' && decision.state !== 'replaced'
   ))
+  const unreviewed = decisions.filter((decision) => decision.state === 'to-review').length
   const leftOut = context.snapshot.notDone.filter((entry) => entry.workId === work.id)
 
   const requestChanges = async () => {
@@ -57,6 +58,9 @@ export function WorkDesignReview({ context, work }: {
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold text-text-display">{t('work.design.approvalTitle')}</h2>
         {blocker && <p id="work-approve-blocker" className="text-xs text-warning">{t(`work.design.${blocker}`)}</p>}
+        {!blocker && unreviewed > 0 && (
+          <p className="text-xs text-text-secondary">{t('work.design.approveAccepts', { count: unreviewed })}</p>
+        )}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -213,7 +217,7 @@ export function WorkDesignReview({ context, work }: {
                   <h3 className="break-words text-sm text-text-display">{decision.what}</h3>
                   <p className="break-words text-xs text-text-secondary">
                     {decision.why}
-                    {decision.ifWrong && `${decision.why ? ' · ' : ''}${t('work.decisions.ifWrong', { cost: decision.ifWrong })}`}
+                    {decision.ifWrong && `${decision.why ? ' · ' : ''}${t('work.decisions.ifWrong')}: ${decision.ifWrong}`}
                   </p>
                 </div>
                 <DecisionActions context={context} decision={decision} />
@@ -231,7 +235,7 @@ export function WorkDesignReview({ context, work }: {
               <li key={entry.id} className="border-t border-border py-2">
                 <h3 className="break-words text-sm text-text-display">{entry.what}</h3>
                 <p className="break-words text-xs text-text-secondary">
-                  {t('work.decisions.reason', { reason: entry.reason })} · {t('work.decisions.resumeWhen', { when: entry.resumeWhen })}
+                  {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
                 </p>
                 <CreateWorkButton context={context} entry={entry} />
               </li>

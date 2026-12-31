@@ -5,7 +5,7 @@ import { WORK_STAGES, type Work, type WorkStage, type WorkTaskStage } from '@sha
 import { taskStatus } from '@/utils/workView'
 import { CreateWorkButton, DecisionActions } from './entries'
 import { SegmentedControl } from '../settings/controls'
-import { WorkPageHeader, WorkPageLayout, WorkspaceChip, type WorkViewContext } from './shared'
+import { WorkPageHeader, WorkPageLayout, WorkspaceChip, type WorkFocus, type WorkViewContext } from './shared'
 import { WorkDetailAside } from './WorkDetailAside'
 import { WorkProgress } from './WorkProgress'
 import { WorkTaskForm } from './WorkTaskForm'
@@ -49,10 +49,15 @@ function Line({ label, children, action }: {
   )
 }
 
-export function WorkDetail({ context, work }: { context: WorkViewContext; work: Work }): React.ReactElement {
+export function WorkDetail({ context, work, focus }: {
+  context: WorkViewContext
+  work: Work
+  focus?: WorkFocus
+}): React.ReactElement {
   const { t } = useTranslation()
-  const [addingTask, setAddingTask] = useState(false)
-  const [chosenView, setChosenView] = useState(rememberedView)
+  const [addingTask, setAddingTask] = useState(focus?.newTask !== undefined)
+  // A task is read under the graph; its form is among the stages.
+  const [chosenView, setChosenView] = useState<DetailView>(focus?.taskId ? 'progress' : focus?.newTask ? 'stages' : rememberedView)
   const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
   const reached = work.phase === 'tasks' || work.phase === 'done'
   const view: DetailView = tasks.length > 0 ? chosenView : 'stages'
@@ -116,7 +121,7 @@ export function WorkDetail({ context, work }: { context: WorkViewContext; work: 
           <Line key={entry.id} label={t('work.detail.notDone')} action={<CreateWorkButton context={context} entry={entry} />}>
             {entry.what}
             <p className="text-xs text-text-secondary">
-              {t('work.decisions.reason', { reason: entry.reason })} · {t('work.detail.resumeWhen', { when: entry.resumeWhen })}
+              {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
             </p>
           </Line>
         ))}
@@ -170,7 +175,7 @@ export function WorkDetail({ context, work }: { context: WorkViewContext; work: 
     </WorkPageHeader>
   )
 
-  if (view === 'progress') return <WorkProgress context={context} work={work} header={header} />
+  if (view === 'progress') return <WorkProgress context={context} work={work} header={header} initialTaskId={focus?.taskId} />
 
   return (
     <WorkPageLayout
@@ -179,7 +184,7 @@ export function WorkDetail({ context, work }: { context: WorkViewContext; work: 
       aside={<WorkDetailAside context={context} work={work} onAddTask={() => setAddingTask(true)} />}
     >
       {addingTask && work.phase === 'tasks' && (
-        <WorkTaskForm context={context} work={work} onClose={() => setAddingTask(false)} />
+        <WorkTaskForm context={context} work={work} draft={focus?.newTask} onClose={() => setAddingTask(false)} />
       )}
 
       <ol className="flex flex-col">

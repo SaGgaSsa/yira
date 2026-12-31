@@ -680,6 +680,7 @@ const en = {
     confirmationRequired: 'Confirmation Required',
     inputRequired: 'Input Required',
     value: 'Value',
+    multilineHint: 'Enter confirms, Shift+Enter adds a line.',
     persistedStateWarning: 'This action changes persisted workspace state.',
   },
   workspace: {
@@ -1818,6 +1819,7 @@ const es: typeof en = {
     confirmationRequired: 'Se requiere confirmación',
     inputRequired: 'Se requiere información',
     value: 'Valor',
+    multilineHint: 'Enter confirma, Shift+Enter agrega una línea.',
     persistedStateWarning: 'Esta acción cambia el estado guardado del espacio de trabajo.',
   },
   workspace: {

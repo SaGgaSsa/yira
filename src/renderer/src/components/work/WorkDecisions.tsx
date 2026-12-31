@@ -1,183 +1,230 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Work, WorkDecision, WorkNotDone } from '@shared/work'
+import type { WorkDecision, WorkNotDone } from '@shared/work'
 import { entryWorkspaceIds, filterEntries, formatWorkTime, isWorkActive, worksInWorkspace, type WorkFilters } from '@/utils/workView'
-import { SelectMenu } from '../SelectMenu'
-import { CreateWorkButton, DecisionActions } from './entries'
-import { WorkspaceChip, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+import { SegmentedControl } from '../settings/controls'
+import { workButtonClass, type WorkViewContext } from './shared'
+import { DecisionDetail, NotDoneDetail, RecordDecision } from './WorkDecisionPanel'
 
-/** Task or work, workspaces, stage and time of a decision or a discard. */
-function EntryMeta({ context, entry }: {
-  context: WorkViewContext
-  entry: WorkDecision | WorkNotDone
-}): React.ReactElement {
-  const { t } = useTranslation()
-  const work = context.snapshot.works.find((candidate) => candidate.id === entry.workId)
-  return (
-    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-      {entry.taskId ? <span className="tabular-nums">{entry.taskId}</span> : <span className="min-w-0 break-words">{work?.title}</span>}
-      {entryWorkspaceIds(context.snapshot, entry).map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
-      <span>{t(`work.stages.${entry.stage}`)}, {formatWorkTime(entry.createdAt)}</span>
-    </div>
-  )
-}
+type DecisionsView = 'review' | 'all' | 'notDone'
 
-function DecisionItem({ context, decision }: {
-  context: WorkViewContext
-  decision: WorkDecision
-}): React.ReactElement {
-  const { t } = useTranslation()
-  return (
-    <li className="flex flex-wrap items-start gap-3 border-t border-border py-3">
-      <div className="min-w-0 flex-[1_1_280px]">
-        <h3 className={`break-words text-sm font-semibold ${decision.state === 'replaced' ? 'text-text-secondary line-through' : 'text-text-display'}`}>
-          {decision.what}
-        </h3>
-        <p className="break-words text-xs text-text-secondary">
-          {decision.why}
-          {decision.ifWrong && `${decision.why ? ' · ' : ''}${t('work.decisions.ifWrong', { cost: decision.ifWrong })}`}
-        </p>
-        <EntryMeta context={context} entry={decision} />
-      </div>
-      {decision.state === 'replaced'
-        ? <span className="text-xs text-text-secondary">{t('work.decisions.replaced')}</span>
-        : <DecisionActions context={context} decision={decision} />}
-    </li>
-  )
-}
+const headClass = 'nd-label px-3 py-2 text-left font-normal text-text-secondary'
+const cellClass = 'truncate px-3 py-2.5 text-xs text-text-secondary'
 
-/** A decision the user writes down by hand. */
-function RecordDecision({ context, works, initialWorkId, onClose }: {
-  context: WorkViewContext
-  works: readonly Work[]
-  initialWorkId: string
-  onClose: () => void
-}): React.ReactElement {
-  const { t } = useTranslation()
-  const [choice, setChoice] = useState(initialWorkId)
-  const [what, setWhat] = useState('')
-  const [why, setWhy] = useState('')
-  const workId = works.some((work) => work.id === choice) ? choice : works[0]?.id ?? ''
-  const complete = Boolean(workId && what.trim() && why.trim())
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!complete) return
-    const input = { what: what.trim(), why: why.trim() }
-    if (await context.run(() => context.api.recordUserDecision(workId, input))) onClose()
-  }
-
-  return (
-    <form
-      aria-label={t('work.decisions.record')}
-      className="flex shrink-0 flex-col gap-3 rounded-lg border border-border-visible bg-bg-secondary p-4"
-      onSubmit={(event) => { void submit(event) }}
-    >
-      <p className="text-xs text-text-secondary">{t('work.decisions.recordHint')}</p>
-      <div className="flex flex-col items-start gap-1 text-xs text-text-secondary">
-        <span aria-hidden="true">{t('work.decisions.work')}</span>
-        <SelectMenu
-          ariaLabel={t('work.decisions.work')}
-          value={workId}
-          options={works.map((work) => ({ value: work.id, label: work.title }))}
-          onChange={setChoice}
-        />
-      </div>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
-        {t('work.decisions.what')}
-        <input className={workFieldClass} value={what} onChange={(event) => setWhat(event.target.value)} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-text-secondary">
-        {t('work.decisions.why')}
-        <input className={workFieldClass} value={why} onChange={(event) => setWhy(event.target.value)} />
-      </label>
-      <div className="flex justify-end gap-2">
-        <button type="button" className={workButtonClass.secondary} onClick={onClose}>{t('work.decisions.cancel')}</button>
-        <button type="submit" className={workButtonClass.primary} disabled={!complete}>{t('work.save')}</button>
-      </div>
-    </form>
-  )
-}
-
+/** Decisions and things left undone as a table of titles; the selected one is read and handled beside it. */
 export function WorkDecisions({ context, filters }: {
   context: WorkViewContext
   filters: WorkFilters
 }): React.ReactElement {
   const { t } = useTranslation()
-  const [recording, setRecording] = useState(false)
-  const decisions = filterEntries(context.snapshot, context.snapshot.decisions, filters)
-  const toReview = decisions.filter((decision) => decision.author === 'agent' && decision.state === 'to-review')
-  const mine = decisions.filter((decision) => decision.author === 'user' && decision.state !== 'replaced')
-  const history = decisions.filter((decision) => !toReview.includes(decision) && !mine.includes(decision))
-  const notDone = filterEntries(context.snapshot, context.snapshot.notDone, filters)
+  const { snapshot } = context
+  const decisions = filterEntries(snapshot, snapshot.decisions, filters)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+  const toReview = decisions.filter((decision) => decision.state === 'to-review')
+  const notDone = filterEntries(snapshot, snapshot.notDone, filters)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
   // A finished work takes no more decisions.
-  const openWorks = worksInWorkspace(context.snapshot.works, filters.workspaceId).filter(isWorkActive)
+  const openWorks = worksInWorkspace(snapshot.works, filters.workspaceId).filter(isWorkActive)
 
-  const agreeAll = () => context.run(async () => {
-    for (const decision of toReview) await context.api.acceptDecision(decision.id)
-  })
+  const [view, setView] = useState<DecisionsView>(toReview.length > 0 ? 'review' : 'all')
+  const [selectedId, setSelectedId] = useState('')
+  const [checkedIds, setCheckedIds] = useState<readonly string[]>([])
+  const [changing, setChanging] = useState(false)
+  const [recording, setRecording] = useState(false)
+  const titles = useRef(new Map<string, HTMLButtonElement>())
 
-  const section = (title: string, list: readonly WorkDecision[], emptyText: string, action?: React.ReactNode) => (
-    <section className="shrink-0">
-      <div className="flex flex-wrap items-baseline gap-2 pb-2">
-        <h2 className="text-sm font-semibold text-text-display">{title}</h2>
-        <span className="tabular-nums text-xs text-text-secondary">{list.length}</span>
-        <span className="flex-1" />
-        {action}
-      </div>
-      {list.length === 0
-        ? <p className="border-t border-border py-3 text-sm text-text-secondary">{emptyText}</p>
-        : <ul>{list.map((decision) => <DecisionItem key={decision.id} context={context} decision={decision} />)}</ul>}
-    </section>
+  const rows: readonly (WorkDecision | WorkNotDone)[] = view === 'review' ? toReview : view === 'all' ? decisions : notDone
+  const selected = rows.find((row) => row.id === selectedId) ?? rows[0]
+  const decision = selected && 'what' in selected && 'state' in selected ? selected : undefined
+  const checked = toReview.filter((row) => checkedIds.includes(row.id))
+
+  const select = (id: string) => {
+    setSelectedId(id)
+    setChanging(false)
+    setRecording(false)
+  }
+  const show = (next: DecisionsView) => {
+    setView(next)
+    select('')
+  }
+  /** From the panel: the other decision may not be in the current list. */
+  const openDecision = (id: string) => {
+    setView('all')
+    select(id)
+  }
+  const move = (step: number) => {
+    const next = rows[rows.findIndex((row) => row.id === selected?.id) + step]
+    if (!next) return
+    select(next.id)
+    titles.current.get(next.id)?.focus()
+  }
+  const agree = async (target: WorkDecision) => {
+    const index = rows.findIndex((row) => row.id === target.id)
+    if (!await context.run(() => context.api.acceptDecision(target.id)) || view !== 'review') return
+    const next = rows[index + 1] ?? rows[index - 1]
+    select(next?.id ?? '')
+    if (next) titles.current.get(next.id)?.focus()
+  }
+  const agreeMany = async (targets: readonly WorkDecision[]) => {
+    await context.run(async () => {
+      for (const target of targets) await context.api.acceptDecision(target.id)
+    })
+    setCheckedIds([])
+  }
+  const toggle = (id: string) => setCheckedIds((current) => (
+    current.includes(id) ? current.filter((candidate) => candidate !== id) : [...current, id]
+  ))
+
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || !selected) return
+    const actions: Record<string, (() => void) | undefined> = {
+      ArrowDown: () => move(1),
+      ArrowUp: () => move(-1),
+      a: decision?.state === 'to-review' ? () => { void agree(decision) } : undefined,
+      c: decision && decision.state !== 'replaced' ? () => { setRecording(false); setChanging(true) } : undefined,
+      x: view === 'review' ? () => toggle(selected.id) : undefined,
+    }
+    const action = actions[event.key]
+    if (!action) return
+    event.preventDefault()
+    action()
+  }
+
+  const stateOf = (row: WorkDecision) => (
+    row.author === 'user' && row.state === 'accepted' ? t('work.decisions.byYou') : t(`work.decisions.state.${row.state}`)
   )
+  const emptyText = { review: 'noneToReview', all: 'none', notDone: 'noNotDone' }[view]
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto @3xl:grid @3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @3xl:overflow-hidden">
-      <div className="flex min-w-0 flex-col gap-6 px-6 py-5 @3xl:overflow-y-auto">
-        {section(t('work.decisions.toReview'), toReview, t('work.decisions.noneToReview'), toReview.length > 0 && (
-          <button type="button" className={workButtonClass.small} onClick={() => { void agreeAll() }}>
-            {t('work.decisions.agreeAll')}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-6 py-2">
+        <SegmentedControl
+          ariaLabel={t('work.decisions.viewLabel')}
+          value={view}
+          options={[
+            { value: 'review', label: t('work.decisions.viewReview', { count: toReview.length }) },
+            { value: 'all', label: t('work.decisions.viewAll', { count: decisions.length }) },
+            { value: 'notDone', label: t('work.decisions.viewNotDone', { count: notDone.length }) },
+          ]}
+          onChange={show}
+        />
+        <span className="flex-1" />
+        {view === 'review' && toReview.length > 1 && (
+          <button
+            type="button"
+            className={workButtonClass.secondary}
+            onClick={() => { void agreeMany(checked.length > 0 ? checked : toReview) }}
+          >
+            {checked.length > 0 ? t('work.decisions.agreeChecked', { count: checked.length }) : t('work.decisions.agreeAll')}
           </button>
-        ))}
-        {section(t('work.decisions.mine'), mine, t('work.decisions.noneMine'), openWorks.length === 0
+        )}
+        {openWorks.length === 0
           ? <span className="text-xs text-text-secondary">{t('work.decisions.recordNoWorks')}</span>
-          : !recording && (
-            <button type="button" className={workButtonClass.secondary} onClick={() => setRecording(true)}>
+          : (
+            <button type="button" className={workButtonClass.secondary} aria-pressed={recording} onClick={() => setRecording(true)}>
               {t('work.decisions.record')}
             </button>
-          ))}
-        {recording && openWorks.length > 0 && <RecordDecision context={context} works={openWorks} initialWorkId={filters.workId} onClose={() => setRecording(false)} />}
-        {history.length > 0 && (
-          <details className="shrink-0">
-            <summary className="cursor-pointer text-sm text-text-secondary">
-              {t('work.decisions.history')} ({history.length})
-            </summary>
-            <ul className="mt-2">
-              {history.map((decision) => <DecisionItem key={decision.id} context={context} decision={decision} />)}
-            </ul>
-          </details>
+          )}
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col @4xl:flex-row">
+        <div className={`min-w-0 overflow-y-auto px-3 pb-4 @4xl:max-h-none @4xl:flex-1 ${selected || recording ? 'max-h-1/2 shrink-0 @4xl:shrink' : 'flex-1'}`}>
+          {rows.length === 0 ? (
+            <p className="px-3 py-6 text-sm text-text-secondary">{t(`work.decisions.${emptyText}`)}</p>
+          ) : (
+            <>
+              <table className="w-full table-fixed border-collapse" onKeyDown={handleKeyDown}>
+                <thead className="sticky top-0 z-10 bg-bg-primary">
+                  <tr className="border-b border-border">
+                    {view === 'review' && <th className="w-9"><span className="sr-only">{t('work.decisions.select')}</span></th>}
+                    <th scope="col" className={headClass}>{t(view === 'notDone' ? 'work.decisions.notDone' : 'work.decisions.what')}</th>
+                    {view === 'notDone' && <th scope="col" className={`${headClass} w-[34%]`}>{t('work.decisions.resumeWhen')}</th>}
+                    {view === 'all' && <th scope="col" className={`${headClass} w-28`}>{t('work.decisions.stateLabel')}</th>}
+                    <th scope="col" className={`${headClass} w-24`}>{t('work.decisions.task')}</th>
+                    <th scope="col" className={`${headClass} hidden w-36 @7xl:table-cell`}>{t('work.task.workspace')}</th>
+                    <th scope="col" className={`${headClass} hidden w-32 @7xl:table-cell`}>{t('work.decisions.date')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const current = row.id === selected?.id && !recording
+                    const replaced = 'state' in row && row.state === 'replaced'
+                    return (
+                      <tr
+                        key={row.id}
+                        data-work-entry={row.id}
+                        className={`cursor-pointer border-b border-border ${
+                          current ? 'bg-accent-subtle shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-hover-bg'
+                        }`}
+                        onClick={() => select(row.id)}
+                      >
+                        {view === 'review' && (
+                          <td className="pl-3" onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              className="align-middle"
+                              aria-label={t('work.decisions.selectOne', { what: row.what })}
+                              checked={checkedIds.includes(row.id)}
+                              onChange={() => toggle(row.id)}
+                            />
+                          </td>
+                        )}
+                        <td className="px-3 py-2.5">
+                          <button
+                            type="button"
+                            ref={(element) => {
+                              if (element) titles.current.set(row.id, element)
+                              else titles.current.delete(row.id)
+                            }}
+                            aria-current={current || undefined}
+                            title={row.what}
+                            className={`block w-full truncate text-left text-sm focus-visible:outline-2 focus-visible:outline-accent ${
+                              replaced ? 'text-text-secondary line-through' : 'text-text-display'
+                            }`}
+                          >
+                            {row.what}
+                          </button>
+                        </td>
+                        {'resumeWhen' in row && <td className={cellClass} title={row.resumeWhen}>{row.resumeWhen}</td>}
+                        {view === 'all' && 'state' in row && (
+                          <td className={`${cellClass} ${row.state === 'to-review' ? 'text-warning' : ''}`}>{stateOf(row)}</td>
+                        )}
+                        <td className={`${cellClass} tabular-nums`}>{row.taskId ?? t('work.none')}</td>
+                        <td className={`${cellClass} hidden @7xl:table-cell`}>
+                          {entryWorkspaceIds(snapshot, row).map(context.workspaceName).join(', ')}
+                        </td>
+                        <td className={`${cellClass} hidden tabular-nums @7xl:table-cell`}>{formatWorkTime(row.createdAt)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              {view === 'review' && <p className="hidden px-3 pt-3 text-xs text-text-secondary @4xl:block">{t('work.decisions.keys')}</p>}
+            </>
+          )}
+        </div>
+        {(selected || recording) && (
+          <section
+            aria-label={t('work.decisions.detailLabel')}
+            className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto border-t border-border bg-bg-secondary px-6 py-5 @4xl:max-w-[640px] @4xl:flex-none @4xl:basis-2/5 @4xl:border-l @4xl:border-t-0"
+          >
+            {recording && openWorks.length > 0
+              ? <RecordDecision context={context} works={openWorks} initialWorkId={filters.workId} onClose={() => setRecording(false)} />
+              : decision
+                ? (
+                  <DecisionDetail
+                    context={context}
+                    decision={decision}
+                    changing={changing}
+                    onChanging={setChanging}
+                    onAgree={() => { void agree(decision) }}
+                    onSelect={openDecision}
+                  />
+                )
+                : selected && 'resumeWhen' in selected && <NotDoneDetail context={context} entry={selected} />}
+          </section>
         )}
       </div>
-      <section className="border-t border-border bg-bg-secondary px-6 py-5 @3xl:overflow-y-auto @3xl:border-l @3xl:border-t-0">
-        <div className="flex items-baseline gap-2 pb-2">
-          <h2 className="text-sm font-semibold text-text-display">{t('work.decisions.notDone')}</h2>
-          <span className="tabular-nums text-xs text-text-secondary">{notDone.length}</span>
-        </div>
-        {notDone.length === 0 && <p className="border-t border-border py-3 text-sm text-text-secondary">{t('work.decisions.noNotDone')}</p>}
-        <ul>
-          {notDone.map((entry) => (
-            <li key={entry.id} className="border-t border-border py-3">
-              <h3 className="break-words text-sm font-semibold text-text-display">{entry.what}</h3>
-              <p className="break-words text-xs text-text-secondary">{t('work.decisions.reason', { reason: entry.reason })}</p>
-              <p className="break-words text-xs text-text-secondary">{t('work.decisions.resumeWhen', { when: entry.resumeWhen })}</p>
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <EntryMeta context={context} entry={entry} />
-                <CreateWorkButton context={context} entry={entry} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   )
 }

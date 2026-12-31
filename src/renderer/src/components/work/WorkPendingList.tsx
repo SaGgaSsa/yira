@@ -82,7 +82,7 @@ export function WorkPendingList({ context, pending, undelivered }: {
               {item.kind === 'question' ? (
                 <QuestionAnswers context={context} question={item.question} />
               ) : (
-                <button type="button" className={workButtonClass.secondary} onClick={() => context.openWork(item.workId)}>
+                <button type="button" className={workButtonClass.secondary} onClick={() => context.openWork(item.workId, 'task' in item ? { taskId: item.task.id } : undefined)}>
                   {t(`work.pending.${action}`)}
                 </button>
               )}

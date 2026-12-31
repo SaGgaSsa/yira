@@ -38,7 +38,7 @@ function TaskCard({ context, task }: { context: WorkViewContext; task: WorkTask 
       className={`flex min-w-0 flex-col items-start gap-1.5 rounded-lg border bg-bg-tertiary px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent ${
         status.tone === 'warning' ? 'border-warning/40' : 'border-border-visible'
       }`}
-      onClick={() => context.openWork(task.workId)}
+      onClick={() => context.openWork(task.workId, { taskId: task.id })}
     >
       <span className="flex max-w-full items-center gap-2">
         <span className="shrink-0 tabular-nums text-xs text-text-secondary">{task.id}</span>
