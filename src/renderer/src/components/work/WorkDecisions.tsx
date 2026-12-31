@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { WorkDecision, WorkNotDone } from '@shared/work'
+import type { Work, WorkDecision, WorkNotDone } from '@shared/work'
 import { entryWorkspaceIds, filterEntries, formatWorkTime, isWorkActive, worksInWorkspace, type WorkFilters } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
 import { CreateWorkButton, DecisionActions } from './entries'
@@ -47,14 +47,14 @@ function DecisionItem({ context, decision }: {
 }
 
 /** A decision the user writes down by hand. */
-function RecordDecision({ context, filters, onClose }: {
+function RecordDecision({ context, works, initialWorkId, onClose }: {
   context: WorkViewContext
-  filters: WorkFilters
+  works: readonly Work[]
+  initialWorkId: string
   onClose: () => void
 }): React.ReactElement {
   const { t } = useTranslation()
-  const works = worksInWorkspace(context.snapshot.works, filters.workspaceId).filter(isWorkActive)
-  const [choice, setChoice] = useState(filters.workId)
+  const [choice, setChoice] = useState(initialWorkId)
   const [what, setWhat] = useState('')
   const [why, setWhy] = useState('')
   const workId = works.some((work) => work.id === choice) ? choice : works[0]?.id ?? ''
@@ -73,6 +73,7 @@ function RecordDecision({ context, filters, onClose }: {
       className="flex shrink-0 flex-col gap-3 rounded-lg border border-border-visible bg-bg-secondary p-4"
       onSubmit={(event) => { void submit(event) }}
     >
+      <p className="text-xs text-text-secondary">{t('work.decisions.recordHint')}</p>
       <div className="flex flex-col items-start gap-1 text-xs text-text-secondary">
         <span aria-hidden="true">{t('work.decisions.work')}</span>
         <SelectMenu
@@ -109,6 +110,8 @@ export function WorkDecisions({ context, filters }: {
   const mine = decisions.filter((decision) => decision.author === 'user' && decision.state !== 'replaced')
   const history = decisions.filter((decision) => !toReview.includes(decision) && !mine.includes(decision))
   const notDone = filterEntries(context.snapshot, context.snapshot.notDone, filters)
+  // A finished work takes no more decisions.
+  const openWorks = worksInWorkspace(context.snapshot.works, filters.workspaceId).filter(isWorkActive)
 
   const agreeAll = () => context.run(async () => {
     for (const decision of toReview) await context.api.acceptDecision(decision.id)
@@ -136,12 +139,14 @@ export function WorkDecisions({ context, filters }: {
             {t('work.decisions.agreeAll')}
           </button>
         ))}
-        {section(t('work.decisions.mine'), mine, t('work.decisions.noneMine'), !recording && (
-          <button type="button" className={workButtonClass.secondary} onClick={() => setRecording(true)}>
-            {t('work.decisions.record')}
-          </button>
-        ))}
-        {recording && <RecordDecision context={context} filters={filters} onClose={() => setRecording(false)} />}
+        {section(t('work.decisions.mine'), mine, t('work.decisions.noneMine'), openWorks.length === 0
+          ? <span className="text-xs text-text-secondary">{t('work.decisions.recordNoWorks')}</span>
+          : !recording && (
+            <button type="button" className={workButtonClass.secondary} onClick={() => setRecording(true)}>
+              {t('work.decisions.record')}
+            </button>
+          ))}
+        {recording && openWorks.length > 0 && <RecordDecision context={context} works={openWorks} initialWorkId={filters.workId} onClose={() => setRecording(false)} />}
         {history.length > 0 && (
           <details className="shrink-0">
             <summary className="cursor-pointer text-sm text-text-secondary">

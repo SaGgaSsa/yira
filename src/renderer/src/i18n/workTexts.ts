@@ -212,7 +212,8 @@ export const workTexts = {
   task: {
     details: 'Details and evidence',
     criteria: 'Criteria',
-    evidence: 'Evidence',
+    criteriaEvidence: 'Criteria and evidence',
+    checks: 'Checks',
     noEvidence: 'No evidence delivered yet.',
     failedRound: 'Failed in {{stage}}: {{note}}',
     passedRound: 'Passed {{stage}}: {{note}}',
@@ -246,6 +247,8 @@ export const workTexts = {
     reason: 'Reason: {{reason}}',
     resumeWhen: 'Resume when: {{when}}',
     record: 'Record decision',
+    recordHint: 'For something you decided outside a session. The agents of that work get it with their context.',
+    recordNoWorks: 'You can record a decision while there is a work in progress.',
     work: 'Work',
     what: 'Decision',
     why: 'Why',

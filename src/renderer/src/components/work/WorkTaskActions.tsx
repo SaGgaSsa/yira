@@ -4,44 +4,63 @@ import { isTaskFinished, isTaskStopped, pendingDependencies, type Work, type Wor
 import { liveWorkSessions } from '@/utils/workView'
 import { SessionLauncher, askText, workButtonClass, type WorkViewContext } from './shared'
 
-/** Description, criteria with their evidence and past rounds. */
+/** Description, criteria with their evidence and past rounds. The text size comes from the container. */
+export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElement {
+  const { t } = useTranslation()
+  // Evidence that matches no criterion is listed after the criteria.
+  const extra = task.evidence.filter((entry) => !task.criteria.includes(entry.criterion))
+  const rows = [
+    ...task.criteria.map((criterion) => ({
+      criterion,
+      evidence: task.evidence.filter((entry) => entry.criterion === criterion).map((entry) => entry.evidence),
+    })),
+    ...extra.map((entry) => ({ criterion: entry.criterion, evidence: [entry.evidence] })),
+  ]
+
+  return (
+    <div className="flex flex-col gap-4 text-text-secondary">
+      {task.description && (
+        <section className="flex flex-col gap-1">
+          <h3 className="font-semibold text-text-display">{t('work.task.description')}</h3>
+          <p className="whitespace-pre-wrap break-words">{task.description}</p>
+        </section>
+      )}
+      <section className="flex flex-col gap-2">
+        <h3 className="font-semibold text-text-display">{t('work.task.criteriaEvidence')}</h3>
+        {rows.length > 0 && (
+          <ul className="flex flex-col gap-3">
+            {rows.map(({ criterion, evidence }, index) => (
+              <li key={index} className="flex flex-col gap-1 border-l-2 border-border-visible pl-3">
+                <p className="break-words text-text-primary">{criterion}</p>
+                {evidence.map((text, position) => <p key={position} className="whitespace-pre-wrap break-words">{text}</p>)}
+              </li>
+            ))}
+          </ul>
+        )}
+        {task.evidence.length === 0 && <p>{t('work.task.noEvidence')}</p>}
+      </section>
+      {task.rounds.length > 0 && (
+        <section className="flex flex-col gap-1">
+          <h3 className="font-semibold text-text-display">{t('work.task.checks')}</h3>
+          {task.rounds.map((round, index) => {
+            const stage = t(`work.stages.${round.stage}`)
+            const key = !round.passed ? 'failedRound' : round.note ? 'passedRound' : 'passedRoundNoNote'
+            return <p key={index} className="break-words">{t(`work.task.${key}`, { stage, note: round.note })}</p>
+          })}
+        </section>
+      )}
+    </div>
+  )
+}
+
 export function TaskDetails({ task }: { task: WorkTask }): React.ReactElement {
   const { t } = useTranslation()
   const checking = task.stage === 'test' || task.stage === 'review'
-  // Evidence that matches no criterion is listed after the criteria.
-  const extra = task.evidence.filter((entry) => !task.criteria.includes(entry.criterion))
-
   return (
     <details className="text-xs text-text-secondary" open={checking || undefined}>
       <summary className="cursor-pointer">{t('work.task.details')}</summary>
-      <div className="mt-1.5 flex flex-col gap-2 border-l border-border-visible pl-3">
-        {task.description && <p className="whitespace-pre-wrap break-words">{task.description}</p>}
-        {task.criteria.length > 0 && (
-          <ul aria-label={t('work.task.criteria')} className="flex flex-col gap-1">
-            {task.criteria.map((criterion, index) => {
-              const delivered = task.evidence.filter((entry) => entry.criterion === criterion)
-              return (
-                <li key={index}>
-                  <p className="break-words text-text-primary">{criterion}</p>
-                  {delivered.map((entry, position) => (
-                    <p key={position} className="whitespace-pre-wrap break-words">{t('work.task.evidence')}: {entry.evidence}</p>
-                  ))}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        {extra.map((entry, index) => (
-          <p key={index} className="whitespace-pre-wrap break-words">
-            <span className="text-text-primary">{entry.criterion}</span> {t('work.task.evidence')}: {entry.evidence}
-          </p>
-        ))}
-        {task.evidence.length === 0 && <p>{t('work.task.noEvidence')}</p>}
-        {task.rounds.map((round, index) => {
-          const stage = t(`work.stages.${round.stage}`)
-          const key = !round.passed ? 'failedRound' : round.note ? 'passedRound' : 'passedRoundNoNote'
-          return <p key={index} className="break-words">{t(`work.task.${key}`, { stage, note: round.note })}</p>
-        })}
+      <div className="mt-2 pb-2">
+        <TaskDetailsBody task={task} />
       </div>
     </details>
   )
