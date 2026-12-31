@@ -26,7 +26,13 @@ export interface WorkToolDependencies {
     | 'submitDesign'
     | 'submitTask'
   >
-  getWorkspaces: () => Promise<Array<{ id: string; name: string }>>
+  getWorkspaces: () => Promise<WorkToolWorkspace[]>
+}
+
+export interface WorkToolWorkspace {
+  id: string
+  name: string
+  rootFolderPath?: string
 }
 
 type Args = Record<string, unknown>
@@ -259,7 +265,7 @@ function previousDesignSections(work: Work, workspaceName: (id: string) => strin
 export function formatWorkContext(
   snapshot: WorkSnapshot,
   session: WorkSession,
-  workspaces: Array<{ id: string; name: string }>,
+  workspaces: WorkToolWorkspace[],
 ): string {
   const work = snapshot.works.find((candidate) => candidate.id === session.workId)
   if (!work) throw new WorkError(NO_SESSION_MESSAGE)
@@ -267,11 +273,13 @@ export function formatWorkContext(
     ? undefined
     : snapshot.tasks.find((candidate) => candidate.id === session.taskId)
   const workspaceName = (id: string): string => workspaces.find((workspace) => workspace.id === id)?.name ?? id
-  const describeWorkspace = (id: string): string => (
-    `${workspaceName(id)} (id ${id})${id === session.workspaceId ? ', where this session runs' : ''}`
-  )
-
   const designing = session.stage === 'design'
+  // Only the design reads every workspace; the other sessions stay in their own folder.
+  const describeWorkspace = (id: string): string => {
+    const folder = designing ? workspaces.find((workspace) => workspace.id === id)?.rootFolderPath : undefined
+    return `${workspaceName(id)} (id ${id}${folder ? `, folder ${folder}` : ''})`
+      + (id === session.workspaceId ? ', where this session runs' : '')
+  }
   const questions = snapshot.questions.filter((question) => question.workId === work.id)
   const decisions = snapshot.decisions
     .filter((decision) => decision.workId === work.id && decision.state !== 'replaced')

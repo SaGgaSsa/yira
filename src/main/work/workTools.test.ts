@@ -161,11 +161,15 @@ test('work_context gives the design session the feedback, previous design and ot
     tasks: [{ number: 1, workspaceId: 'ws-web', title: 'Screen', description: 'List', criteria: [], dependsOn: [] }],
     missingWorkspaces: [{ workspaceId: 'ws-docs', reason: 'Manual', resolution: 'left-out' }],
   })
-  const text = formatWorkContext(data, session('design'), workspaces)
+  const folders = workspaces.map((workspace) => ({ ...workspace, rootFolderPath: `/code/${workspace.id}` }))
+  const text = formatWorkContext(data, session('design'), folders)
 
-  for (const expected of ['Split the task', '1. [Web] Screen: List', 'Docs: Manual (user: left-out)', 'Docs (id ws-docs)', 'GET /clients']) {
+  for (const expected of ['Split the task', '1. [Web] Screen: List', 'Docs: Manual (user: left-out)', 'Docs (id ws-docs, folder /code/ws-docs)', 'GET /clients']) {
     assert.ok(text.includes(expected), expected)
   }
+  assert.ok(text.includes('Web (id ws-web, folder /code/ws-web)'))
+  // Task sessions stay in their own folder.
+  assert.equal(formatWorkContext(data, session('implement', 'CLI-2'), folders).includes('/code/'), false)
   assert.equal(text.includes('Approved design'), false)
 })
 
