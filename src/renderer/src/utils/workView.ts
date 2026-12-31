@@ -1,6 +1,7 @@
 import type { AgentActiveSession } from '@shared/types'
 import {
   WORK_LIMITS,
+  isTaskFinished,
   isTaskStopped,
   openQuestionsOf,
   pendingDependencies,
@@ -164,6 +165,30 @@ export function entryWorkspaceIds(snapshot: WorkSnapshot, entry: WorkDecision | 
   const task = entry.taskId ? snapshot.tasks.find((candidate) => candidate.id === entry.taskId) : undefined
   if (task) return [task.workspaceId]
   return snapshot.works.find((work) => work.id === entry.workId)?.workspaceIds ?? []
+}
+
+export interface DecisionFollowUp {
+  /** What has to be created to put a changed decision into practice. */
+  kind: 'task' | 'work'
+  /** Why it is needed; a key of `work.decisions`. */
+  reason: 'taskFinished' | 'workFinished' | 'noTask'
+  /** False when an unfinished task can still pick the change up. */
+  suggested: boolean
+}
+
+/** Null when the session that took the decision is told about the change and applies it. */
+export function decisionFollowUp(
+  snapshot: WorkSnapshot,
+  decision: Pick<WorkDecision, 'workId' | 'taskId'>,
+): DecisionFollowUp | null {
+  const work = snapshot.works.find((candidate) => candidate.id === decision.workId)
+  if (!work) return null
+  if (!isWorkActive(work)) return { kind: 'work', reason: 'workFinished', suggested: true }
+  if (work.phase !== 'tasks') return null
+  const tasks = snapshot.tasks.filter((task) => task.workId === work.id)
+  if (decision.taskId === undefined) return { kind: 'task', reason: 'noTask', suggested: tasks.every(isTaskFinished) }
+  const task = tasks.find((candidate) => candidate.id === decision.taskId)
+  return task && !isTaskFinished(task) ? null : { kind: 'task', reason: 'taskFinished', suggested: true }
 }
 
 export function filterEntries<Entry extends WorkDecision | WorkNotDone>(

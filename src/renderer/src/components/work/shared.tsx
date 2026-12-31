@@ -2,11 +2,29 @@ import React, { useId, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
-import type { WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
+import type { WorkMessage, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
 import { SelectMenu } from '../SelectMenu'
 import { requestConfirm, requestPrompt } from '../AppDialogHost'
 import { findLiveSession, undeliveredMessages, type WorkTone } from '@/utils/workView'
+
+export interface NewWorkDraft {
+  title: string
+  objective: string
+  workspaceIds: string[]
+}
+
+export interface NewTaskDraft {
+  title: string
+  description: string
+  workspaceId?: string
+}
+
+/** What to show first in the page of a work. */
+export interface WorkFocus {
+  taskId?: string
+  newTask?: NewTaskDraft
+}
 
 /** What every Work page needs. */
 export interface WorkViewContext {
@@ -20,10 +38,10 @@ export interface WorkViewContext {
   defaults: Omit<WorkSettings, 'enabled'>
   run: (action: () => Promise<unknown>) => Promise<boolean>
   onOpenSession: (workspaceId: string, tileId: string) => void
-  openWork: (workId: string) => void
+  openWork: (workId: string, focus?: WorkFocus) => void
   openList: () => void
-  /** Opens the new work form filled from something left undone. */
-  createWorkFrom: (entry: WorkNotDone) => void
+  /** Opens the new work form already filled. */
+  createWorkFrom: (draft: NewWorkDraft) => void
 }
 
 const focusClass = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
@@ -95,7 +113,7 @@ export function WorkPageHeader({ onBack, title, details, children }: {
 
 /** Asks for a text and returns it trimmed; null when the user cancels. */
 export async function askText(title: string, message: string, confirmLabel?: string): Promise<string | null> {
-  const value = await requestPrompt({ title, message, confirmLabel })
+  const value = await requestPrompt({ title, message, confirmLabel, multiline: true })
   return value === null ? null : value.trim() || null
 }
 

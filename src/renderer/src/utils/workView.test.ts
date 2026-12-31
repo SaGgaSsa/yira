@@ -5,6 +5,7 @@ import { EMPTY_WORK_SNAPSHOT, type Work, type WorkSnapshot, type WorkTask } from
 import {
   MESSAGE_GRACE_MS,
   approvalBlocker,
+  decisionFollowUp,
   errorText,
   filterEntries,
   liveWorkSessions,
@@ -90,6 +91,20 @@ test('filters entries by the workspace of their task, or of the whole work', () 
   assert.deepEqual(ids('web'), ['a', 'b'])
   assert.deepEqual(ids('legacy'), ['a'])
   assert.deepEqual(ids('', 'define'), ['a'])
+})
+
+test('a changed decision needs a new task or work once its own is finished', () => {
+  const work = (phase: string) => [{ id: 'w', phase }] as unknown as Work[]
+  const done = { ...task, id: 'CLI-1', stage: 'done' as const }
+  const data = { ...snapshot, works: work('tasks'), tasks: [done, task] }
+  const kind = (value: WorkSnapshot, taskId?: string) => decisionFollowUp(value, { workId: 'w', taskId })
+
+  assert.equal(kind(data, 'CLI-2'), null)
+  assert.equal(kind({ ...data, works: work('design') }), null)
+  assert.deepEqual(kind(data, 'CLI-1'), { kind: 'task', reason: 'taskFinished', suggested: true })
+  assert.deepEqual(kind(data), { kind: 'task', reason: 'noTask', suggested: false })
+  assert.equal(kind({ ...data, tasks: [done] })?.suggested, true)
+  assert.equal(kind({ ...data, works: work('done') }, 'CLI-1')?.kind, 'work')
 })
 
 test('drops the IPC prefix from errors', () => {

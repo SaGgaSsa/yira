@@ -156,15 +156,16 @@ function Legend({ short }: { short: boolean }): React.ReactElement {
 }
 
 /** Tasks of a work as a graph, one lane per workspace and columns by dependency, over the detail of the selected one. */
-export function WorkProgress({ context, work, header }: {
+export function WorkProgress({ context, work, header, initialTaskId }: {
   context: WorkViewContext
   work: Work
   header: React.ReactNode
+  initialTaskId?: string
 }): React.ReactElement {
   const { t } = useTranslation()
   const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
   // With a single task there is nothing to choose from.
-  const [selectedId, setSelectedId] = useState<string | null>(tasks.length === 1 ? tasks[0].id : null)
+  const [selectedId, setSelectedId] = useState<string | null>(initialTaskId ?? (tasks.length === 1 ? tasks[0].id : null))
   const graph = buildWorkGraph(
     work.workspaceIds,
     tasks,

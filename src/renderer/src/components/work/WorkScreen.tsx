@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
-import { WORK_LIMITS, WORK_STAGES, type WorkNotDone, type WorkStage } from '@shared/work'
+import { WORK_STAGES, type WorkStage } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
 import { useWork } from '@/hooks/useWork'
 import { filterEntries, isWorkActive, worksInWorkspace } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
-import { BackButton, workButtonClass, type WorkViewContext } from './shared'
+import { BackButton, workButtonClass, type NewWorkDraft, type WorkFocus, type WorkViewContext } from './shared'
 import { WorkCreateForm } from './WorkCreateForm'
 import { WorkDecisions } from './WorkDecisions'
 import { WorkDesignReview } from './WorkDesignReview'
@@ -26,7 +26,11 @@ export interface WorkScreenProps {
   initialWorkId?: string
 }
 
-type WorkRoute = { name: 'list' } | { name: 'decisions' } | { name: 'new'; from?: WorkNotDone } | { name: 'work'; workId: string }
+type WorkRoute =
+  | { name: 'list' }
+  | { name: 'decisions' }
+  | { name: 'new'; draft?: NewWorkDraft }
+  | { name: 'work'; workId: string; focus?: WorkFocus }
 
 export function WorkScreen({
   api,
@@ -50,7 +54,7 @@ export function WorkScreen({
     if (initialWorkId) setRoute({ name: 'work', workId: initialWorkId })
   }, [initialWorkId])
 
-  const openWork = useCallback((id: string) => setRoute({ name: 'work', workId: id }), [])
+  const openWork = useCallback((id: string, focus?: WorkFocus) => setRoute({ name: 'work', workId: id, focus }), [])
   const openList = useCallback(() => setRoute({ name: 'list' }), [])
 
   const context: WorkViewContext = {
@@ -66,35 +70,27 @@ export function WorkScreen({
     onOpenSession,
     openWork,
     openList,
-    createWorkFrom: (from) => setRoute({ name: 'new', from }),
+    createWorkFrom: (draft) => setRoute({ name: 'new', draft }),
   }
 
   const tab = route.name === 'list' || route.name === 'decisions' ? route.name : null
   const activeCount = worksInWorkspace(snapshot.works, workspaceId).filter(isWorkActive).length
-  const entryCount = filterEntries(
+  const reviewCount = filterEntries(
     snapshot,
-    [...snapshot.decisions.filter((decision) => decision.state !== 'replaced'), ...snapshot.notDone],
+    snapshot.decisions.filter((decision) => decision.state === 'to-review'),
     { workspaceId, workId: '', stage: '' },
   ).length
   const work = route.name === 'work' ? snapshot.works.find((candidate) => candidate.id === route.workId) : undefined
 
   const renderPage = () => {
     if (loading) return <p role="status" className="p-6 text-sm text-text-secondary">{t('work.loading')}</p>
-    if (route.name === 'new') {
-      const { from } = route
-      const initial = from && {
-        title: from.what.slice(0, WORK_LIMITS.title),
-        objective: `${from.what}\n\n${from.reason}`,
-        workspaceIds: snapshot.works.find((candidate) => candidate.id === from.workId)?.workspaceIds ?? [],
-      }
-      return <WorkCreateForm key={from?.id ?? 'new'} context={context} initial={initial} />
-    }
+    if (route.name === 'new') return <WorkCreateForm key="new" context={context} initial={route.draft} />
     if (route.name === 'work') {
       // A work just created is not in the snapshot until the next reload.
       if (!work) return <div className="p-6"><BackButton onClick={openList} /></div>
       if (work.phase === 'define') return <WorkCreateForm key={work.id} context={context} work={work} />
       if (work.phase === 'design') return <WorkDesignReview key={work.id} context={context} work={work} />
-      return <WorkDetail key={work.id} context={context} work={work} />
+      return <WorkDetail key={work.id} context={context} work={work} focus={route.focus} />
     }
     if (snapshot.works.length === 0) {
       return (
@@ -116,7 +112,7 @@ export function WorkScreen({
         <header className="flex shrink-0 flex-wrap items-stretch gap-x-6 border-b border-border px-6">
           <h1 className="flex min-h-12 items-center text-xl font-semibold text-text-display">{t('work.title')}</h1>
           <nav aria-label={t('work.viewsLabel')} className="flex min-h-12 flex-1 gap-5">
-            {([['list', 'work.tabWorks', activeCount], ['decisions', 'work.tabDecisions', entryCount]] as const).map(
+            {([['list', 'work.tabWorks', activeCount], ['decisions', 'work.tabDecisions', reviewCount]] as const).map(
               ([name, label, count]) => (
                 <button
                   key={name}
@@ -128,7 +124,7 @@ export function WorkScreen({
                   onClick={() => setRoute(name === 'list' ? { name: 'list' } : { name: 'decisions' })}
                 >
                   {t(label)}
-                  <span className="tabular-nums text-xs">{count}</span>
+                  <span className={`tabular-nums text-xs ${name === 'decisions' && count > 0 ? 'text-warning' : ''}`}>{count}</span>
                 </button>
               ),
             )}

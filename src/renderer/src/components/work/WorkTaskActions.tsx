@@ -123,7 +123,7 @@ export function TaskActions({ context, work, task }: {
         <>
           <button
             type="button"
-            className={workButtonClass.secondary}
+            className={workButtonClass.primary}
             disabled={busy}
             onClick={() => { void act(() => context.api.recordTaskResult(task.id, { passed: true, note: '' })) }}
           >
@@ -144,7 +144,7 @@ export function TaskActions({ context, work, task }: {
           {t('work.task.resume')}
         </button>
       )}
-      <button type="button" className={workButtonClass.secondary} disabled={busy} onClick={() => { void discard() }}>
+      <button type="button" className={workButtonClass.danger} disabled={busy} onClick={() => { void discard() }}>
         {t('work.task.discard')}
       </button>
     </div>

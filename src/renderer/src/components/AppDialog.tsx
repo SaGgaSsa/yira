@@ -11,6 +11,8 @@ export interface PromptDialogOptions {
   defaultValue?: string
   placeholder?: string
   requiredValue?: string
+  /** For longer texts: Shift+Enter adds a line. */
+  multiline?: boolean
   danger?: boolean
 }
 
@@ -37,7 +39,7 @@ interface AppDialogProps {
 
 export function AppDialog({ request, onCancel, onConfirm }: AppDialogProps): React.ReactElement | null {
   const { t } = useTranslation()
-  const inputRef = useRef<HTMLInputElement | null>(null)
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement | null>(null)
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null)
   const [value, setValue] = useState('')
 
@@ -82,7 +84,7 @@ export function AppDialog({ request, onCancel, onConfirm }: AppDialogProps): Rea
         onCancel()
       }
 
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && !(event.shiftKey && request.mode === 'prompt' && request.multiline)) {
         if (request.mode === 'prompt') {
           if (!canSubmitPrompt) return
           event.preventDefault()
@@ -133,17 +135,31 @@ export function AppDialog({ request, onCancel, onConfirm }: AppDialogProps): Rea
           {request.mode === 'prompt' && (
             <div className="space-y-2">
               <label className="nd-label block text-text-secondary">{t('dialogs.value')}</label>
-              <div className="flex items-center gap-3 rounded-full border border-border-visible bg-bg-primary px-4 py-3">
-                <CornerDownLeft size={14} className="shrink-0 text-text-secondary" />
-                <input
-                  ref={inputRef}
-                  className="w-full bg-transparent text-sm text-text-display outline-hidden"
-                  value={value}
-                  onChange={(event) => setValue(event.target.value)}
-                  placeholder={request.placeholder}
-                  spellCheck={false}
-                />
-              </div>
+              {request.multiline ? (
+                <>
+                  <textarea
+                    ref={inputRef}
+                    className="w-full rounded-lg border border-border-visible bg-bg-primary px-4 py-3 text-sm text-text-display outline-hidden"
+                    rows={4}
+                    value={value}
+                    onChange={(event) => setValue(event.target.value)}
+                    placeholder={request.placeholder}
+                  />
+                  <p className="text-xs text-text-secondary">{t('dialogs.multilineHint')}</p>
+                </>
+              ) : (
+                <div className="flex items-center gap-3 rounded-full border border-border-visible bg-bg-primary px-4 py-3">
+                  <CornerDownLeft size={14} className="shrink-0 text-text-secondary" />
+                  <input
+                    ref={inputRef}
+                    className="w-full bg-transparent text-sm text-text-display outline-hidden"
+                    value={value}
+                    onChange={(event) => setValue(event.target.value)}
+                    placeholder={request.placeholder}
+                    spellCheck={false}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

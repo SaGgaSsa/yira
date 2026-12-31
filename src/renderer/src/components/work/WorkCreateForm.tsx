@@ -10,6 +10,7 @@ import {
   WorkPageLayout,
   workButtonClass,
   workFieldClass,
+  type NewWorkDraft,
   type WorkViewContext,
 } from './shared'
 
@@ -26,7 +27,7 @@ const ACTORS: Record<WorkStage, string> = {
 export function WorkCreateForm({ context, work, initial }: {
   context: WorkViewContext
   work?: Work
-  initial?: { title: string; objective: string; workspaceIds: string[] }
+  initial?: NewWorkDraft
 }): React.ReactElement {
   const { t } = useTranslation()
   const [title, setTitle] = useState(work?.title ?? initial?.title ?? '')
@@ -116,7 +117,7 @@ export function WorkCreateForm({ context, work, initial }: {
       </label>
       <label className="flex flex-col gap-2 text-sm font-semibold text-text-display">
         {t('work.create.objective')}
-        <textarea className={`${workFieldClass} font-normal`} rows={3} value={objective} maxLength={WORK_LIMITS.text} onChange={(event) => setObjective(event.target.value)} />
+        <textarea className={`${workFieldClass} font-normal`} rows={initial ? 8 : 4} value={objective} maxLength={WORK_LIMITS.text} onChange={(event) => setObjective(event.target.value)} />
       </label>
       <label className="flex flex-col gap-2 text-sm font-semibold text-text-display">
         {t('work.create.criteria')}

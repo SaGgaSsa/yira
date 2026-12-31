@@ -345,6 +345,79 @@ test('records a decision only while there is a work in progress', async () => {
   await finished.unmount()
 })
 
+const decided = {
+  id: 'd1', workId: 'w', taskId: 'CLI-1', stage: 'implement' as const, what: 'Keep the native dialog', why: 'It was there',
+  ifWrong: 'Low', author: 'agent' as const, state: 'to-review' as const, createdAt: '2026-12-31T10:00:00.000Z',
+}
+const decidedLater = { ...decided, id: 'd2', what: 'Disable the button', createdAt: '2026-12-31T09:00:00.000Z' }
+
+test('reviews decisions one after another beside the table', async () => {
+  const { api, calls } = fakeApi({ ...snapshot, decisions: [decided, decidedLater] })
+  const view = await mount(api)
+  await clickButton('Decisions and discards2')
+  assert.match(view.text(), /To review 2All decisions 2Not done 0/)
+  assert.match(view.text(), /WhyIt was thereIf wrongLow/)
+
+  // The next one is selected after agreeing, so the keyboard can go on.
+  await clickButton('Agree')
+  assert.deepEqual(calls.pop(), ['acceptDecision', 'd1'])
+  await fire('data-work-entry', 'd2', 'keydown', { key: 'a' })
+  assert.deepEqual(calls.pop(), ['acceptDecision', 'd2'])
+
+  await fire('aria-label', 'Select “Disable the button”', 'click')
+  await clickButton('Agree with 1')
+  assert.deepEqual(calls, [['acceptDecision', 'd2']])
+  await view.unmount()
+})
+
+async function changeDecision(what: string): Promise<void> {
+  await clickButton('Change')
+  const [newWhat, why] = Array.from(document.body.getElementsByTagName('textarea') as ArrayLike<HTMLTextAreaElement>)
+  await typeIn(newWhat, what)
+  await typeIn(why, 'Clearer')
+}
+
+test('changing a decision of a finished work starts the work that applies it', async () => {
+  const finished = { ...snapshot, works: [{ ...work, phase: 'done' as const }], questions: [], decisions: [decided] }
+  const { api, calls } = fakeApi(finished)
+  const view = await mount(api)
+  await clickButton('Decisions and discards1')
+  await changeDecision('Use our dialog')
+  assert.match(view.text(), /This work is finished/)
+  assert.equal(view.buttons('Save and continue').length, 1)
+  await fire('aria-label', 'New decision', 'submit')
+  assert.deepEqual(calls, [['replaceDecision', 'd1', { what: 'Use our dialog', why: 'Clearer' }]])
+
+  const [objective] = Array.from(document.body.getElementsByTagName('textarea') as ArrayLike<HTMLTextAreaElement>)
+  assert.match(objective.defaultValue, /Before: Keep the native dialog\n\nNow: Use our dialog\n\nWhy: Clearer/)
+  await clickButton('Save')
+  assert.deepEqual((calls.at(-1)?.[1] as unknown as { workspaceIds: string[] }).workspaceIds, ['legacy'])
+  await view.unmount()
+})
+
+test('changing a decision of a finished task creates another task, and of an open one tells its session', async () => {
+  const tasks = [{ ...task, stage: 'done' as const }, snapshot.tasks[1]]
+  const { api, calls } = fakeApi({ ...snapshot, tasks, questions: [], decisions: [decided] })
+  const view = await mount(api)
+  await clickButton('Decisions and discards1')
+  await changeDecision('Use our dialog')
+  assert.match(view.text(), /CLI-1 is finished/)
+  assert.equal(view.buttons('Save and continue').length, 1)
+  await fire('aria-label', 'New decision', 'submit')
+  assert.match(view.text(), /New task/)
+  await fire('aria-label', 'New task', 'submit')
+  const created = calls[1][1] as { title: string; workspaceId: string; criteria: string[] }
+  assert.deepEqual([calls[1][0], created.title, created.workspaceId, created.criteria.length], ['createTask', 'Use our dialog', 'legacy', 2])
+  await view.unmount()
+
+  const open = await mount(fakeApi({ ...snapshot, decisions: [decided] }).api)
+  await clickButton('Decisions and discards1')
+  await clickButton('Change')
+  assert.match(open.text(), /gets the change and applies it/)
+  assert.equal(open.buttons('Save and continue').length, 0)
+  await open.unmount()
+})
+
 test('starts from the defaults chosen in Settings', async () => {
   const { api, calls } = fakeApi(snapshot)
   const defaults = { defaultFlow: 'short', defaultProvider: 'codex', worktree: true } as const
