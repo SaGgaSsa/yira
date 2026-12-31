@@ -128,7 +128,7 @@ export function WorkScreen({
                   onClick={() => setRoute(name === 'list' ? { name: 'list' } : { name: 'decisions' })}
                 >
                   {t(label)}
-                  <span className="font-mono text-xs">{count}</span>
+                  <span className="tabular-nums text-xs">{count}</span>
                 </button>
               ),
             )}

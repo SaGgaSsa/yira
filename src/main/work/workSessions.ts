@@ -61,12 +61,12 @@ function sessionPrompt(language: SupportedLanguage, work: Work, task: WorkTask |
     const heading = task
       ? `${task.id}: ${oneLine(task.title)} (trabajo: ${title}; etapa: ${stage})`
       : `Diseño: ${title}`
-    return `${heading}\nEmpieza llamando a la herramienta work_context y responde en español.`
+    return `${heading}\nEmpieza llamando a la herramienta work_context.`
   }
   const heading = task
     ? `${task.id}: ${oneLine(task.title)} (work: ${title}; stage: ${stage})`
     : `Design: ${title}`
-  return `${heading}\nStart by calling the work_context tool, and reply in English.`
+  return `${heading}\nStart by calling the work_context tool.`
 }
 
 /** Opens the agent session of a task, or the design session of a work. */

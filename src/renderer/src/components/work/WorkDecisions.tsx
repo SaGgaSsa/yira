@@ -15,7 +15,7 @@ function EntryMeta({ context, entry }: {
   const work = context.snapshot.works.find((candidate) => candidate.id === entry.workId)
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-      {entry.taskId ? <span className="font-mono">{entry.taskId}</span> : <span className="min-w-0 break-words">{work?.title}</span>}
+      {entry.taskId ? <span className="tabular-nums">{entry.taskId}</span> : <span className="min-w-0 break-words">{work?.title}</span>}
       {entryWorkspaceIds(context.snapshot, entry).map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
       <span>{t(`work.stages.${entry.stage}`)}, {formatWorkTime(entry.createdAt)}</span>
     </div>
@@ -117,8 +117,8 @@ export function WorkDecisions({ context, filters }: {
   const section = (title: string, list: readonly WorkDecision[], emptyText: string, action?: React.ReactNode) => (
     <section className="shrink-0">
       <div className="flex flex-wrap items-baseline gap-2 pb-2">
-        <h2 className="text-base font-semibold text-text-display">{title}</h2>
-        <span className="font-mono text-xs text-text-secondary">{list.length}</span>
+        <h2 className="text-sm font-semibold text-text-display">{title}</h2>
+        <span className="tabular-nums text-xs text-text-secondary">{list.length}</span>
         <span className="flex-1" />
         {action}
       </div>
@@ -132,7 +132,7 @@ export function WorkDecisions({ context, filters }: {
     <div className="min-h-0 flex-1 overflow-y-auto @3xl:grid @3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @3xl:overflow-hidden">
       <div className="flex min-w-0 flex-col gap-6 px-6 py-5 @3xl:overflow-y-auto">
         {section(t('work.decisions.toReview'), toReview, t('work.decisions.noneToReview'), toReview.length > 0 && (
-          <button type="button" className={workButtonClass.link} onClick={() => { void agreeAll() }}>
+          <button type="button" className={workButtonClass.small} onClick={() => { void agreeAll() }}>
             {t('work.decisions.agreeAll')}
           </button>
         ))}
@@ -155,8 +155,8 @@ export function WorkDecisions({ context, filters }: {
       </div>
       <section className="border-t border-border bg-bg-secondary px-6 py-5 @3xl:overflow-y-auto @3xl:border-l @3xl:border-t-0">
         <div className="flex items-baseline gap-2 pb-2">
-          <h2 className="text-base font-semibold text-text-display">{t('work.decisions.notDone')}</h2>
-          <span className="font-mono text-xs text-text-secondary">{notDone.length}</span>
+          <h2 className="text-sm font-semibold text-text-display">{t('work.decisions.notDone')}</h2>
+          <span className="tabular-nums text-xs text-text-secondary">{notDone.length}</span>
         </div>
         {notDone.length === 0 && <p className="border-t border-border py-3 text-sm text-text-secondary">{t('work.decisions.noNotDone')}</p>}
         <ul>
