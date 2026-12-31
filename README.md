@@ -1,6 +1,6 @@
 # Yira
 
-A terminal-centered workspace for devtools, notes, browser context, files, and workspace-level task flow.
+A terminal-centered workspace for devtools, notes, browser context, and files.
 
 ![Yira screenshot](./docs/assets/yira.png)
 
@@ -10,14 +10,13 @@ A terminal-centered workspace for devtools, notes, browser context, files, and w
 
 ## What is Yira
 
-Yira is a desktop app that keeps the model small: a workspace owns the flow, tiles hold the tools, and views change the arrangement without changing the work. A **workspace** is the local container for a project, folder, or flow, and keeps view state and tools together. **Tiles** hold terminals, notes, browser sessions, and files, and stay visible where the work happens. **Views** change how the same workspace is arranged: freeform canvas, fixed grid, focused tile, split workflow, or Board View.
+Yira is a desktop app that keeps the model small: a workspace owns the flow, tiles hold the tools, and views change the arrangement without changing the work. A **workspace** is the local container for a project, folder, or flow, and keeps view state and tools together. **Tiles** hold terminals, notes, browser sessions, and files, and stay visible where the work happens. **Views** change how the same workspace is arranged: freeform canvas, fixed grid, focused tile, or split workflow.
 
 ## Features
 
 - **Tiles:** Terminal, Note, Browser, Files, and Timer.
 - **Views:** Canvas, Grid, Focus, and Split.
-- **Board View:** Workspace task board with status columns.
-- **Board MCP server:** Exposes board tasks through the `yira-board-mcp` command.
+- **Work:** Split a goal into tasks across workspaces, run each one in an agent session, and keep every decision and discarded item with its reason.
 - **Terminal history:** Save shell history under the workspace for supported shells.
 
 ## Download
@@ -42,8 +41,7 @@ Use the `.deb` package when it is available for your distribution. AppImage need
 ## Why another terminal workspace?
 
 - **The terminal stays at the center.** Notes, browser context, and files sit next to your shells in the same project workspace instead of in separate windows.
-- **One workspace, many arrangements.** Switch between canvas, grid, focus, split, and Board View without losing tiles, sessions, or state.
-- **Agent-friendly task flow.** The workspace board is exposed through a local MCP server, so coding agents running in your terminals can read and update tasks.
+- **One workspace, many arrangements.** Switch between canvas, grid, focus, and split without losing tiles, sessions, or state.
 
 ## Development
 
@@ -83,7 +81,6 @@ Windows installers are produced in CI. Do not run `npm run dist:win` locally.
 - `src/preload/`: Safe bridge from the renderer to privileged app features.
 - `src/renderer/`: React user interface, views, tiles, hooks, and stores.
 - `src/shared/`: Shared TypeScript contracts and workspace data helpers.
-- `src/mcp/`: Board MCP server implementation.
 - `scripts/`: Development and build scripts.
 - `docs/`: Project context, legal documents, and packaging guidance.
 

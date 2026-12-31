@@ -16,8 +16,6 @@ import type {
   WindowBackgroundMaterialState,
   WindowBounds,
   WindowClosePreparationRequest,
-  BoardState,
-  BoardTask,
   RemotePreparationResult,
   RemotePreparationStatus,
   TerminalCreateOptions,
@@ -85,6 +83,7 @@ import type { TerminalSessionIdentity, TerminalSessionTarget } from '@shared/ter
 import type { ModPanel, ModPanelChange, ModPanelPress } from '@shared/modPanels'
 import type { BotCallConfirmRequest, BotDefinition, BotDefinitionInput, BotOpenSessionEvent } from '@shared/bots'
 import type { Routine, RoutineInput, RoutineRunResult } from '@shared/routines'
+import type { WorkApi } from '@shared/workApi'
 
 type NoteData = {
   title?: string
@@ -143,6 +142,7 @@ interface ElectronWorld {
     runNow: (id: string) => Promise<RoutineRunResult>
     onChanged: (callback: (routines: Routine[]) => void) => () => void
   }
+  work: WorkApi
   scripts: {
     snapshot: (workspaceId: string) => Promise<WorkspaceScriptsSnapshot>
     run: (input: { workspaceId: string; scriptId: string }) => Promise<WorkspaceScriptRun>
@@ -164,16 +164,6 @@ interface ElectronWorld {
     save: (tileId: string, data: NoteData) => Promise<void>
     load: (tileId: string) => Promise<NoteData | null>
     delete: (tileId: string) => Promise<void>
-  }
-  board: {
-    load: (workspaceId: string) => Promise<BoardState>
-    enable: (workspaceId: string) => Promise<BoardState>
-    createUserTask: (workspaceId: string, input: Pick<BoardTask, 'title' | 'task'>) => Promise<BoardState>
-    updateUserTask: (workspaceId: string, input: { taskId: string; title?: string; task?: string }) => Promise<BoardState>
-    addUserNote: (workspaceId: string, input: { taskId: string; note: string }) => Promise<BoardState>
-    deleteBacklogTask: (workspaceId: string, taskId: string) => Promise<BoardState>
-    approveReviewTask: (workspaceId: string, taskId: string) => Promise<BoardState>
-    rejectReviewTask: (workspaceId: string, input: { taskId: string; note: string }) => Promise<BoardState>
   }
   files: {
     openFolder: (folderPath: string) => Promise<void>

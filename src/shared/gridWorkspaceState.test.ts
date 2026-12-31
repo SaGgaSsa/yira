@@ -30,22 +30,16 @@ function tile(id: string, zIndex: number): TileState {
 const empty = createEmptyGridWorkspaceState()
 if (empty.viewMode !== 'gridview') throw new Error('empty grid workspace must open in grid view')
 if (empty.gridViewState.rootNode !== null) throw new Error('empty grid workspace must not create a root node')
-if (empty.boardVisible !== true) throw new Error('empty grid workspace must show the board by default')
-
-const hiddenGrid = normalizeGridWorkspaceState({
+const savedWithUnknownViewMode = normalizeGridWorkspaceState({
   ...empty,
+  viewMode: 'board',
   boardVisible: false,
-})
-if (hiddenGrid.boardVisible !== false) {
-  throw new Error('grid normalization must retain an explicitly hidden board')
+} as unknown as GridWorkspaceState)
+if (savedWithUnknownViewMode.viewMode !== 'gridview') {
+  throw new Error('grid normalization must open an unknown view mode in grid view')
 }
-
-const legacyGrid = normalizeGridWorkspaceState({
-  ...empty,
-  boardVisible: undefined as unknown as boolean,
-})
-if (legacyGrid.boardVisible !== true) {
-  throw new Error('legacy grid layouts must default board visibility to true')
+if ('boardVisible' in savedWithUnknownViewMode) {
+  throw new Error('grid normalization must not keep unknown properties')
 }
 
 let root: GridLayoutNode | null = null

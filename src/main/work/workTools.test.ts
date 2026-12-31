@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import type { Work, WorkSession, WorkSnapshot, WorkStage, WorkTask } from '@shared/work'
+
+import { createWorkToolProvider, formatWorkContext, MAX_WORK_CONTEXT_LENGTH, type WorkToolDependencies } from './workTools'
+
+const scope = { workspaceId: 'ws-api', tileId: 'tile-1' }
+const at = '2026-12-31T00:00:00.000Z'
+const workspaces = [
+  { id: 'ws-api', name: 'Api' },
+  { id: 'ws-web', name: 'Web' },
+  { id: 'ws-docs', name: 'Docs' },
+  { id: 'ws-twin-1', name: 'Twin' },
+  { id: 'ws-twin-2', name: 'twin' },
+]
+
+function session(stage: WorkStage, taskId?: string): WorkSession {
+  return { ...scope, provider: 'claude', workId: 'work-1', stage, openedAt: at, ...(taskId ? { taskId } : {}) }
+}
+
+function task(id: string, patch: Partial<WorkTask> = {}): WorkTask {
+  return {
+    id,
+    workId: 'work-1',
+    workspaceId: 'ws-api',
+    title: `Title ${id}`,
+    description: `Description ${id}`,
+    criteria: [`Criterion ${id}`],
+    dependsOn: [],
+    stage: 'implement',
+    evidence: [],
+    rounds: [],
+    failedRounds: 0,
+    createdAt: at,
+    updatedAt: at,
+    ...patch,
+  }
+}
+
+function snapshot(design: Partial<Work['design']> = {}): WorkSnapshot {
+  return {
+    works: [{
+      id: 'work-1',
+      key: 'CLI',
+      title: 'Clients',
+      objective: 'Manage clients',
+      criteria: ['Clients can be listed'],
+      workspaceIds: ['ws-api', 'ws-web'],
+      flow: 'full',
+      phase: 'tasks',
+      design: {
+        status: 'approved',
+        summary: 'The summary',
+        contract: 'GET /clients',
+        tasks: [],
+        missingWorkspaces: [],
+        ...design,
+      },
+      createdAt: at,
+      updatedAt: at,
+    }],
+    tasks: [
+      task('CLI-1', { stage: 'done', evidence: [{ criterion: 'Criterion CLI-1', evidence: 'tests pass' }] }),
+      task('CLI-2', { dependsOn: ['CLI-1'], rounds: [{ stage: 'test', passed: false, note: 'It returns 500', at }] }),
+    ],
+    questions: [
+      { id: 'P1', workId: 'work-1', stage: 'design', text: 'Soft delete?', context: 'Audit', options: ['yes', 'no'], recommended: 'yes', createdAt: at, taskIds: ['CLI-2'] },
+      { id: 'P2', workId: 'work-1', stage: 'design', text: 'Page size?', context: 'List', options: [], answer: '50', createdAt: at, taskIds: [] },
+    ],
+    decisions: [
+      { id: 'D1', workId: 'work-1', stage: 'implement', taskId: 'CLI-1', what: 'Agent choice', why: 'w', ifWrong: 'low', author: 'agent', state: 'to-review', createdAt: at },
+      { id: 'D2', workId: 'work-1', stage: 'design', what: 'Old choice', why: 'w', ifWrong: '', author: 'agent', state: 'replaced', createdAt: at },
+      // The store records each answer as a decision of the user.
+      { id: 'D3', workId: 'work-1', stage: 'design', what: 'User choice\nAnswer: 50', why: '', ifWrong: '', author: 'user', state: 'accepted', createdAt: at },
+      { id: 'D4', workId: 'other', stage: 'design', what: 'Other work', why: 'w', ifWrong: '', author: 'user', state: 'accepted', createdAt: at },
+    ],
+    notDone: [{ id: 'N1', workId: 'work-1', stage: 'implement', what: 'Export', reason: 'Out of scope', resumeWhen: 'Asked', author: 'agent', createdAt: at }],
+    sessions: [],
+    messages: [],
+  }
+}
+
+function setup(current: WorkSession | null) {
+  const calls: Array<{ method: string; args: unknown[] }> = []
+  const messages = [
+    { id: 'm1', workspaceId: 'ws-api', tileId: 'tile-1', workId: 'work-1', text: 'P1: yes', createdAt: at },
+    { id: 'm2', workspaceId: 'ws-api', tileId: 'tile-2', workId: 'work-1', text: 'For another', createdAt: at },
+  ]
+  const record = (method: string, result: unknown) => (...args: unknown[]): any => {
+    calls.push({ method, args })
+    return result
+  }
+  const store: WorkToolDependencies['store'] = {
+    snapshot: () => snapshot(),
+    getSession: () => current,
+    pendingMessages: () => [...messages],
+    markMessageDelivered: (id) => { messages.splice(messages.findIndex((entry) => entry.id === id), 1) },
+    addQuestion: record('addQuestion', { id: 'P3' }),
+    joinQuestion: record('joinQuestion', { id: 'P1' }),
+    addDecision: record('addDecision', { id: 'D9' }),
+    addNotDone: record('addNotDone', { id: 'N9' }),
+    submitDesign: record('submitDesign', {}),
+    submitTask: record('submitTask', { id: 'CLI-2' }),
+  }
+  const provider = createWorkToolProvider({ store, getWorkspaces: async () => workspaces })
+  return { provider, calls, messages, call: (name: string, args: Record<string, unknown> = {}) => provider.call(name, args, scope) }
+}
+
+const names = (current: WorkSession): string[] => setup(current).provider.definitions(scope).map((tool) => tool.name)
+
+test('offers the tools of the stage, only to work sessions', async () => {
+  const common = ['work_context', 'decision_record', 'ask_user', 'not_done_record']
+  assert.deepEqual(names(session('design')), [...common, 'design_submit'])
+  assert.deepEqual(names(session('implement', 'CLI-2')), [...common, 'task_submit'])
+  assert.deepEqual(names(session('test', 'CLI-2')), common)
+  assert.deepEqual(names(session('review', 'CLI-2')), common)
+
+  const outside = setup(null)
+  assert.equal(outside.provider.isAvailable(scope), false)
+  assert.deepEqual(outside.provider.definitions(scope), [])
+  assert.equal(outside.provider.instructions(scope), '')
+  await assert.rejects(outside.call('work_context'), /no longer belongs/)
+  await assert.rejects(setup(session('test', 'CLI-2')).call('task_submit'), /not available in the test stage/)
+})
+
+test('keeps the schemas closed and the instructions short enough for Claude', () => {
+  for (const stage of ['design', 'implement', 'test', 'review'] as const) {
+    const { provider } = setup(session(stage))
+    for (const tool of provider.definitions(scope)) assert.equal(tool.inputSchema.additionalProperties, false)
+    const instructions = provider.instructions(scope)
+    assert.ok(instructions.includes('compacted'))
+    // Claude cuts at 2 KB, and a bot session adds its own line first.
+    assert.ok(Buffer.byteLength(instructions) < 1_900, `${stage}: ${Buffer.byteLength(instructions)}`)
+  }
+})
+
+test('work_context gives a task what it needs', () => {
+  const text = formatWorkContext(snapshot(), session('implement', 'CLI-2'), workspaces)
+
+  for (const expected of [
+    '# Work CLI: Clients', 'Stage: implement', 'Manage clients', 'Clients can be listed',
+    'Api (id ws-api), where this session runs', 'Description CLI-2', 'Criterion CLI-2', 'test: It returns 500',
+    'GET /clients', 'The summary', 'P1: Soft delete?', 'Recommended: yes', 'Your task waits for it',
+    '- [user, design] User choice\n  Answer: 50', 'Export Reason: Out of scope Resume when: Asked',
+    'CLI-1 Title CLI-1 [done]', 'tests pass',
+  ]) {
+    assert.ok(text.includes(expected), expected)
+  }
+  assert.ok(text.indexOf('User choice') < text.indexOf('Agent choice'))
+  assert.equal(text.includes('Page size?'), false)
+  assert.equal(text.includes('Old choice'), false)
+  assert.equal(text.includes('Other work'), false)
+  assert.equal(text.includes('Docs'), false)
+})
+
+test('work_context gives the design session the feedback, previous design and other workspaces', () => {
+  const data = snapshot({
+    status: 'changes-requested',
+    feedback: 'Split the task',
+    tasks: [{ number: 1, workspaceId: 'ws-web', title: 'Screen', description: 'List', criteria: [], dependsOn: [] }],
+    missingWorkspaces: [{ workspaceId: 'ws-docs', reason: 'Manual', resolution: 'left-out' }],
+  })
+  const folders = workspaces.map((workspace) => ({ ...workspace, rootFolderPath: `/code/${workspace.id}` }))
+  const text = formatWorkContext(data, session('design'), folders)
+
+  for (const expected of ['Split the task', '1. [Web] Screen: List', 'Docs: Manual (user: left-out)', 'Docs (id ws-docs, folder /code/ws-docs)', 'GET /clients']) {
+    assert.ok(text.includes(expected), expected)
+  }
+  assert.ok(text.includes('Web (id ws-web, folder /code/ws-web)'))
+  // Task sessions stay in their own folder.
+  assert.equal(formatWorkContext(data, session('implement', 'CLI-2'), folders).includes('/code/'), false)
+  assert.equal(text.includes('Approved design'), false)
+})
+
+test('cuts a context that is too long and says so', () => {
+  const text = formatWorkContext(snapshot({ summary: 'x'.repeat(50_000) }), session('implement', 'CLI-2'), workspaces)
+
+  assert.equal(text.length, MAX_WORK_CONTEXT_LENGTH)
+  assert.match(text, /\[Truncated:[^\]]+\]$/)
+  assert.ok(text.includes('P1: Soft delete?'))
+})
+
+test('records decisions, skipped work and questions with the session as author', async () => {
+  const current = session('implement', 'CLI-2')
+  const { call, calls } = setup(current)
+
+  assert.match(await call('decision_record', { what: ' Use uuid ', why: 'unique', if_wrong: 'migration' }), /D9/)
+  assert.match(await call('not_done_record', { what: 'Export', reason: 'Later', resume_when: 'Asked' }), /N9/)
+  assert.match(await call('ask_user', { question: 'Q?', context: 'C', options: ['a', 'b'], recommended: 'a' }), /P3/)
+  assert.match(await call('ask_user', { same_as: 'P1' }), /P1/)
+
+  assert.deepEqual(calls, [
+    { method: 'addDecision', args: [current, { what: 'Use uuid', why: 'unique', ifWrong: 'migration' }] },
+    { method: 'addNotDone', args: [current, { what: 'Export', reason: 'Later', resumeWhen: 'Asked' }] },
+    { method: 'addQuestion', args: [current, { text: 'Q?', context: 'C', options: ['a', 'b'], recommended: 'a' }] },
+    { method: 'joinQuestion', args: [current, 'P1'] },
+  ])
+})
+
+test('rejects wrong arguments without touching the store', async () => {
+  const { call, calls } = setup(session('implement', 'CLI-2'))
+
+  await assert.rejects(call('decision_record', { what: 'x', why: 'y' }), /"if_wrong" is required/)
+  await assert.rejects(call('ask_user', { question: 'Q?', context: 'C' }), /"options"/)
+  await assert.rejects(call('ask_user', { same_as: 'P1', question: 'Q?' }), /not both/)
+  await assert.rejects(call('task_submit', { evidence: ['x'], decisions: 'none' }), /"evidence\[0\]" must be an object/)
+  await assert.rejects(call('task_submit', { evidence: [], decisions: 'maybe' }), /"recorded" or "none"/)
+  assert.deepEqual(calls, [])
+})
+
+test('submits a task and appends the pending messages of this session once', async () => {
+  const { call, calls, messages } = setup(session('implement', 'CLI-2'))
+
+  const reply = await call('task_submit', { evidence: [{ criterion: 'c', evidence: 'e' }], decisions: 'recorded' })
+
+  assert.match(reply, /Task CLI-2 submitted[\s\S]*Messages from Yira:\nP1: yes$/)
+  assert.equal(reply.includes('For another'), false)
+  assert.deepEqual(messages.map((entry) => entry.id), ['m2'])
+  assert.deepEqual(calls[0].args[1], { evidence: [{ criterion: 'c', evidence: 'e' }], decisions: 'recorded' })
+  assert.equal((await call('work_context')).includes('Messages from Yira'), false)
+})
+
+test('a rejected call still carries the pending messages', async () => {
+  const { call } = setup(session('implement', 'CLI-2'))
+  await assert.rejects(call('decision_record', {}), /"what" is required[\s\S]*P1: yes/)
+})
+
+test('submits a design with workspaces given by name or id', async () => {
+  const current = session('design')
+  const { call, calls } = setup(current)
+  const item = { title: 'T', description: 'D', criteria: ['c'] }
+
+  await call('design_submit', {
+    summary: 'S',
+    contract: '',
+    tasks: [{ ...item, workspace: 'api' }, { ...item, workspace: 'ws-web', depends_on: [1] }],
+    missing_workspaces: [{ workspace: 'DOCS', reason: 'Manual' }],
+  })
+
+  assert.deepEqual(calls[0].args[1], {
+    summary: 'S',
+    contract: '',
+    tasks: [
+      { ...item, number: 1, workspaceId: 'ws-api', dependsOn: [] },
+      { ...item, number: 2, workspaceId: 'ws-web', dependsOn: [1] },
+    ],
+    missingWorkspaces: [{ workspaceId: 'ws-docs', reason: 'Manual' }],
+  })
+  const submit = (workspace: string) => call('design_submit', { summary: 'S', contract: 'C', tasks: [{ ...item, workspace }] })
+  await assert.rejects(submit('Twin'), /ws-twin-1, ws-twin-2/)
+  await assert.rejects(submit('Nope'), /No workspace is named "Nope"/)
+  assert.equal(calls.length, 1)
+})

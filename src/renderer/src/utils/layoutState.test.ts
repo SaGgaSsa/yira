@@ -72,22 +72,27 @@ function assertPanelLayout(
 
 assertMainView('Activity has highest priority', {
   hasWorkspace: true,
-  activityOpen: true,
+  overlayView: 'activity',
   homeOpen: true,
 }, 'activity')
+assertMainView('Work covers the workspace and Home', {
+  hasWorkspace: false,
+  overlayView: 'work',
+  homeOpen: true,
+}, 'work')
 assertMainView('Home is selected when open', {
   hasWorkspace: true,
-  activityOpen: false,
+  overlayView: null,
   homeOpen: true,
 }, 'home')
 assertMainView('Workspace is selected when no overlay is open', {
   hasWorkspace: true,
-  activityOpen: false,
+  overlayView: null,
   homeOpen: false,
 }, 'workspace')
 assertMainView('Home is selected without a workspace', {
   hasWorkspace: false,
-  activityOpen: false,
+  overlayView: null,
   homeOpen: false,
 }, 'home')
 

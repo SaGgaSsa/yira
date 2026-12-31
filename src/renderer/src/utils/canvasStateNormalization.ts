@@ -11,7 +11,6 @@ function isSupportedTile(tile: CanvasState['tiles'][number]): boolean {
 }
 
 export function normalizeCanvasStateForJson(state: CanvasState): CanvasState {
-  const { groups: _legacyGroups, ...stateWithoutLegacyGroups } = state as CanvasState & { groups?: unknown }
   const viewMode: ViewMode = state.viewMode === 'canvas' || state.viewMode === 'fullview' || state.viewMode === 'splitview'
     ? state.viewMode
     : 'fullview'
@@ -39,7 +38,6 @@ export function normalizeCanvasStateForJson(state: CanvasState): CanvasState {
   }
 
   return {
-    ...stateWithoutLegacyGroups,
     tiles: tiles.map((tile) => {
       const size = normalizeTileSize(tile.type, tile)
       const {
@@ -70,8 +68,9 @@ export function normalizeCanvasStateForJson(state: CanvasState): CanvasState {
       })
     }),
     viewport: normalizeFiniteViewport(state.viewport),
-    viewMode,
+    nextZIndex: state.nextZIndex,
     focusedTileId: state.focusedTileId && tileIds.has(state.focusedTileId) ? state.focusedTileId : null,
+    viewMode,
     fullviewActiveTileId: state.fullviewActiveTileId && tileIds.has(state.fullviewActiveTileId)
       ? state.fullviewActiveTileId
       : state.focusedTileId && tileIds.has(state.focusedTileId)

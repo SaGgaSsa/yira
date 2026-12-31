@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Terminal, Bot, StickyNote, Globe, Clock, ClipboardList } from 'lucide-react'
+import { Terminal, Bot, StickyNote, Globe, Clock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export interface TileCreationAvailability {
@@ -7,33 +7,24 @@ export interface TileCreationAvailability {
   canCreateNote: boolean
   canCreateBrowser: boolean
   canCreateTimer: boolean
-  canCreateBoard?: boolean
-  boardEnabled: boolean
 }
 
 export interface TileCreationSelectorProps extends TileCreationAvailability {
-  boardVisible: boolean
   onCreateTerminal: () => void
   onCreateAgent?: () => void
   onCreateNote: () => void
   onCreateBrowser: () => void
   onCreateTimer: () => void
-  onCreateBoard: () => void
-  onOpenBoard: () => void
-  boardBadge?: string | null
-  boardBadgeTitle?: string
   className?: string
 }
 
 export interface TileCreationAction {
-  id: 'terminal' | 'agent' | 'note' | 'browser' | 'timer' | 'board'
+  id: 'terminal' | 'agent' | 'note' | 'browser' | 'timer'
   icon: LucideIcon
   label: string
   title: string
   disabled: boolean
   onClick: () => void
-  badge?: string | null
-  badgeTitle?: string
 }
 
 type TileCreationActionInput = TileCreationAvailability & Partial<Omit<TileCreationSelectorProps, keyof TileCreationAvailability | 'className'>>
@@ -98,20 +89,6 @@ export function getTileCreationActions(input: TileCreationActionInput, translate
     })
   }
 
-  const boardHidden = input.boardEnabled && input.boardVisible === false
-  actions.push({
-    id: 'board',
-    icon: ClipboardList,
-    label: text('tile.board', 'Board'),
-    title: boardHidden
-      ? text('board.open', 'Open board')
-      : input.boardEnabled ? text('board.newTask', 'New task') : 'Enable board',
-    disabled: input.canCreateBoard === false,
-    onClick: boardHidden ? input.onOpenBoard ?? noop : input.onCreateBoard ?? noop,
-    badge: input.boardBadge,
-    badgeTitle: input.boardBadgeTitle,
-  })
-
   return actions
 }
 
@@ -132,14 +109,6 @@ export function TileCreationSelector({ className, ...input }: TileCreationSelect
           >
             <Icon size={15} />
             <span className="nd-label">{action.label}</span>
-            {action.badge && (
-              <span
-                className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full border border-text-display px-1.5 font-mono text-[10px] leading-none text-text-display"
-                title={action.badgeTitle}
-              >
-                {action.badge}
-              </span>
-            )}
           </button>
         )
       })}

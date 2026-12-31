@@ -40,7 +40,6 @@ export function getVisibleActiveTileId(state: {
 }): string | null {
   const tiles = getAttachedTiles(state.tiles)
   let activeTileId = state.focusedTileId
-  if (state.viewMode === 'board') activeTileId = null
   if (state.viewMode === 'fullview') {
     activeTileId = state.fullviewActiveTileId ?? tiles.slice().sort((a, b) => b.zIndex - a.zIndex)[0]?.id ?? null
   } else if (state.viewMode === 'splitview') {

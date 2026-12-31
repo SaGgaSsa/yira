@@ -1,13 +1,16 @@
 export const MIN_CONTENT_WIDTH = 480
 
-export type MainView = 'workspace' | 'activity' | 'home'
+/** Full-screen views that cover the workspace. */
+export type OverlayView = 'activity' | 'work'
+
+export type MainView = 'workspace' | 'home' | OverlayView
 
 export function resolveMainView(input: {
   hasWorkspace: boolean
-  activityOpen: boolean
+  overlayView: OverlayView | null
   homeOpen: boolean
 }): MainView {
-  if (input.activityOpen) return 'activity'
+  if (input.overlayView) return input.overlayView
   if (input.homeOpen || !input.hasWorkspace) return 'home'
   return 'workspace'
 }

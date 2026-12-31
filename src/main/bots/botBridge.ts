@@ -10,7 +10,8 @@ import { botHasTool, type BotDefinition, type BotToolId } from '@shared/bots'
 export interface BotSessionScope {
   workspaceId: string
   tileId: string
-  botId: string
+  /** Absent for sessions that only get session tools. */
+  botId?: string
 }
 
 export interface McpToolDefinition {
@@ -30,6 +31,15 @@ export interface BotToolProvider {
   definitions: McpToolDefinition[]
   /** Returns the text shown to the agent. Throw an Error with a user-readable message on failure. */
   call(name: string, args: Record<string, unknown>, context: BotToolContext): Promise<string>
+}
+
+/** Tools a session gets for what it is, whether or not a bot runs it. */
+export interface SessionToolProvider {
+  isAvailable(scope: BotSessionScope): boolean
+  definitions(scope: BotSessionScope): McpToolDefinition[]
+  instructions(scope: BotSessionScope): string
+  /** Same contract as BotToolProvider.call. */
+  call(name: string, args: Record<string, unknown>, scope: BotSessionScope): Promise<string>
 }
 
 export interface BotBridgeOptions {
@@ -115,6 +125,8 @@ export class BotBridge {
 
   private tools: BotToolProvider[]
 
+  private sessionTools: SessionToolProvider[] = []
+
   private secret: string | null = null
 
   private server: Server | null = null
@@ -137,6 +149,17 @@ export class BotBridge {
 
   setTools(tools: BotToolProvider[]): void {
     this.tools = tools
+  }
+
+  setSessionTools(providers: SessionToolProvider[]): void {
+    this.sessionTools = providers
+  }
+
+  /** Names of the session tools this session gets now; empty when it gets none. */
+  sessionToolNames(scope: BotSessionScope): string[] {
+    return this.availableSessionTools(scope)
+      .flatMap((provider) => provider.definitions(scope))
+      .map((tool) => tool.name)
   }
 
   async start(): Promise<{ url: string }> {
@@ -189,7 +212,9 @@ export class BotBridge {
       const scope: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
       if (!isPlainObject(scope)) return null
       const { workspaceId, tileId, botId } = scope
-      if (!isScopeField(workspaceId) || !isScopeField(tileId) || !isScopeField(botId)) return null
+      if (!isScopeField(workspaceId) || !isScopeField(tileId)) return null
+      if (botId === undefined) return { workspaceId, tileId }
+      if (!isScopeField(botId)) return null
       return { workspaceId, tileId, botId }
     } catch {
       return null
@@ -284,7 +309,7 @@ export class BotBridge {
             protocolVersion: params.protocolVersion ?? DEFAULT_PROTOCOL_VERSION,
             serverInfo: { name: 'yira', version: '1' },
             capabilities: { tools: {} },
-            instructions: INSTRUCTIONS,
+            instructions: this.instructionsFor(scope),
           })
         case 'ping':
           return rpcResult(id, {})
@@ -300,13 +325,31 @@ export class BotBridge {
     }
   }
 
+  private availableSessionTools(scope: BotSessionScope): SessionToolProvider[] {
+    return this.sessionTools.filter((provider) => provider.isAvailable(scope))
+  }
+
+  private instructionsFor(scope: BotSessionScope): string {
+    return [
+      ...(scope.botId !== undefined ? [INSTRUCTIONS] : []),
+      ...this.availableSessionTools(scope).map((provider) => provider.instructions(scope)),
+    ].join('\n\n')
+  }
+
   private async listTools(id: JsonRpcId, scope: BotSessionScope): Promise<JsonRpcResponse> {
+    const sessionTools = this.availableSessionTools(scope).flatMap((provider) => provider.definitions(scope))
+    if (scope.botId === undefined) return rpcResult(id, { tools: sessionTools })
     const bot = await this.getBot(scope.botId)
-    if (!bot) return rpcError(id, RPC_BOT_GONE, 'Bot no longer exists')
-    const tools = this.tools
+    if (!bot) {
+      // A deleted bot must not take away the tools the session has on its own.
+      return sessionTools.length > 0
+        ? rpcResult(id, { tools: sessionTools })
+        : rpcError(id, RPC_BOT_GONE, 'Bot no longer exists')
+    }
+    const botTools = this.tools
       .filter((provider) => botHasTool(bot, provider.grant))
       .flatMap((provider) => provider.definitions)
-    return rpcResult(id, { tools })
+    return rpcResult(id, { tools: [...botTools, ...sessionTools] })
   }
 
   private async callTool(
@@ -319,15 +362,23 @@ export class BotBridge {
     if (typeof name !== 'string') return rpcError(id, RPC_INVALID_PARAMS, 'Tool name is required')
     if (!isPlainObject(args)) return rpcError(id, RPC_INVALID_PARAMS, 'Tool arguments must be an object')
 
+    const sessionProvider = this.availableSessionTools(scope)
+      .find((candidate) => candidate.definitions(scope).some((tool) => tool.name === name))
+    if (sessionProvider) return this.runTool(id, () => sessionProvider.call(name, args, scope))
+
     const provider = this.tools.find((candidate) => candidate.definitions.some((tool) => tool.name === name))
-    if (!provider) return rpcError(id, RPC_INVALID_PARAMS, 'Unknown tool')
+    if (!provider || scope.botId === undefined) return rpcError(id, RPC_INVALID_PARAMS, 'Unknown tool')
 
     const bot = await this.getBot(scope.botId)
     if (!bot) return rpcError(id, RPC_BOT_GONE, 'Bot no longer exists')
     if (!botHasTool(bot, provider.grant)) return rpcResult(id, toolText(NOT_GRANTED_MESSAGE, true))
 
+    return this.runTool(id, () => provider.call(name, args, { scope, bot }))
+  }
+
+  private async runTool(id: JsonRpcId, call: () => Promise<string>): Promise<JsonRpcResponse> {
     try {
-      return rpcResult(id, toolText(await provider.call(name, args, { scope, bot })))
+      return rpcResult(id, toolText(await call()))
     } catch (error) {
       return rpcResult(id, toolText(error instanceof Error ? error.message : String(error), true))
     }

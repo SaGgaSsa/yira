@@ -130,3 +130,26 @@ test('registers workspace deletion before config removal and disconnects after c
   assert.match(workspace, /await shutdownTerminalSessions\(\)/)
   assert.match(workspace, /void hydrateTerminalSessions\(\)\.catch/)
 })
+
+test('attaches the Yira MCP server for bot tools or session tools, also on tile relaunch', async () => {
+  const text = await source('src/main/ipc/terminal.ts')
+
+  assert.match(text, /const sessionTools = bridge\.sessionToolNames\(scope\)/)
+  assert.match(text, /if \(botTools\.length === 0 && sessionTools\.length === 0\) return undefined/)
+  assert.match(text, /autoApprovedTools: autoApprovedYiraTools\(botTools, sessionTools\)/)
+  assert.match(text, /buildYiraArgs\(spec\.provider, spec\.bot, runtimeTarget\)/)
+  assert.match(text, /buildYiraArgs\(agentLaunch\.provider, tileBot \?\? undefined, runtimeTarget\)/)
+})
+
+test('tracks drafts from renderer input only and writes Yira input past the tracker', async () => {
+  const text = await source('src/main/ipc/terminal.ts')
+  const start = text.indexOf('export async function writeAgentSessionInput')
+  const end = text.indexOf('export function destroyAgentsViewSession', start)
+  const writer = text.slice(start, end)
+
+  assert.ok(start >= 0 && end > start)
+  assert.match(writer, /persistentTerminalSessions\.write\(snapshot\.identity, data\)/)
+  assert.doesNotMatch(writer, /terminalDraftTracker/)
+  assert.match(text, /'terminal:write'[\s\S]{0,300}terminalDraftTracker\.noteInput\(runtimeIdentity, data\)/)
+  assert.equal(text.match(/terminalDraftTracker\.clear\(identity\)/g)?.length, 2)
+})

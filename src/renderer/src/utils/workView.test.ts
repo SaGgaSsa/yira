@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { AgentActiveSession } from '@shared/types'
+import { EMPTY_WORK_SNAPSHOT, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
+import {
+  MESSAGE_GRACE_MS,
+  approvalBlocker,
+  errorText,
+  filterEntries,
+  liveWorkSessions,
+  startBlocker,
+  taskStatus,
+  undeliveredMessages,
+} from './workView'
+
+const task: WorkTask = {
+  id: 'CLI-2', workId: 'w', workspaceId: 'web', title: 'Form', description: '', criteria: [], dependsOn: ['CLI-1'],
+  stage: 'implement', evidence: [], rounds: [], failedRounds: 0, createdAt: '', updatedAt: '',
+}
+
+const live = (tileId: string, status: AgentActiveSession['status']): AgentActiveSession => ({
+  sessionId: tileId, tileId, workspaceId: 'web', provider: 'claude', status, startedAt: '', lastActivityAt: '',
+})
+
+const snapshot: WorkSnapshot = {
+  ...EMPTY_WORK_SNAPSHOT,
+  tasks: [{ ...task, id: 'CLI-1', dependsOn: [] }, task],
+  sessions: [
+    { tileId: 'old', workspaceId: 'web', provider: 'claude', workId: 'w', taskId: 'CLI-2', stage: 'implement', openedAt: '1' },
+    { tileId: 'new', workspaceId: 'web', provider: 'claude', workId: 'w', taskId: 'CLI-2', stage: 'implement', openedAt: '2' },
+    { tileId: 'design', workspaceId: 'web', provider: 'claude', workId: 'w', stage: 'design', openedAt: '3' },
+  ],
+}
+
+test('keeps only live sessions, latest first, and separates the design one', () => {
+  const sessions = [live('old', 'working'), live('new', 'exited'), live('design', 'done')]
+  assert.deepEqual(liveWorkSessions(snapshot, sessions, 'w', 'CLI-2').map(({ record }) => record.tileId), ['old'])
+  assert.deepEqual(liveWorkSessions(snapshot, sessions, 'w').map(({ record }) => record.tileId), ['design'])
+  assert.equal(liveWorkSessions(snapshot, [{ ...live('old', 'working'), workspaceId: 'other' }], 'w', 'CLI-2').length, 0)
+})
+
+test('describes what a task waits for before what its agent does', () => {
+  assert.deepEqual(taskStatus(task, snapshot, []), { key: 'waitingTasks', tone: 'muted', tasks: 'CLI-1' })
+
+  const free = { ...task, dependsOn: [] }
+  assert.equal(taskStatus(free, snapshot, []).key, 'ready')
+  assert.equal(taskStatus(free, snapshot, [live('new', 'working')]).key, 'agentWorking')
+  assert.equal(taskStatus(free, snapshot, [live('new', 'needs-input')]).key, 'agentWaiting')
+  assert.equal(taskStatus({ ...free, failedRounds: 2 }, snapshot, [live('new', 'working')]).key, 'stopped')
+  // The implementing session does not count as the one checking.
+  assert.equal(taskStatus({ ...free, stage: 'test' }, snapshot, [live('new', 'working')]).key, 'checkTest')
+
+  const asked: WorkSnapshot = {
+    ...snapshot,
+    questions: [{
+      id: 'P1', workId: 'w', stage: 'implement', text: '?', context: '', options: [], createdAt: '', taskIds: ['CLI-2'],
+    }],
+  }
+  assert.deepEqual(taskStatus(free, asked, []), { key: 'waitingAnswers', tone: 'warning', count: 1 })
+})
+
+test('gives the reason a design cannot be approved or a work cannot start', () => {
+  const design: Work['design'] = { status: 'pending', summary: '', contract: '', tasks: [], missingWorkspaces: [] }
+  const base = { id: 'w', workspaceIds: ['web'] }
+  assert.equal(approvalBlocker({ ...base, design }, []), 'blockedNotSubmitted')
+  const missing = { ...design, status: 'submitted' as const, missingWorkspaces: [{ workspaceId: 'x', reason: '' }] }
+  assert.equal(approvalBlocker({ ...base, design: missing }, []), 'blockedMissing')
+  const leftOut = { ...missing, missingWorkspaces: [{ workspaceId: 'x', reason: '', resolution: 'left-out' as const }] }
+  assert.equal(approvalBlocker({ ...base, design: leftOut }, []), null)
+  const asked = { id: 'P1', workId: 'w', stage: 'design' as const, text: '?', context: '', options: [], createdAt: '', taskIds: [] }
+  assert.equal(approvalBlocker({ ...base, design: leftOut }, [asked]), 'blockedQuestions')
+  const outside = { number: 1, workspaceId: 'x', title: '', description: '', criteria: [], dependsOn: [] }
+  assert.equal(approvalBlocker({ ...base, design: { ...leftOut, tasks: [outside] } }, []), 'blockedOutside')
+
+  const input = { title: 'T', objective: 'O', criteria: ['c'], workspaceIds: ['web'] }
+  assert.equal(startBlocker(input), null)
+  assert.equal(startBlocker({ ...input, title: ' ' }), 'missingTitle')
+  assert.equal(startBlocker({ ...input, criteria: [] }), 'missingCriteria')
+  assert.equal(startBlocker({ ...input, workspaceIds: [] }), 'missingWorkspaces')
+})
+
+test('filters entries by the workspace of their task, or of the whole work', () => {
+  const work = { id: 'w', workspaceIds: ['web', 'legacy'] } as Work
+  const entry = { id: 'a', workId: 'w', stage: 'define' as const, what: '', reason: '', resumeWhen: '', author: 'user' as const, createdAt: '' }
+  const entries = [entry, { ...entry, id: 'b', taskId: 'CLI-2', stage: 'implement' as const }]
+  const data = { ...snapshot, works: [work] }
+  const ids = (workspaceId: string, stage: '' | 'define' = '') => (
+    filterEntries(data, entries, { workspaceId, workId: '', stage }).map((item) => item.id)
+  )
+  assert.deepEqual(ids('web'), ['a', 'b'])
+  assert.deepEqual(ids('legacy'), ['a'])
+  assert.deepEqual(ids('', 'define'), ['a'])
+})
+
+test('drops the IPC prefix from errors', () => {
+  assert.equal(errorText(new Error("Error invoking remote method 'work:call': WorkError: No such work")), 'No such work')
+})
+
+test('only messages Yira cannot deliver on its own count as held', () => {
+  const message = { id: 'm', workspaceId: 'legacy', tileId: 'tile', workId: 'w', text: 'Answer', createdAt: '2026-12-31T10:00:00.000Z' }
+  const snapshot = { ...EMPTY_WORK_SNAPSHOT, works: [{ id: 'w', phase: 'tasks' }], messages: [message] } as unknown as WorkSnapshot
+  const sessions = (status: string) => [{ workspaceId: 'legacy', tileId: 'tile', status }] as unknown as AgentActiveSession[]
+  const sent = Date.parse(message.createdAt)
+  const later = sent + MESSAGE_GRACE_MS
+
+  assert.equal(undeliveredMessages(snapshot, sessions('done'), sent + 1_000).length, 0)
+  assert.equal(undeliveredMessages(snapshot, sessions('working'), later).length, 0)
+  assert.equal(undeliveredMessages(snapshot, sessions('needs-input'), later).length, 0)
+  assert.equal(undeliveredMessages(snapshot, sessions('done'), later).length, 1)
+  assert.equal(undeliveredMessages(snapshot, [], later).length, 1)
+  assert.equal(undeliveredMessages({ ...snapshot, messages: [{ ...message, deliveredAt: 'x' }] }, [], later).length, 0)
+  assert.equal(undeliveredMessages(snapshot, [], later, 'other').length, 0)
+})

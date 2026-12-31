@@ -1,0 +1,212 @@
+import React from 'react'
+import { useTranslation } from 'react-i18next'
+import { isTaskFinished, openQuestionsOf, pendingDependencies, workStageOf, type Work } from '@shared/work'
+import type { GraphNode, WorkGraph } from '@/utils/workGraph'
+import { longestPath, unblockRanking } from '@/utils/workGraphAnalysis'
+import { taskStatus } from '@/utils/workView'
+import {
+  MarkDoneButton,
+  QuestionAnswers,
+  SectionLabel,
+  UndeliveredMessages,
+  WorkspaceChip,
+  workButtonClass,
+  workToneClass,
+  type WorkViewContext,
+} from './shared'
+import { TaskActions, TaskDetails } from './WorkTaskActions'
+
+const sectionClass = 'flex flex-col gap-2 border-t border-border pt-4 first:border-t-0 first:pt-0'
+
+const COUNTS = [
+  { key: 'answers', statuses: ['waitingAnswers'], tone: 'text-warning', always: true },
+  { key: 'you', statuses: ['checkTest', 'checkReview', 'stopped', 'agentWaiting', 'agentFailed'], tone: 'text-warning', always: false },
+  { key: 'working', statuses: ['agentWorking'], tone: 'text-accent', always: true },
+  { key: 'blocked', statuses: ['waitingTasks'], tone: 'text-text-secondary', always: true },
+  { key: 'ready', statuses: ['ready', 'agentFinished'], tone: 'text-text-secondary', always: false },
+  { key: 'done', statuses: ['done'], tone: 'text-text-secondary', always: true },
+]
+
+/** Where the work stands: what to answer first, how many tasks are in each state and the longest chain. */
+function Summary({ context, work, graph }: {
+  context: WorkViewContext
+  work: Work
+  graph: WorkGraph
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const ranking = unblockRanking(graph)
+  const statuses = graph.nodes.map((node) => taskStatus(node.task, context.snapshot, context.sessions).key)
+  const path = longestPath(graph)
+  const closable = work.phase === 'tasks'
+    && workStageOf(work, context.snapshot.tasks) === 'close'
+    && ranking.length === 0
+
+  return (
+    <>
+      {ranking.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-sm font-semibold text-text-display">{t('work.progress.unblocks')}</h2>
+          {ranking.map(({ question, blocks, behind }) => (
+            <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
+              <h3 className="break-words text-sm font-semibold text-text-display">{question.text}</h3>
+              <p className="text-xs text-text-secondary">
+                {blocks.length === 0
+                  ? t('work.progress.blocksNone')
+                  : t('work.progress.blocks', { tasks: blocks.join(', ') })}
+                {behind.length > 0 && ` ${t('work.progress.behind', { tasks: behind.join(', ') })}`}
+              </p>
+              <QuestionAnswers context={context} question={question} />
+            </div>
+          ))}
+        </section>
+      )}
+      {work.phase === 'tasks' && <UndeliveredMessages context={context} workId={work.id} />}
+      <section className={sectionClass}>
+        <h2 className="text-sm font-semibold text-text-display">{t('work.detail.taskCount', { count: graph.nodes.length })}</h2>
+        <ul className="flex flex-col gap-1">
+          {COUNTS.map(({ key, statuses: matching, tone, always }) => {
+            const count = statuses.filter((status) => matching.includes(status)).length
+            if (count === 0 && !always) return null
+            return (
+              <li key={key} className="flex items-baseline gap-3 text-sm text-text-primary">
+                <span className={`w-5 font-mono ${count > 0 ? tone : 'text-text-secondary'}`}>{count}</span>
+                {t(`work.progress.counts.${key}`)}
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+      {path.length >= 2 && (
+        <section className={sectionClass}>
+          <h2 className="text-sm font-semibold text-text-display">{t('work.progress.longest')}</h2>
+          <p className="break-words font-mono text-xs text-text-primary">{path.join(' → ')}</p>
+          <p className="text-xs text-text-secondary">{t('work.progress.longestHint')}</p>
+        </section>
+      )}
+      {closable && (
+        <div className="flex">
+          <MarkDoneButton context={context} work={work} />
+        </div>
+      )}
+    </>
+  )
+}
+
+function Selected({ context, work, graph, node, onClear }: {
+  context: WorkViewContext
+  work: Work
+  graph: WorkGraph
+  node: GraphNode
+  onClear: () => void
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const { task } = node
+  const status = taskStatus(task, context.snapshot, context.sessions)
+  const nodesOf = (ids: readonly string[]) => graph.nodes.filter((candidate) => ids.includes(candidate.id))
+  const open = work.phase === 'tasks' && !isTaskFinished(task)
+  const questions = open ? openQuestionsOf(task.id, context.snapshot.questions) : []
+  const waiting = open && task.stage === 'implement' ? pendingDependencies(task, context.snapshot.tasks) : []
+  const needs = nodesOf(node.dependsOn)
+  const unlocks = nodesOf(node.dependents)
+  const receives = [
+    work.design.status === 'approved' && work.design.contract ? t('work.progress.contract') : null,
+    node.dependsOn.length > 0 ? t('work.progress.delivered', { tasks: node.dependsOn.join(', ') }) : null,
+    t('work.progress.decisions'),
+  ].filter((entry): entry is string => entry !== null)
+
+  return (
+    <>
+      <section className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-xs text-text-secondary">{task.id}</span>
+          <WorkspaceChip name={context.workspaceName(task.workspaceId)} />
+          <span className="flex-1" />
+          <button type="button" className={workButtonClass.link} onClick={onClear}>{t('work.progress.clear')}</button>
+        </div>
+        <h2 className="break-words text-base font-semibold text-text-display">{task.title}</h2>
+        <p className={`text-xs ${workToneClass[status.tone]}`}>
+          {t(`work.status.${status.key}`, { count: status.count, tasks: status.tasks })}
+        </p>
+      </section>
+      <section className={sectionClass}>
+        <SectionLabel>{t('work.progress.needs')}</SectionLabel>
+        {needs.length === 0 && questions.length === 0 && (
+          <p className="text-sm text-text-secondary">{t('work.progress.nothing')}</p>
+        )}
+        {needs.map((needed) => {
+          const state = taskStatus(needed.task, context.snapshot, context.sessions)
+          return (
+            <div key={needed.id}>
+              <p className="break-words text-sm text-text-primary">
+                <span className="font-mono text-xs">{needed.id}</span> {needed.task.title}
+              </p>
+              <p className={`text-xs ${workToneClass[state.tone]}`}>
+                {t(`work.status.${state.key}`, { count: state.count, tasks: state.tasks })}
+              </p>
+            </div>
+          )
+        })}
+        {questions.map((question) => (
+          <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
+            <h3 className="break-words text-sm text-text-display">{question.text}</h3>
+            <QuestionAnswers context={context} question={question} />
+          </div>
+        ))}
+      </section>
+      <section className={sectionClass}>
+        <SectionLabel>{t('work.progress.unlocks')}</SectionLabel>
+        {unlocks.length === 0 && <p className="text-sm text-text-secondary">{t('work.progress.goesToDone')}</p>}
+        {unlocks.map((next) => (
+          <div key={next.id}>
+            <p className="break-words text-sm text-text-primary">
+              <span className="font-mono text-xs">{next.id}</span> {next.task.title}
+            </p>
+            <p className="text-xs text-text-secondary">{context.workspaceName(next.task.workspaceId)}</p>
+          </div>
+        ))}
+      </section>
+      {open && (
+        <section className={sectionClass}>
+          <SectionLabel>{t('work.progress.receive')}</SectionLabel>
+          <ul className="flex flex-col gap-1 text-sm text-text-primary">
+            {receives.map((entry) => <li key={entry}>{entry}</li>)}
+          </ul>
+        </section>
+      )}
+      <section className={sectionClass}>
+        {waiting.length > 0 && (
+          <div className="flex flex-col items-start gap-2">
+            <button type="button" className={workButtonClass.secondary} disabled aria-describedby="work-task-waiting">
+              {t('work.session.openAgent')}
+            </button>
+            <p id="work-task-waiting" className="text-xs text-text-secondary">
+              {t('work.progress.availableWhen', { tasks: waiting.join(', ') })}
+            </p>
+          </div>
+        )}
+        <TaskActions key={task.id} context={context} work={work} task={task} />
+        <TaskDetails key={`details-${task.id}`} task={task} />
+      </section>
+    </>
+  )
+}
+
+export function WorkProgressAside({ context, work, graph, selected, onClear }: {
+  context: WorkViewContext
+  work: Work
+  graph: WorkGraph
+  selected: GraphNode | undefined
+  onClear: () => void
+}): React.ReactElement {
+  const { t } = useTranslation()
+  return (
+    <aside
+      aria-label={t(selected ? 'work.progress.taskLabel' : 'work.progress.summaryLabel')}
+      className="flex shrink-0 flex-col gap-5 border-t border-border bg-bg-secondary p-5 @3xl:w-[300px] @3xl:overflow-y-auto @3xl:border-l @3xl:border-t-0"
+    >
+      {selected
+        ? <Selected context={context} work={work} graph={graph} node={selected} onClear={onClear} />
+        : <Summary context={context} work={work} graph={graph} />}
+    </aside>
+  )
+}

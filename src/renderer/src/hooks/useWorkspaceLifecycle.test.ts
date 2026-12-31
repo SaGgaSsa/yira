@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import React from 'react'
-import type { AgentActiveSessionSnapshot, BoardState, GridWorkspaceState, WorkspaceMetadata } from '@shared/types'
+import type { AgentActiveSessionSnapshot, GridWorkspaceState, WorkspaceMetadata } from '@shared/types'
 import {
   canvasFixture,
   gridFixture,
@@ -27,7 +27,6 @@ const grid = workspaceFixture('grid', 'grid')
 
 /** What the hook reported to its owner. */
 let events: string[] = []
-let boards: Array<BoardState | 'reset'> = []
 let metadata: WorkspaceMetadata[] = []
 let expanded = new Set<string>()
 /** Ids the store went through. */
@@ -42,8 +41,6 @@ const stableOptions = {
   },
   updateWorkspaceAttentionCount: () => {},
   clearWorkspaceAttentionCount: (workspaceId: string) => { events.push(`attentionCleared:${workspaceId}`) },
-  setBoardState: (board: BoardState) => { boards.push(board) },
-  resetBoard: () => { boards.push('reset') },
   resetFloatingRestore: () => { events.push('floatingReset') },
   setHomeOpen: (open: boolean) => { events.push(`home:${open}`) },
   markWorkspaceSessionActive: (workspaceId: string) => { events.push(`sessionActive:${workspaceId}`) },
@@ -81,7 +78,6 @@ test.beforeEach(async () => {
   for (const id of ['one', 'two', 'three']) ipc.write(id, 'canvas', canvasFixture(id))
   ipc.write('grid', 'grid', gridFixture('grid'))
   events = []
-  boards = []
   metadata = [one, two, three, grid]
   expanded = new Set()
   seenWorkspaceIds = []
@@ -165,13 +161,12 @@ test('saves the outgoing workspace before loading the next, each into its own fi
   await lifecycle.activateWorkspace(two)
   await idle()
 
-  assert.deepEqual(ipc.log, ['save:one:canvas', 'closeFloating:one', 'load:two:canvas', 'board:two', 'setActive:two', 'prune:two'])
+  assert.deepEqual(ipc.log, ['save:one:canvas', 'closeFloating:one', 'load:two:canvas', 'setActive:two', 'prune:two'])
   assert.deepEqual(fileTileIds('one'), ['one-1', 'one-2'])
   assert.equal(ipc.file('one').tiles[0].label, 'edited')
   assert.deepEqual(ipc.file('two'), canvasFixture('two'))
   assert.equal(activeId(), 'two')
   assert.deepEqual(storeTileIds(), ['two-1', 'two-2'])
-  assert.deepEqual(boards.at(-1), { enabled: true, tasks: [{ id: 'two-task' }] })
   assert.deepEqual([...expanded], ['one', 'two'])
   assert.deepEqual(events, ['home:false', 'sessionActive:two', 'attentionCleared:two'])
 })
@@ -206,7 +201,7 @@ test('neither saves the outgoing workspace nor updates main when told not to', a
   await activation
   await idle()
 
-  assert.deepEqual(ipc.log, ['closeFloating:one', 'load:two:canvas', 'board:two', 'prune:two'])
+  assert.deepEqual(ipc.log, ['closeFloating:one', 'load:two:canvas', 'prune:two'])
   assert.equal(activeId(), 'two')
 })
 
@@ -270,7 +265,6 @@ for (const point of ['load:two:canvas', 'setActive:two', 'save:two:canvas', 'pru
 
 test('saves, closes the floating windows and empties the store when unloading', async () => {
   await open(one)
-  boards = []
 
   assert.equal(await lifecycle.unloadActiveWorkspace('two'), false)
   assert.deepEqual(ipc.log, [])
@@ -282,7 +276,6 @@ test('saves, closes the floating windows and empties the store when unloading', 
   assert.deepEqual(fileTileIds('one'), ['one-1', 'one-2'])
   assert.equal(activeId(), '')
   assert.deepEqual(storeTileIds(), [])
-  assert.deepEqual(boards, ['reset'])
   assert.deepEqual(events, ['floatingReset', 'panelsClosed', 'home:true'])
 })
 

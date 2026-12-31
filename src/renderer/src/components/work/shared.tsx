@@ -1,0 +1,282 @@
+import React, { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { AgentActiveSession, AgentProvider } from '@shared/types'
+import type { WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
+import type { WorkApi } from '@shared/workApi'
+import { requestConfirm, requestPrompt } from '../AppDialogHost'
+import { findLiveSession, undeliveredMessages, type WorkTone } from '@/utils/workView'
+
+/** What every Work page needs. */
+export interface WorkViewContext {
+  api: WorkApi
+  snapshot: WorkSnapshot
+  now: number
+  workspaces: readonly { id: string; name: string }[]
+  workspaceName: (workspaceId: string) => string
+  sessions: readonly AgentActiveSession[]
+  providers: readonly AgentProvider[]
+  run: (action: () => Promise<unknown>) => Promise<boolean>
+  onOpenSession: (workspaceId: string, tileId: string) => void
+  openWork: (workId: string) => void
+  openList: () => void
+  /** Opens the new work form filled from something left undone. */
+  createWorkFrom: (entry: WorkNotDone) => void
+}
+
+const focusClass = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+const pillClass = `inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`
+
+export const workButtonClass = {
+  primary: `${pillClass} border-accent bg-accent font-semibold text-text-inverse disabled:border-border-visible disabled:bg-bg-tertiary disabled:text-text-secondary`,
+  secondary: `${pillClass} border-border-visible text-text-primary hover:bg-hover-bg`,
+  danger: `${pillClass} border-danger/50 text-danger hover:bg-danger/10`,
+  link: `shrink-0 rounded-sm text-xs text-text-primary underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`,
+}
+
+export const workFieldClass = `w-full rounded-lg border border-border-visible bg-bg-secondary px-3 py-2 text-sm text-text-display disabled:opacity-60 ${focusClass}`
+export const workSelectClass = `max-w-full rounded-full border border-border-visible bg-bg-secondary px-3 py-1.5 text-sm text-text-primary ${focusClass}`
+
+export const workToneClass: Record<WorkTone, string> = {
+  accent: 'text-accent',
+  warning: 'text-warning',
+  success: 'text-success',
+  danger: 'text-danger',
+  muted: 'text-text-secondary',
+}
+
+export function WorkspaceChip({ name }: { name: string }): React.ReactElement {
+  return (
+    <span className="max-w-[160px] shrink-0 truncate rounded border border-border-visible px-1.5 font-mono text-xs text-text-primary">
+      {name}
+    </span>
+  )
+}
+
+export function SectionLabel({ children }: { children: React.ReactNode }): React.ReactElement {
+  return <h2 className="nd-label text-text-secondary">{children}</h2>
+}
+
+export function BackButton({ onClick }: { onClick: () => void }): React.ReactElement {
+  const { t } = useTranslation()
+  return <button type="button" className={workButtonClass.link} onClick={onClick}>{t('work.backToWorks')}</button>
+}
+
+/** Asks for a text and returns it trimmed; null when the user cancels. */
+export async function askText(title: string, message: string, confirmLabel?: string): Promise<string | null> {
+  const value = await requestPrompt({ title, message, confirmLabel })
+  return value === null ? null : value.trim() || null
+}
+
+interface SessionLauncherProps {
+  context: WorkViewContext
+  input: Pick<WorkSessionOpenInput, 'workId' | 'taskId'>
+  label: string
+  allowWorktree?: boolean
+  primary?: boolean
+}
+
+/** Opens a new agent session and goes to it. */
+export function SessionLauncher({ context, input, label, allowWorktree, primary }: SessionLauncherProps): React.ReactElement {
+  const { t } = useTranslation()
+  const id = useId()
+  const [choice, setChoice] = useState<AgentProvider | null>(null)
+  const [worktree, setWorktree] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const { providers } = context
+  const provider = choice && providers.includes(choice) ? choice : providers[0]
+
+  const open = async () => {
+    setOpening(true)
+    await context.run(async () => {
+      const result = await context.api.openSession({
+        ...input,
+        provider,
+        ...(allowWorktree && worktree ? { worktree: true } : {}),
+      })
+      context.onOpenSession(result.workspaceId, result.tileId)
+    })
+    setOpening(false)
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {providers.length > 1 && (
+        <select
+          aria-label={t('work.session.provider')}
+          className={workSelectClass}
+          value={provider}
+          onChange={(event) => setChoice(event.target.value as AgentProvider)}
+        >
+          {providers.map((item) => (
+            <option key={item} value={item}>{t(item === 'claude' ? 'agentsView.claude' : 'agentsView.codex')}</option>
+          ))}
+        </select>
+      )}
+      {allowWorktree && (
+        <label htmlFor={id} className="flex items-center gap-1.5 text-xs text-text-secondary">
+          <input id={id} type="checkbox" checked={worktree} onChange={(event) => setWorktree(event.target.checked)} />
+          {t('work.session.worktree')}
+        </label>
+      )}
+      <button
+        type="button"
+        className={primary ? workButtonClass.primary : workButtonClass.secondary}
+        disabled={opening || providers.length === 0}
+        onClick={() => { void open() }}
+      >
+        {label}
+      </button>
+      {providers.length === 0 && <span className="text-xs text-text-secondary">{t('work.session.noProvider')}</span>}
+    </div>
+  )
+}
+
+/** A pending question with its options as buttons. */
+export function QuestionAnswers({ context, question }: {
+  context: WorkViewContext
+  question: WorkQuestion
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const answer = (value: string) => context.run(() => context.api.answerQuestion(question.id, value))
+  const other = async () => {
+    const value = await askText(t('work.prompt.answerTitle'), question.text)
+    if (value) await answer(value)
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={question.text}>
+      {question.options.map((option) => {
+        const recommended = option === question.recommended
+        return (
+          <button
+            key={option}
+            type="button"
+            className={`${workButtonClass.secondary} max-w-full text-left ${recommended ? 'border-warning' : ''}`}
+            onClick={() => { void answer(option) }}
+          >
+            {option}
+            {recommended && <span className="text-xs text-warning">({t('work.pending.recommended')})</span>}
+          </button>
+        )
+      })}
+      <button type="button" className={workButtonClass.link} onClick={() => { void other() }}>
+        {t('work.pending.otherAnswer')}
+      </button>
+    </div>
+  )
+}
+
+/** Text that did not reach its session yet. It can be forced only while that session is alive. */
+export function UndeliveredMessage({ context, message }: {
+  context: WorkViewContext
+  message: WorkMessage
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const work = context.snapshot.works.find((candidate) => candidate.id === message.workId)
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      <h3 className="text-sm font-semibold text-warning">
+        {t(message.questionId ? 'work.messages.undeliveredAnswer' : 'work.messages.undelivered')}
+        <span className="ml-2 font-mono text-xs font-normal text-text-secondary">{work?.key}</span>
+      </h3>
+      <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-text-secondary">{message.text}</p>
+      {findLiveSession(message, context.sessions) ? (
+        <button
+          type="button"
+          className={workButtonClass.secondary}
+          onClick={() => { void context.run(() => context.api.deliverMessage(message.id)) }}
+        >
+          {t('work.messages.sendAnyway')}
+        </button>
+      ) : (
+        <p className="text-xs text-text-secondary">{t('work.messages.sessionClosed')}</p>
+      )}
+    </div>
+  )
+}
+
+export function UndeliveredMessages({ context, workId }: {
+  context: WorkViewContext
+  workId: string
+}): React.ReactElement | null {
+  const messages = undeliveredMessages(context.snapshot, context.sessions, context.now, workId)
+  if (messages.length === 0) return null
+
+  return (
+    <ul className="flex flex-col gap-2">
+      {messages.map((message) => (
+        <li key={message.id} className="rounded-lg border border-warning/40 p-3">
+          <UndeliveredMessage context={context} message={message} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Page with a side column; they stack when the area is narrow. */
+export function WorkPageLayout({ children, aside, asideLabel }: {
+  children: React.ReactNode
+  aside: React.ReactNode
+  asideLabel: string
+}): React.ReactElement {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto @3xl:flex @3xl:overflow-hidden">
+      <div className="flex min-w-0 flex-col gap-6 px-6 py-5 @3xl:flex-1 @3xl:overflow-y-auto">{children}</div>
+      <aside
+        aria-label={asideLabel}
+        className="flex flex-col gap-6 border-t border-border bg-bg-secondary p-5 @3xl:w-[340px] @3xl:shrink-0 @3xl:overflow-y-auto @3xl:border-l @3xl:border-t-0"
+      >
+        {aside}
+      </aside>
+    </div>
+  )
+}
+
+export function DiscardWorkButton({ context, workId }: {
+  context: WorkViewContext
+  workId: string
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const discard = async () => {
+    const reason = await askText(
+      t('work.prompt.discardWorkTitle'),
+      t('work.prompt.discardWorkReason'),
+      t('work.prompt.discard'),
+    )
+    if (reason && await context.run(() => context.api.discardWork(workId, reason))) context.openList()
+  }
+  return (
+    <button type="button" className={workButtonClass.danger} onClick={() => { void discard() }}>
+      {t('work.detail.discardWork')}
+    </button>
+  )
+}
+
+/** The action that finishes a work, once nothing is left in it. */
+export function MarkDoneButton({ context, work, disabled, describedBy }: {
+  context: WorkViewContext
+  work: { id: string; title: string }
+  disabled?: boolean
+  describedBy?: string
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const markDone = async () => {
+    const confirmed = await requestConfirm({
+      title: t('work.prompt.closeTitle'),
+      message: t('work.prompt.closeMessage', { title: work.title }),
+      confirmLabel: t('work.prompt.closeConfirm'),
+    })
+    if (confirmed) await context.run(() => context.api.closeWork(work.id))
+  }
+  return (
+    <button
+      type="button"
+      className={disabled ? workButtonClass.secondary : workButtonClass.primary}
+      disabled={disabled}
+      aria-describedby={describedBy}
+      onClick={() => { void markDone() }}
+    >
+      {t('work.detail.closeWork')}
+    </button>
+  )
+}

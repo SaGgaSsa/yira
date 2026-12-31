@@ -18,7 +18,7 @@ function tile(id: string, zIndex: number, patch: Partial<TileState> = {}): TileS
   }
 }
 
-function canvasState(tiles: TileState[], boardVisible = true): CanvasState {
+function canvasState(tiles: TileState[]): CanvasState {
   return {
     tiles,
     viewport: { tx: 12, ty: 24, zoom: 0.75 },
@@ -26,7 +26,6 @@ function canvasState(tiles: TileState[], boardVisible = true): CanvasState {
     focusedTileId: tiles[0]?.id ?? null,
     viewMode: 'canvas',
     fullviewActiveTileId: tiles[0]?.id ?? null,
-    boardVisible,
     splitViewState: {
       leftTileIds: tiles[0] ? [tiles[0].id] : [],
       rightTileIds: tiles[1] ? [tiles[1].id] : [],
@@ -60,7 +59,6 @@ const firstCanvas = createCanvasStateForWorkspaceTypeSwitch([
   tile('two', 2),
 ])
 if (firstCanvas.viewMode !== 'canvas') throw new Error('first Grid to Canvas switch must open Canvas view')
-if (firstCanvas.boardVisible !== true) throw new Error('new Canvas state must show the board by default')
 if (firstCanvas.tiles.map((entry) => entry.id).join(',') !== 'one,two') {
   throw new Error('first Grid to Canvas switch must keep shared tiles')
 }
@@ -88,23 +86,6 @@ if (preservedCanvas.nextZIndex <= Math.max(...preservedCanvas.tiles.map((entry) 
   throw new Error('Canvas reconciliation must keep nextZIndex ahead of reconciled tile z-indexes')
 }
 
-const hiddenCanvas = reconcileCanvasStateWithSharedTiles(
-  canvasState([tile('one', 1)], false),
-  [tile('one', 10)],
-)
-if (hiddenCanvas.boardVisible !== false) {
-  throw new Error('Canvas reconciliation must preserve an explicitly hidden board')
-}
-
-const sourceHiddenCanvas = reconcileCanvasStateWithSharedTiles(
-  canvasState([tile('one', 1)], true),
-  [tile('one', 10)],
-  false,
-)
-if (sourceHiddenCanvas.boardVisible !== false) {
-  throw new Error('Canvas reconciliation must preserve source board visibility over a visible target layout')
-}
-
 const gridRoot: GridLayoutNode = {
   id: 'root',
   type: 'split',
@@ -122,7 +103,6 @@ const preservedGrid = reconcileGridStateWithSharedTiles(
     focusedTileId: 'one',
     fullviewActiveTileId: 'one',
     viewMode: 'fullview',
-    boardVisible: false,
     gridViewState: { rootNode: gridRoot },
   },
   [tile('one', 10, { label: 'New one' }), tile('two', 20)],
@@ -134,27 +114,6 @@ if (leafIds(preservedGridRoot).join(',') !== 'two,one') throw new Error('Grid re
 if (preservedGrid.tiles.find((entry) => entry.id === 'one')?.label !== 'New one') {
   throw new Error('Grid reconciliation must copy shared tile edits')
 }
-if (preservedGrid.boardVisible !== false) {
-  throw new Error('Grid reconciliation must preserve an explicitly hidden board')
-}
-
-const sourceHiddenGrid = reconcileGridStateWithSharedTiles(
-  {
-    tiles: [tile('one', 1)],
-    nextZIndex: 5,
-    focusedTileId: 'one',
-    fullviewActiveTileId: 'one',
-    viewMode: 'gridview',
-    boardVisible: true,
-    gridViewState: { rootNode: { id: 'visible-target', type: 'leaf', tileId: 'one' } },
-  },
-  [tile('one', 10)],
-  false,
-)
-if (sourceHiddenGrid.boardVisible !== false) {
-  throw new Error('Grid reconciliation must preserve source board visibility over a visible target layout')
-}
-
 const deletedAndAddedGrid = reconcileGridStateWithSharedTiles(
   {
     tiles: [tile('one', 1), tile('two', 2), tile('three', 3)],

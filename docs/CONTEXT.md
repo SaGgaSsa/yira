@@ -28,30 +28,6 @@ _Avoid_: Canvas layout preset, toggleable grid mode
 The split-tree tile layout used by Grid Workspaces. Grid View represents every Tile in the Workspace and is persisted as Grid JSON.
 _Avoid_: Canvas grid, Split View
 
-**Board**:
-The optional workspace-level task board. A Workspace can have at most one Board.
-_Avoid_: Board Tile, Kanban Tile
-
-**Board View**:
-The workspace-level view for a Board. It is separate from Canvas, Grid View, Focus View, and Split View.
-_Avoid_: Tile view, embedded board
-
-**Task**:
-A user-captured work item on the Board with a title, task body, status, metadata, notes, and events.
-_Avoid_: Card, issue
-
-**Ready**:
-The Board status for Tasks that the MCP may propose and start.
-_Avoid_: Manually picked next
-
-**Work Session**:
-An MCP-started period of work on one Ready Task.
-_Avoid_: Sprint, timer session
-
-**History**:
-The searchable table of completed Board Tasks. Done shows only recent completions; History keeps the full closed list.
-_Avoid_: Archive
-
 **Workspace Root Folder**:
 The user-selected folder that represents where work happens for a workspace.
 _Avoid_: Workspace storage path, workspace path
@@ -110,7 +86,7 @@ _Avoid_: Unread Output, Needs Attention
 
 **Tile Creation Availability**:
 The app-wide preference that controls which configurable tile types appear in normal creation surfaces.
-_Avoid_: Tile visibility, tile deletion, board migration
+_Avoid_: Tile visibility, tile deletion
 
 **Workspace Initial Command**:
 The workspace-level command that runs before a terminal tile's own startup command.
@@ -124,6 +100,22 @@ _Avoid_: Terminal buffer persistence, terminal session persistence, Terminal Att
 The terminal tile-level command that runs after the workspace initial command.
 _Avoid_: Workspace initial command
 
+**Work**:
+A goal with criteria that the user splits into **Work Tasks** across one or more Workspaces. It moves through the stages Define, Design, Implement, Test, Review, and Done; a short Work skips Design and Review.
+_Avoid_: Project, board, epic
+
+**Work Task**:
+A part of a **Work** that belongs to exactly one Workspace and can depend on other Work Tasks.
+_Avoid_: Card, ticket
+
+**Work Decision**:
+A choice recorded in a **Work** with its reason, made by the user or by an agent.
+_Avoid_: Note, comment
+
+**Not Done**:
+Something left out of a **Work** on purpose, with the reason and when to pick it up again.
+_Avoid_: Backlog, pending
+
 ## Relationships
 
 - A **Workspace** has one **Workspace Configuration**
@@ -131,8 +123,6 @@ _Avoid_: Workspace initial command
 - Missing or legacy **Workspace Type** values normalize to **Canvas Workspace**
 - A **Canvas Workspace** exposes Canvas, Focus View, and Split View
 - A **Grid Workspace** exposes Grid View and Focus View only
-- A **Canvas Workspace** can expose Board View when its **Board** is enabled
-- A **Grid Workspace** can expose Board View when its **Board** is enabled
 - A **Grid Workspace** persists Grid JSON separately from Canvas JSON
 - A **Grid Workspace** can contain at most 24 **Tiles**
 - A **Workspace Configuration** has at most one root folder
@@ -141,6 +131,9 @@ _Avoid_: Workspace initial command
 - Opening a folder activates an existing **Workspace** with that **Workspace Root Folder**
 - Opening a folder that does not belong to an existing **Workspace** does not create a **Workspace**
 - A **Workspace** contains zero or more **Tiles**
+- A **Work** involves one or more **Workspaces** and is stored app-wide, not in a **Workspace**
+- A **Work Task** can start only when the Work Tasks it depends on are done
+- An **Agent Session** opened from a **Work** can record decisions and questions only in that **Work**
 - A newly created **Workspace** can contain zero **Tiles**
 - Deleting the last **Workspace** returns the app to **First Workspace Setup**
 - **Workspace Deletion** requires confirming the exact **Workspace** name
@@ -160,12 +153,7 @@ _Avoid_: Workspace initial command
 - **Tile Creation Availability** is an app-wide preference
 - **Tile Creation Availability** can hide Note, Browser, Timer, and Files creation
 - A **Terminal Tile** is always available for normal creation
-- A **Board** is enabled from the normal creation area but is not a **Tile**
-- A **Workspace** can have at most one **Board**
-- Legacy Board Tile data is not migrated and legacy `kanban` tiles are dropped from loaded Canvas/Grid state
-- Manual Board UI can create **Tasks**, edit title/task/notes, delete only Backlog Tasks, and approve or reject Review Tasks
-- MCP Board tools can read/list Tasks, enrich metadata, propose/start a Work Session, add notes, move Tasks to Review, and read History
-- MCP Board tools cannot create or delete **Tasks**
+- Legacy `kanban` tiles are dropped from loaded Canvas/Grid state
 - Disabling tile creation preserves existing **Tiles**
 
 ## Example Dialogue
@@ -193,12 +181,6 @@ _Avoid_: Workspace initial command
 
 > **Dev:** "If Timer creation is disabled, should existing Timer Tiles disappear?"
 > **Domain expert:** "No, Tile Creation Availability controls creation only; existing Tiles remain visible and usable."
-
-> **Dev:** "Is the Board a Tile?"
-> **Domain expert:** "No, each Workspace may enable one Board, and it opens through Board View."
-
-> **Dev:** "Can the MCP create Tasks?"
-> **Domain expert:** "No, users capture Tasks manually; the MCP can enrich, propose, move to work/review, add notes, and read History."
 
 > **Dev:** "If both Workspace and Terminal define commands, which runs first?"
 > **Domain expert:** "The Workspace Initial Command runs first, then the Terminal Startup Command."

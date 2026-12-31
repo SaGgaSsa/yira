@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { BotDefinition } from '@shared/bots'
-import { buildBotLaunchArgs, buildBotMcpConfigJson, resolveTileBot } from './botLaunch'
+import {
+  autoApprovedYiraTools,
+  buildAgentAccessArgs,
+  buildBotLaunchArgs,
+  buildBotMcpConfigJson,
+  resolveTileBot,
+} from './botLaunch'
 
 test('claude bot adds the model and the role file', () => {
   assert.deepEqual(
@@ -120,4 +126,34 @@ test('a tile whose bot is gone or no longer covers the workspace relaunches with
   const tile = { provider: 'claude' as const, newConversation: false }
   assert.equal(resolveTileBot(null, { ...tile, workspaceId: 'ws-1' }), null)
   assert.equal(resolveTileBot(reviewer, { ...tile, workspaceId: 'ws-2' }), null)
+})
+
+test('auto-approves the read-only bot tools and every session tool', () => {
+  assert.deepEqual(
+    autoApprovedYiraTools(['session_read', 'session_open', 'bots_call'], ['work_context', 'ask_user']),
+    ['session_read', 'bots_list', 'work_context', 'ask_user'],
+  )
+  assert.deepEqual(autoApprovedYiraTools(['session_create'], []), [])
+})
+
+test('adds the extra folders and keeps a writable session unrestricted', () => {
+  for (const provider of ['claude', 'codex'] as const) {
+    assert.deepEqual(
+      buildAgentAccessArgs({ provider, addDirectories: ['C:/a', 'C:/b'] }),
+      ['--add-dir', 'C:/a', '--add-dir', 'C:/b'],
+    )
+    assert.deepEqual(buildAgentAccessArgs({ provider }), [])
+  }
+})
+
+test('a read-only session cannot edit, with flags that leave the prompt alone', () => {
+  assert.deepEqual(
+    buildAgentAccessArgs({ provider: 'claude', addDirectories: ['C:/a'], readOnly: true }),
+    ['--add-dir', 'C:/a', '--disallowedTools=Edit,Write,NotebookEdit'],
+  )
+  // Codex refuses --add-dir in a read-only sandbox.
+  assert.deepEqual(
+    buildAgentAccessArgs({ provider: 'codex', addDirectories: ['C:/a'], readOnly: true }),
+    ['--sandbox', 'read-only'],
+  )
 })

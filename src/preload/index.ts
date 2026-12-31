@@ -4,6 +4,7 @@ import type { TerminalProcessActivitySnapshot } from '@shared/terminalProcessAct
 import type { ModPanel, ModPanelChange, ModPanelPress } from '@shared/modPanels'
 import type { BotCallConfirmRequest, BotDefinition, BotDefinitionInput, BotOpenSessionEvent } from '@shared/bots'
 import type { Routine, RoutineInput, RoutineRunResult } from '@shared/routines'
+import { WORK_ACTION_NAMES, WORK_CALL_CHANNEL, WORK_CHANGED_CHANNEL, type WorkActions } from '@shared/workApi'
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AgentActiveSessionSnapshot,
@@ -29,7 +30,6 @@ import type {
   AgentUsageHistoryRequest,
   AgentUsageHistorySnapshot,
   AgentUsageSnapshot,
-  BoardTask,
   FileCreateInput,
   FileListOptions,
   FileRenameInput,
@@ -171,6 +171,19 @@ contextBridge.exposeInMainWorld('electron', {
     },
   },
 
+  // Work shared by several workspaces; every action goes through one channel.
+  work: {
+    ...Object.fromEntries(WORK_ACTION_NAMES.map((name) => [
+      name,
+      (...args: unknown[]) => ipcRenderer.invoke(WORK_CALL_CHANNEL, name, args),
+    ])) as unknown as WorkActions,
+    onChanged: (callback: () => void) => {
+      const handler = () => callback()
+      ipcRenderer.on(WORK_CHANGED_CHANNEL, handler)
+      return () => ipcRenderer.removeListener(WORK_CHANGED_CHANNEL, handler)
+    },
+  },
+
   // Workspace scripts run in persistent daemon PTYs without renderer terminal tiles.
   scripts: {
     snapshot: (workspaceId: string) =>
@@ -207,26 +220,6 @@ contextBridge.exposeInMainWorld('electron', {
     save: (tileId: string, data: unknown) => ipcRenderer.invoke('note:save', tileId, data),
     load: (tileId: string) => ipcRenderer.invoke('note:load', tileId),
     delete: (tileId: string) => ipcRenderer.invoke('note:delete', tileId),
-  },
-
-  // Boards
-  board: {
-    load: (workspaceId: string) =>
-      ipcRenderer.invoke('board:load', workspaceId),
-    enable: (workspaceId: string) =>
-      ipcRenderer.invoke('board:enable', workspaceId),
-    createUserTask: (workspaceId: string, input: Pick<BoardTask, 'title' | 'task'>) =>
-      ipcRenderer.invoke('board:createUserTask', workspaceId, input),
-    updateUserTask: (workspaceId: string, input: { taskId: string; title?: string; task?: string }) =>
-      ipcRenderer.invoke('board:updateUserTask', workspaceId, input),
-    addUserNote: (workspaceId: string, input: { taskId: string; note: string }) =>
-      ipcRenderer.invoke('board:addUserNote', workspaceId, input),
-    deleteBacklogTask: (workspaceId: string, taskId: string) =>
-      ipcRenderer.invoke('board:deleteBacklogTask', workspaceId, taskId),
-    approveReviewTask: (workspaceId: string, taskId: string) =>
-      ipcRenderer.invoke('board:approveReviewTask', workspaceId, taskId),
-    rejectReviewTask: (workspaceId: string, input: { taskId: string; note: string }) =>
-      ipcRenderer.invoke('board:rejectReviewTask', workspaceId, input),
   },
 
   // Files

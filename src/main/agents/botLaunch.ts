@@ -1,5 +1,5 @@
 import type { AgentProvider } from '@shared/types'
-import { isBotAvailableInWorkspace, type BotDefinition } from '@shared/bots'
+import { isBotAvailableInWorkspace, type BotDefinition, type BotToolId } from '@shared/bots'
 
 export interface BotMcpLaunch {
   scriptPath: string
@@ -24,6 +24,37 @@ export interface BotLaunchInput {
 }
 
 const MCP_SERVER_NAME = 'yira'
+
+const AUTO_APPROVED_READ_TOOLS: BotToolId[] = ['sessions_search', 'session_read']
+
+/**
+ * Yira tools that run without asking: the bot tools that only read and every
+ * session tool. Bot tools that open or start sessions stay out so the CLI asks.
+ */
+export function autoApprovedYiraTools(botTools: readonly BotToolId[], sessionTools: readonly string[]): string[] {
+  return [
+    ...AUTO_APPROVED_READ_TOOLS.filter((tool) => botTools.includes(tool)),
+    ...(botTools.includes('bots_call') ? ['bots_list'] : []),
+    ...sessionTools,
+  ]
+}
+
+/** Flags for what the session may reach outside its folder and whether it may write. */
+export function buildAgentAccessArgs(input: {
+  provider: AgentProvider
+  addDirectories?: readonly string[]
+  readOnly?: boolean
+}): string[] {
+  const { provider, readOnly } = input
+  // Codex refuses to start with --add-dir in a read-only sandbox, which can read any folder anyway.
+  const directories = provider === 'codex' && readOnly ? [] : input.addDirectories ?? []
+  const args = directories.flatMap((directory) => ['--add-dir', directory])
+  if (!readOnly) return args
+  // Variadic flags swallow a following positional prompt, so they use the = form.
+  if (provider === 'claude') args.push('--disallowedTools=Edit,Write,NotebookEdit')
+  else args.push('--sandbox', 'read-only')
+  return args
+}
 
 function botMcpServerArgs({ scriptPath, bridgeFile, token }: Pick<BotMcpLaunch, 'scriptPath' | 'bridgeFile' | 'token'>): string[] {
   return [scriptPath, '--bridge-file', bridgeFile, '--token', token]

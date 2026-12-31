@@ -33,7 +33,3 @@ note?.submenu?.forEach(({ action }) => action?.())
 if (richNotesCreated !== 1 || markdownNotesCreated !== 1) {
   throw new Error('Canvas New Note actions must create their corresponding variants')
 }
-
-if (menuItems.some(({ label }) => label === 'Board')) {
-  throw new Error('Canvas context menu must not include Board')
-}

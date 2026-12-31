@@ -315,7 +315,7 @@ export function registerWorkspaceIPC(
 ): void {
   ipcMain.handle('workspace:list', async () => {
     const config = await readConfig()
-    // Metadata only: selectors/editors need config rows, not canvas, boards, notes, or tile state.
+    // Metadata only: selectors/editors need config rows, not canvas, notes, or tile state.
     return config.workspaces
   })
 

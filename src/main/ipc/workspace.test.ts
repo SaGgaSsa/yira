@@ -4,12 +4,11 @@ import test from 'node:test'
 import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { AgentProvider, BoardState, Workspace } from '@shared/types'
+import type { AgentProvider, Workspace } from '@shared/types'
 import { normalizeWorkspaceConfig } from '@shared/workspaceConfig'
 
 type WorkspaceModule = typeof import('./workspace')
 type CanvasModule = typeof import('./canvas')
-type BoardsModule = typeof import('./boards')
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 
@@ -55,7 +54,6 @@ process.env.YIRA_HOME = ipcConfigRoot
 const ipcMain = new FakeIpcMain()
 const workspaceModule = loadWorkspaceModule(ipcMain)
 const canvasModule = loadModuleWithElectron<CanvasModule>('./canvas.ts', ipcMain)
-const boardsModule = loadModuleWithElectron<BoardsModule>('./boards.ts', ipcMain)
 const { createWorkspaceFromInput, getWorkspaceRemoteTerminalById, normalizeWorkspace, updateWorkspace } = workspaceModule
 
 test.after(async () => {
@@ -482,18 +480,4 @@ test('skips canvas saves when the serialized state is unchanged', async () => {
 
   assert.equal(second.mtimeMs, first.mtimeMs)
   assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), state)
-})
-
-test('serializes concurrent board mutations for the same workspace', async () => {
-  boardsModule.registerBoardsIPC()
-  const workspaceId = 'board-concurrent'
-  await ipcMain.invoke('board:enable', workspaceId)
-
-  await Promise.all([
-    ipcMain.invoke('board:createUserTask', workspaceId, { title: 'First', task: 'first task' }),
-    ipcMain.invoke('board:createUserTask', workspaceId, { title: 'Second', task: 'second task' }),
-  ])
-
-  const board = await ipcMain.invoke('board:load', workspaceId) as BoardState
-  assert.deepEqual(board.tasks.map((task) => task.title).sort(), ['First', 'Second'])
 })

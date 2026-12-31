@@ -35,7 +35,6 @@ import { useZenEffects } from './hooks/useZenEffects'
 import { useFloatingWindows } from './hooks/useFloatingWindows'
 import { useWorkspaceLifecycle } from './hooks/useWorkspaceLifecycle'
 import { useAgentAlerts } from './hooks/useAgentAlerts'
-import { useBoard } from './hooks/useBoard'
 import { useTileCreationPickers } from './hooks/useTileCreationPickers'
 import { useCommandPaletteActions, usePaletteScripts } from './hooks/useCommandPaletteActions'
 import { useAgentSessionActions, useCloseAgentSession } from './hooks/useAgentSessionActions'
@@ -44,7 +43,8 @@ import { useSidePanelWidth } from './hooks/useSidePanelWidth'
 import { useSidebarWorkspaceOrder } from './hooks/useSidebarWorkspaceOrder'
 import { useWindowWidth } from './hooks/useWindowWidth'
 import { resolveSidebarCollapsedForActivity } from './utils/emptyWorkspaceView'
-import { resolveMainView, resolvePanelLayout } from './utils/layoutState'
+import { getEnabledAgentProviders } from './utils/effectiveAgent'
+import { resolveMainView, resolvePanelLayout, type OverlayView } from './utils/layoutState'
 import { isAgentListFocused } from './utils/agentListFocus'
 import { isShortcutCaptureTarget, matchesShortcut } from './utils/shortcutResolver'
 import { useUpdateStore } from './store/updateStore'
@@ -103,9 +103,9 @@ import {
 } from './utils/terminalRuntimeCleanup'
 import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
 
-const BoardView = React.lazy(() => import('./components/BoardView').then((module) => ({ default: module.BoardView })))
 const GridView = React.lazy(() => import('./components/GridView').then((module) => ({ default: module.GridView })))
 const SplitviewPanel = React.lazy(() => import('./components/SplitviewPanel').then((module) => ({ default: module.SplitviewPanel })))
+const WorkScreen = React.lazy(() => import('./components/work/WorkScreen').then((module) => ({ default: module.WorkScreen })))
 const WorkspaceActivityScreen = React.lazy(() => import('./components/WorkspaceActivityView').then((module) => ({ default: module.WorkspaceActivityScreen })))
 const CommandPalette = React.lazy(() => import('./components/CommandPalette').then((module) => ({ default: module.CommandPalette })))
 const AgentSessionDialog = React.lazy(() => import('./components/AgentSessionDialog').then((module) => ({ default: module.AgentSessionDialog })))
@@ -181,6 +181,7 @@ function AppContent(): React.ReactElement {
   useFontSize()
   const initializeUpdates = useUpdateStore((s) => s.initialize)
   const agentSettings = useSettingsStore((s) => s.agents)
+  const enabledAgentProviders = useMemo(() => getEnabledAgentProviders(agentSettings), [agentSettings])
   const shortcuts = useSettingsStore((s) => s.shortcuts)
   const newAgentSessionShortcut = useSettingsStore((s) => s.shortcuts.newAgentSession)
   const openHomeShortcut = useSettingsStore((s) => s.shortcuts.openHome)
@@ -197,7 +198,6 @@ function AppContent(): React.ReactElement {
   const selectedTileIds = useCanvasStore((s) => s.selectedTileIds)
   const viewMode = useCanvasStore((s) => s.viewMode)
   const fullviewActiveTileId = useCanvasStore((s) => s.fullviewActiveTileId)
-  const boardVisible = useCanvasStore((s) => s.boardVisible)
   const splitViewState = useCanvasStore((s) => s.splitViewState)
   const gridViewState = useCanvasStore((s) => s.gridViewState)
   const terminalAttention = useCanvasStore((s) => s.terminalAttention)
@@ -262,23 +262,6 @@ function AppContent(): React.ReactElement {
   const hasOpenedWorkspaceManager = useHasBeenOpen(showWorkspaceManager)
   const [workspaceMetadata, setWorkspaceMetadata] = useState<WorkspaceMetadata[]>([])
   const [pendingWorkspaceDeactivationIds, setPendingWorkspaceDeactivationIds] = useState<Set<string>>(new Set())
-  const {
-    boardState,
-    setBoardState,
-    resetBoard,
-    boardEnabled,
-    boardReviewCount,
-    boardReviewLabel,
-    openBoard,
-    closeBoard,
-    pressBoardButton,
-    handleCreateBoardTask,
-    updateBoardTask,
-    addBoardNote,
-    deleteBacklogBoardTask,
-    approveReviewBoardTask,
-    rejectReviewBoardTask,
-  } = useBoard()
   const [showSettings, setShowSettings] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
   const hasOpenedSettings = useHasBeenOpen(showSettings)
@@ -286,7 +269,8 @@ function AppContent(): React.ReactElement {
   const hasOpenedJsonEditor = useHasBeenOpen(showJsonEditor)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [narrowOverride, setNarrowOverride] = useState({ sidebar: false, workspacePanel: false })
-  const [activityOpen, setActivityOpen] = useState(false)
+  const [overlayView, setOverlayView] = useState<OverlayView | null>(null)
+  const activityOpen = overlayView === 'activity'
   const hasOpenedCommandPalette = useHasBeenOpen(agentsView.commandPaletteStep === 'palette')
   const hasOpenedAgentSessionDialog = useHasBeenOpen(agentsView.commandPaletteStep === 'new-session')
   const { bots } = useBots()
@@ -296,7 +280,7 @@ function AppContent(): React.ReactElement {
   const [workspacePanelHiddenByFocus, setWorkspacePanelHiddenByFocus] = useState(false)
   const mainView = resolveMainView({
     hasWorkspace: Boolean(activeWorkspaceId),
-    activityOpen,
+    overlayView,
     homeOpen,
   })
   const panelLayout = resolvePanelLayout({
@@ -339,9 +323,9 @@ function AppContent(): React.ReactElement {
   const [pendingAgentSession, setPendingAgentSession] = useState<{ workspaceId: string; tileId: string; reveal: 'current-view' | 'focus' } | null>(null)
   const pendingAgentSessionSourceRef = useRef('')
   useEffect(() => {
-    if (agentsView.sessionDialogOpen) setActivityOpen(false)
-    if (activityOpen || agentsView.sessionDialogOpen) setHomeOpen(false)
-  }, [activityOpen, agentsView.sessionDialogOpen])
+    if (agentsView.sessionDialogOpen) setOverlayView(null)
+    if (overlayView || agentsView.sessionDialogOpen) setHomeOpen(false)
+  }, [overlayView, agentsView.sessionDialogOpen])
   const paletteScripts = usePaletteScripts(activeWorkspaceId, agentsView.commandPaletteStep)
   const sidebarBeforeActivityRef = useRef(false)
   const previousActivityOpenRef = useRef(false)
@@ -429,9 +413,9 @@ function AppContent(): React.ReactElement {
     [activeWorkspaceId, agentsView.snapshot.sessions],
   )
   const focusedAgentTileId = useMemo(() => {
-    if (activityOpen) return null
+    if (overlayView) return null
     return getVisibleActiveTileId({ tiles, viewMode, focusedTileId, fullviewActiveTileId, splitViewState })
-  }, [activityOpen, focusedTileId, fullviewActiveTileId, splitViewState, tiles, viewMode])
+  }, [overlayView, focusedTileId, fullviewActiveTileId, splitViewState, tiles, viewMode])
 
   useWindowTitle(agentTitles)
 
@@ -447,11 +431,10 @@ function AppContent(): React.ReactElement {
           focusedTileId,
           viewMode,
           fullviewActiveTileId,
-          boardVisible,
           splitViewState,
         })
       : null,
-    [activeWorkspaceType, boardVisible, focusedTileId, fullviewActiveTileId, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
+    [activeWorkspaceType, focusedTileId, fullviewActiveTileId, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
   )
   const currentGridState = useMemo(
     () => showJsonEditor && activeWorkspaceType === 'grid'
@@ -461,12 +444,11 @@ function AppContent(): React.ReactElement {
           focusedTileId,
           viewMode,
           fullviewActiveTileId,
-          boardVisible,
           gridViewState,
           splitViewState,
         })
       : null,
-    [activeWorkspaceType, boardVisible, focusedTileId, fullviewActiveTileId, gridViewState, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
+    [activeWorkspaceType, focusedTileId, fullviewActiveTileId, gridViewState, nextZIndex, showJsonEditor, splitViewState, tiles, viewMode],
   )
 
   const refreshWorkspaceMetadata = useCallback(async (): Promise<WorkspaceMetadata[]> => {
@@ -549,7 +531,7 @@ function AppContent(): React.ReactElement {
 
   const closePanels = useCallback(() => {
     agentsView.closeSessionDialog()
-    setActivityOpen(false)
+    setOverlayView(null)
     setShowProfilePicker(false)
     setShowNotePicker(false)
   }, [agentsView.closeSessionDialog, setShowNotePicker, setShowProfilePicker])
@@ -566,8 +548,6 @@ function AppContent(): React.ReactElement {
     registry,
     updateWorkspaceAttentionCount,
     clearWorkspaceAttentionCount,
-    setBoardState,
-    resetBoard,
     resetFloatingRestore,
     setHomeOpen,
     markWorkspaceSessionActive,
@@ -584,7 +564,6 @@ function AppContent(): React.ReactElement {
       console.log('[App] Workspaces:', list)
 
       resetWorkspaceStore()
-      resetBoard()
       setHomeOpen(true)
 
       if (list.length > 0) return
@@ -608,7 +587,7 @@ function AppContent(): React.ReactElement {
     }).catch((err) => console.error('[App] Error loading shell profiles:', err))
     window.electron.terminal.sshAvailable().then(setRemoteSshAvailable)
       .catch((err) => console.error('[App] Error checking SSH client:', err))
-  }, [refreshWorkspaceMetadata, resetBoard, resetWorkspaceStore, setProfiles])
+  }, [refreshWorkspaceMetadata, resetWorkspaceStore, setProfiles])
 
   const switchWorkspace = useCallback(
     (workspace: WorkspaceMetadata) => {
@@ -644,7 +623,7 @@ function AppContent(): React.ReactElement {
     selectTiles,
     setFullviewActiveTileId,
     setSplitViewState,
-    activityOpen: activityOpen || homeOpen,
+    activityOpen: overlayView !== null || homeOpen,
     onClosePicker: closePicker,
   })
 
@@ -903,10 +882,7 @@ function AppContent(): React.ReactElement {
     const currentMode = state.viewMode
     if (currentMode === 'fullview') return
 
-    if (workspaceType === 'grid' && currentMode !== 'splitview') {
-      if (currentMode === 'board') state.setViewMode('gridview')
-      return
-    }
+    if (workspaceType === 'grid' && currentMode !== 'splitview') return
 
     if (currentMode === 'splitview') {
       const split = state.splitViewState
@@ -925,7 +901,6 @@ function AppContent(): React.ReactElement {
       return
     }
 
-    if (currentMode === 'board') state.setViewMode('canvas')
     requestAnimationFrame(() => {
       requestAnimationFrame(() => getCanvasMethods()?.centerViewOnTile(tileId))
     })
@@ -1058,11 +1033,6 @@ function AppContent(): React.ReactElement {
   }), [addBrowser, openFileTile])
 
   const handleSetViewMode = useCallback((mode: ViewMode) => {
-    if (mode === 'board') {
-      if (boardState.enabled) openBoard()
-      return
-    }
-
     const transition = resolveViewModeTransition({
       activeWorkspaceType,
       currentViewMode: viewMode,
@@ -1116,13 +1086,13 @@ function AppContent(): React.ReactElement {
     }
 
     setViewMode(transition.viewMode)
-  }, [activeWorkspaceType, attachedTiles, boardState.enabled, focusTile, focusedTileId, fullviewActiveTileId, openBoard, selectTiles, setFullviewActiveTileId, setSplitViewState, setViewMode, splitViewState, switchWorkspaceType, viewMode])
+  }, [activeWorkspaceType, attachedTiles, focusTile, focusedTileId, fullviewActiveTileId, selectTiles, setFullviewActiveTileId, setSplitViewState, setViewMode, splitViewState, switchWorkspaceType, viewMode])
 
   // Shared by the top bar and the command palette so both leave an overlay the same way.
   const selectViewMode = useCallback((mode: ViewMode) => {
     const overlayOpen = mainView !== 'workspace'
     setHomeOpen(false)
-    setActivityOpen(false)
+    setOverlayView(null)
     // Leaving Activity or Home for the view underneath restores it as it was,
     // instead of toggling it (split orientation, canvas/grid swap).
     if (overlayOpen && mode === viewMode) return
@@ -1202,7 +1172,7 @@ function AppContent(): React.ReactElement {
 
   const openActivityWorkspace = useCallback((workspace: WorkspaceMetadata) => {
     agentsView.closeSessionDialog()
-    setActivityOpen(false)
+    setOverlayView(null)
     setHomeOpen(false)
     switchWorkspace(workspace)
   }, [agentsView.closeSessionDialog, switchWorkspace])
@@ -1210,7 +1180,7 @@ function AppContent(): React.ReactElement {
   // 'focus' opens the session tile in Focus like other agent tiles; 'current-view' shows it where the view put it.
   const openAgentsViewSession = useCallback((workspaceId: string, tileId: string, reveal: 'current-view' | 'focus' = 'focus') => {
     setHomeOpen(false)
-    setActivityOpen(false)
+    setOverlayView(null)
     agentsView.closeSessionDialog()
     if (workspaceId !== activeWorkspaceId) {
       const workspace = sidebarWorkspaces.find((entry) => entry.id === workspaceId)
@@ -1260,7 +1230,7 @@ function AppContent(): React.ReactElement {
   // 'focus' opens the tile in Focus; 'current-view' focuses it and leaves the view as it is.
   const goToWorkspaceTerminal = useCallback((workspace: WorkspaceMetadata, tileId: string | null, reveal: 'current-view' | 'focus' = 'focus') => {
     agentsView.closeSessionDialog()
-    setActivityOpen(false)
+    setOverlayView(null)
     setHomeOpen(false)
     void (async () => {
       try {
@@ -1376,7 +1346,7 @@ function AppContent(): React.ReactElement {
       if (!currentTileId) return
       agentsView.closeSessionDialog()
       setHomeOpen(false)
-      setActivityOpen(false)
+      setOverlayView(null)
       setSplitViewState(placeTilesSideBySide(
         useCanvasStore.getState().splitViewState,
         currentTileId,
@@ -1557,7 +1527,7 @@ function AppContent(): React.ReactElement {
 
   const openHome = useCallback(() => {
     agentsView.closeSessionDialog()
-    setActivityOpen(false)
+    setOverlayView(null)
     setShowProfilePicker(false)
     setShowNotePicker(false)
     setHomeOpen(true)
@@ -1577,7 +1547,7 @@ function AppContent(): React.ReactElement {
 
   const selectWorkspaceFromHome = useCallback((workspace: WorkspaceMetadata) => {
     agentsView.closeSessionDialog()
-    setActivityOpen(false)
+    setOverlayView(null)
     switchWorkspace(workspace)
   }, [agentsView.closeSessionDialog, switchWorkspace])
 
@@ -1591,12 +1561,6 @@ function AppContent(): React.ReactElement {
     setShowNotePicker(false)
     setShowProfilePicker((v) => !v)
   }, [availableProfiles.length, defaultProfile, addTerminal, remoteTerminalConfigured, revealCreatedTile])
-
-  const handleBoardButton = useCallback(async () => {
-    if (!activeWorkspaceId) return
-    closeProfilePicker()
-    await pressBoardButton()
-  }, [activeWorkspaceId, closeProfilePicker, pressBoardButton])
 
   const { getSessionActions, pinSessionTileById, agentSessionTileActions } = useAgentSessionActions({
     activeWorkspaceId,
@@ -1644,12 +1608,7 @@ function AppContent(): React.ReactElement {
   }, [attachedTiles, sortedTiles, fullviewActiveTileId, focusedTileId, viewMode, setFullviewActiveTileId, setViewMode])
 
   useEffect(() => {
-    if (viewMode === 'board' && (!boardState.enabled || !boardVisible)) {
-      setViewMode(activeWorkspaceType === 'grid' ? 'gridview' : 'fullview')
-      return
-    }
-
-    if (activeWorkspaceType === 'grid' && viewMode !== 'gridview' && viewMode !== 'fullview' && viewMode !== 'board' && viewMode !== 'splitview') {
+    if (activeWorkspaceType === 'grid' && viewMode !== 'gridview' && viewMode !== 'fullview' && viewMode !== 'splitview') {
       setViewMode('gridview')
       return
     }
@@ -1657,7 +1616,7 @@ function AppContent(): React.ReactElement {
     if (activeWorkspaceType === 'canvas' && viewMode === 'gridview') {
       setViewMode('fullview')
     }
-  }, [activeWorkspaceType, boardState.enabled, boardVisible, setViewMode, viewMode])
+  }, [activeWorkspaceType, setViewMode, viewMode])
 
   useEffect(() => {
     if (viewMode !== 'splitview') return
@@ -1798,7 +1757,7 @@ function AppContent(): React.ReactElement {
           cwd: sanitizeAgentCwd(item.cwd) ?? '.',
         })
         if (!tileId) return
-        setActivityOpen(false)
+        setOverlayView(null)
         focusAgentTile(tileId)
       }
     : undefined
@@ -1807,9 +1766,6 @@ function AppContent(): React.ReactElement {
     canCreateNote,
     canCreateBrowser,
     canCreateTimer,
-    canCreateBoard: Boolean(activeWorkspaceId),
-    boardEnabled,
-    boardVisible,
     onCreateTerminal: createTerminalFromSidebar,
     onCreateAgent: () => {
       if (!tileCreationAvailability.agent) return
@@ -1841,14 +1797,6 @@ function AppContent(): React.ReactElement {
       setShowProfilePicker(false)
       useZenStore.getState().setMenuOpen(true)
     },
-    onCreateBoard: () => {
-      void handleBoardButton()
-    },
-    onOpenBoard: openBoard,
-    boardBadge: boardReviewLabel,
-    boardBadgeTitle: boardReviewLabel
-      ? `${boardReviewCount} board ${boardReviewCount === 1 ? 'task' : 'tasks'} waiting for review`
-      : undefined,
   }
   const openNewSessionFromPalette = useCallback((prompt?: string) => {
     agentsView.showNewSessionStep(undefined, prompt)
@@ -1856,7 +1804,7 @@ function AppContent(): React.ReactElement {
   const openFileFromCommandPalette = useCallback((entry: FileSearchEntry) => {
     agentsView.closeSessionDialog()
     setHomeOpen(false)
-    setActivityOpen(false)
+    setOverlayView(null)
     void openFileTile(entry.relativePath).catch((error: unknown) => {
       console.error('[App] Failed to open file from the command palette:', error)
     })
@@ -1911,9 +1859,6 @@ function AppContent(): React.ReactElement {
         viewMode={viewMode}
         splitOrientation={splitViewState.orientation}
         workspaceType={activeWorkspaceType}
-        boardEnabled={boardEnabled}
-        boardVisible={boardVisible}
-        boardReviewCount={boardReviewCount}
         canSplitView={attachedTiles.length >= 2}
         sidebarCollapsed={sidebarHidden}
         onToggleSidebar={toggleSidebar}
@@ -1921,7 +1866,13 @@ function AppContent(): React.ReactElement {
         onToggleActivity={() => {
           agentsView.closeSessionDialog()
           setHomeOpen(false)
-          setActivityOpen((value) => !value)
+          setOverlayView((view) => view === 'activity' ? null : 'activity')
+        }}
+        workApi={window.electron.work}
+        onToggleWork={() => {
+          agentsView.closeSessionDialog()
+          setHomeOpen(false)
+          setOverlayView((view) => view === 'work' ? null : 'work')
         }}
         readingMode={terminalReadingMode}
         agentProvider={activeWorkspaceConfig.agentProvider}
@@ -1978,12 +1929,12 @@ function AppContent(): React.ReactElement {
           onToggleExpanded: toggleActiveWorkspaceExpanded,
           onSelect: (workspace) => {
             agentsView.closeSessionDialog()
-            setActivityOpen(false)
+            setOverlayView(null)
             switchWorkspace(workspace)
           },
           onFocus: (workspace) => {
             agentsView.closeSessionDialog()
-            setActivityOpen(false)
+            setOverlayView(null)
             recordWorkspaceSelection(workspace.id)
             void activateWorkspace(workspace, { activationMode: 'focus-last' })
           },
@@ -2060,21 +2011,7 @@ function AppContent(): React.ReactElement {
               )}
 
               <div className="relative min-h-0 flex-1">
-                {viewMode === 'board' && boardEnabled && boardVisible ? (
-                  <Suspense fallback={<div className="h-full w-full" />}>
-                    <BoardView
-                      workspaceId={activeWorkspaceId}
-                      board={boardState}
-                      onClose={closeBoard}
-                      onCreateTask={handleCreateBoardTask}
-                      onUpdateTask={updateBoardTask}
-                      onAddNote={addBoardNote}
-                      onDeleteBacklogTask={deleteBacklogBoardTask}
-                      onApproveReviewTask={approveReviewBoardTask}
-                      onRejectReviewTask={rejectReviewBoardTask}
-                    />
-                  </Suspense>
-                ) : activeWorkspaceType === 'grid' && viewMode === 'gridview' ? (
+                {activeWorkspaceType === 'grid' && viewMode === 'gridview' ? (
                   <Suspense fallback={<div className="h-full w-full" />}>
                     <GridView
                       key={activeWorkspaceId}
@@ -2155,6 +2092,17 @@ function AppContent(): React.ReactElement {
                 onGoToTerminal={goToWorkspaceTerminal}
                 onOpenSettings={openSettings}
                 agents={agentSettings}
+              />
+            </Suspense>
+          )}
+          {mainView === 'work' && (
+            <Suspense fallback={<div className="h-full w-full" />}>
+              <WorkScreen
+                api={window.electron.work}
+                workspaces={workspaceMetadata}
+                sessions={liveAgentSessions}
+                providers={enabledAgentProviders}
+                onOpenSession={openAgentsViewSession}
               />
             </Suspense>
           )}

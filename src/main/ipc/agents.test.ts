@@ -911,6 +911,91 @@ test('the session launcher creates sessions without IPC', async () => {
   await assert.rejects(() => launcher('nope'), /Invalid agent session input/)
 })
 
+test('internal callers can hook the launch, add folders and ask for a read-only session', async () => {
+  const { createAgentSessionLauncher } = loadAgentsIPC(new FakeIpcMain())
+  const calls: string[] = []
+  let launch: AgentsViewLaunchSpec | undefined
+  const launcher = createAgentSessionLauncher({
+    enabledProviders: async () => ['claude', 'codex'],
+    workspaceAgentConfig: async () => workspaceAgentConfig(),
+    createSession: async (target, spec) => {
+      calls.push(`launch ${target.tileId}`)
+      launch = spec
+    },
+  })
+
+  const result = await launcher({ workspaceId: 'workspace-a', provider: 'codex' }, {
+    beforeLaunch: (target) => calls.push(`before ${target.tileId} ${target.provider}`),
+    onLaunchFailed: () => calls.push('failed'),
+    addDirectories: ['C:\\other'],
+    readOnly: true,
+  })
+
+  assert.deepEqual(calls, [`before ${result.tileId} codex`, `launch ${result.tileId}`])
+  assert.deepEqual(launch?.addDirectories, ['C:\\other'])
+  assert.equal(launch?.readOnly, true)
+
+  await launcher({ workspaceId: 'workspace-a' })
+  assert.equal(launch?.readOnly, undefined)
+  assert.equal(launch?.addDirectories, undefined)
+})
+
+test('the renderer cannot pass launch options', async () => {
+  let launch: AgentsViewLaunchSpec | undefined
+  const ipcMain = registerBotSessionIPC(null, (spec) => { launch = spec })
+
+  await ipcMain.call('agents:sessions:create', new FakeWebContents(70), {
+    workspaceId: 'workspace-a',
+    readOnly: true,
+    addDirectories: ['C:\\other'],
+  }, { readOnly: true, addDirectories: ['C:\\other'] })
+
+  assert.equal(launch?.readOnly, undefined)
+  assert.equal(launch?.addDirectories, undefined)
+})
+
+test('a failed launch or beforeLaunch removes the new worktree and reports the failure', async () => {
+  for (const failing of ['beforeLaunch', 'launch'] as const) {
+    const { createAgentSessionLauncher } = loadAgentsIPC(new FakeIpcMain())
+    const failure = new Error(`${failing} failed`)
+    const removed: string[] = []
+    const failedTiles: string[] = []
+    let launches = 0
+    const launcher = createAgentSessionLauncher({
+      enabledProviders: async () => ['claude'],
+      workspaceAgentConfig: async () => workspaceAgentConfig(),
+      createSession: async () => {
+        launches += 1
+        throw failure
+      },
+      worktrees: {
+        resolveWorkspaceWorktreeRepositories: async () => [{ relativePath: '.', absolutePath: 'C:\\workspace' }],
+        listWorkspaceWorktrees: async () => [],
+        createAgentWorkspaceWorktrees: async () => ({
+          root: 'C:\\worktrees\\sample-workspace',
+          branch: 'yira/agent-12345678',
+          worktrees: [{ path: 'C:\\worktrees\\sample-workspace', repositoryPath: '.', baseSha: 'a'.repeat(40) }],
+        }),
+        removeAgentWorktreeIfClean: async ({ path }) => {
+          removed.push(path)
+          return 'removed'
+        },
+      },
+    })
+
+    await assert.rejects(
+      () => launcher({ workspaceId: 'workspace-a', worktree: true }, {
+        beforeLaunch: () => { if (failing === 'beforeLaunch') throw failure },
+        onLaunchFailed: (target) => failedTiles.push(target.tileId),
+      }),
+      (error: unknown) => error === failure,
+    )
+    assert.equal(launches, failing === 'launch' ? 1 : 0)
+    assert.deepEqual(removed, ['C:\\worktrees\\sample-workspace'])
+    assert.equal(failedTiles.length, 1)
+  }
+})
+
 test('rejects a bot session for an unknown bot', async () => {
   let launches = 0
   const ipcMain = registerBotSessionIPC(null, () => { launches += 1 })
