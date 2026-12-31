@@ -154,6 +154,15 @@ test('work_context gives a task what it needs', () => {
   assert.equal(text.includes('Docs'), false)
 })
 
+test('work_context says which skipped items the user dismissed', () => {
+  const data = snapshot()
+  data.notDone[0]!.dismissedAt = at
+  const text = formatWorkContext(data, session('implement', 'CLI-2'), workspaces)
+
+  assert.ok(text.includes('Export Reason: Out of scope Dismissed by the user: do not work on it or record it again.'))
+  assert.equal(text.includes('Resume when'), false)
+})
+
 test('work_context gives the design session the feedback, previous design and other workspaces', () => {
   const data = snapshot({
     status: 'changes-requested',

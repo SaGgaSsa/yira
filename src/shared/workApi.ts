@@ -5,6 +5,7 @@ import type {
   WorkDecision,
   WorkDecisionInput,
   WorkEvent,
+  WorkNotDone,
   WorkQuestion,
   WorkSessionOpenInput,
   WorkSnapshot,
@@ -34,6 +35,8 @@ export interface WorkActions {
   recordUserDecision(workId: string, input: WorkDecisionInput): Promise<WorkDecision>
   acceptDecision(decisionId: string): Promise<WorkDecision>
   replaceDecision(decisionId: string, input: WorkDecisionInput): Promise<WorkDecision>
+  dismissNotDone(notDoneId: string): Promise<WorkNotDone>
+  restoreNotDone(notDoneId: string): Promise<WorkNotDone>
   closeWork(workId: string): Promise<Work>
   discardWork(workId: string, reason: string): Promise<Work>
   openSession(input: WorkSessionOpenInput): Promise<AgentSessionCreateResult>
@@ -46,8 +49,8 @@ export type WorkActionName = keyof WorkActions
 export const WORK_ACTION_NAMES = [
   'snapshot', 'events', 'createWork', 'updateWork', 'startWork', 'resolveMissingWorkspace', 'approveDesign',
   'requestDesignChanges', 'createTask', 'recordTaskResult', 'resumeTask', 'discardTask', 'answerQuestion',
-  'recordUserDecision', 'acceptDecision', 'replaceDecision', 'closeWork', 'discardWork', 'openSession',
-  'deliverMessage',
+  'recordUserDecision', 'acceptDecision', 'replaceDecision', 'dismissNotDone', 'restoreNotDone', 'closeWork',
+  'discardWork', 'openSession', 'deliverMessage',
 ] as const satisfies readonly WorkActionName[]
 
 export interface WorkApi extends WorkActions {

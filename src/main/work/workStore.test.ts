@@ -402,6 +402,62 @@ test('keeps everything when the file is reopened', (t) => {
   assert.deepEqual(reopened.getSession('api', 'impl'), session)
 })
 
+test('dismisses and restores something left undone, even in a finished work', (t) => {
+  const { store, open } = setup(t)
+  const work = store.startWork(store.createWork(workInput({ flow: 'short', workspaceIds: ['api'] })).id)
+  const task = store.snapshot().tasks[0]!
+  const session = openSession(store, work.id, 'implement', 'impl', task)
+  const { id } = store.addNotDone(session, { what: 'Export', reason: 'Later', resumeWhen: 'v2' })
+  store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+  store.recordTaskResult(task.id, { passed: true, note: '' })
+  store.closeWork(work.id)
+  let notifications = 0
+  store.subscribe(() => { notifications += 1 })
+
+  const dismissed = store.dismissNotDone(id)
+  assert.ok(dismissed.dismissedAt)
+  assert.deepEqual(store.dismissNotDone(id), dismissed)
+  const [event] = store.events(work.id, 1)
+  assert.deepEqual(
+    [event!.type, event!.author, event!.detail, event!.taskId],
+    ['not-done-dismissed', 'user', 'Export', task.id],
+  )
+  assert.equal(notifications, 1)
+  store.close()
+
+  const reopened = open()
+  assert.deepEqual(reopened.snapshot().notDone, [dismissed])
+  const events = reopened.events(work.id).length
+  assert.equal(reopened.restoreNotDone(id).dismissedAt, undefined)
+  assert.equal(reopened.restoreNotDone(id).dismissedAt, undefined)
+  assert.equal(reopened.events(work.id).length, events + 1)
+  assert.equal(reopened.events(work.id, 1)[0]!.type, 'not-done-restored')
+  rejects(() => reopened.dismissNotDone('nope'), /Unknown not done entry: nope/)
+  rejects(() => reopened.restoreNotDone('nope'), /Unknown not done entry: nope/)
+})
+
+test('keeps what a version 1 database left undone, not dismissed', (t) => {
+  const { databasePath } = setup(t)
+  const oldPath = `${databasePath}.old`
+  const old = openWorkDatabase(oldPath, WORK_MIGRATIONS.slice(0, 1))
+  old.exec(`
+    INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
+    VALUES ('w', 'OLD', 'Old', 'Old', '[]', 'short', 'done', '{}', 'at', 'at');
+    INSERT INTO not_done (id, work_id, stage, what, reason, resume_when, author, created_at)
+    VALUES ('n', 'w', 'implement', 'Export', 'Later', 'v2', 'agent', 'at');
+  `)
+  old.close()
+
+  const store = createWorkStore({ databasePath: oldPath })
+  assert.deepEqual(store.snapshot().notDone, [{
+    id: 'n', workId: 'w', stage: 'implement', what: 'Export', reason: 'Later', resumeWhen: 'v2', author: 'agent',
+    createdAt: 'at',
+  }])
+  assert.ok(store.dismissNotDone('n').dismissedAt)
+  // Before the temporary folder is removed.
+  store.close()
+})
+
 test('rejects a database from a newer version without touching it', (t) => {
   const { store, open, databasePath } = setup(t)
   store.close()

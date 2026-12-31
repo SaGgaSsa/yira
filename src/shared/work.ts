@@ -139,6 +139,8 @@ export interface WorkNotDone {
   resumeWhen: string
   author: WorkAuthor
   createdAt: string
+  /** Set by the user: nobody has to take it up. It can be restored. */
+  dismissedAt?: string
 }
 
 /** An agent session Yira opened for a work or one of its tasks. */

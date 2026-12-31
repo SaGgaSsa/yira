@@ -101,6 +101,7 @@ function toNotDone(row: Row): WorkNotDone {
     resumeWhen: text(row.resume_when),
     author: text(row.author) as WorkAuthor,
     createdAt: text(row.created_at),
+    ...(row.dismissed_at === null ? {} : { dismissedAt: text(row.dismissed_at) }),
   }
 }
 
@@ -183,6 +184,12 @@ export function createWorkReader(database: DatabaseSync) {
       const row = typeof decisionId === 'string' ? one('SELECT * FROM decisions WHERE id = ?', decisionId) : undefined
       if (!row) throw new WorkError(`Unknown decision: ${decisionId}`)
       return toDecision(row)
+    },
+
+    requireNotDone(notDoneId: string): WorkNotDone {
+      const row = typeof notDoneId === 'string' ? one('SELECT * FROM not_done WHERE id = ?', notDoneId) : undefined
+      if (!row) throw new WorkError(`Unknown not done entry: ${notDoneId}`)
+      return toNotDone(row)
     },
 
     nextTaskNumber(workId: string): number {
@@ -348,7 +355,7 @@ export function createWorkWriter(
     return read.requireDecision(id)
   }
 
-  function insertNotDone(entry: Omit<WorkNotDone, 'id' | 'createdAt'>): WorkNotDone {
+  function insertNotDone(entry: Omit<WorkNotDone, 'id' | 'createdAt' | 'dismissedAt'>): WorkNotDone {
     const id = randomUUID()
     const createdAt = timestamp()
     run(

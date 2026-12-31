@@ -235,9 +235,10 @@ export function WorkDesignReview({ context, work }: {
               <li key={entry.id} className="border-t border-border py-2">
                 <h3 className="break-words text-base text-text-display">{entry.what}</h3>
                 <p className="break-words text-sm text-text-secondary">
+                  {entry.dismissedAt !== undefined && `${t('work.decisions.dismissed')} · `}
                   {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
                 </p>
-                <CreateWorkButton context={context} entry={entry} />
+                {entry.dismissedAt === undefined && <CreateWorkButton context={context} entry={entry} />}
               </li>
             ))}
           </ul>
