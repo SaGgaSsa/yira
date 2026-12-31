@@ -1,0 +1,85 @@
+import type { AgentProvider } from '@shared/types'
+import type {
+  Work,
+  WorkCreateInput,
+  WorkDecision,
+  WorkDecisionInput,
+  WorkDesignInput,
+  WorkEvent,
+  WorkEvidence,
+  WorkMessage,
+  WorkNotDone,
+  WorkNotDoneInput,
+  WorkQuestion,
+  WorkQuestionInput,
+  WorkSession,
+  WorkSnapshot,
+  WorkStage,
+  WorkTask,
+  WorkTaskCreateInput,
+  WorkUpdateInput,
+} from '@shared/work'
+
+/** Expected failure with a message the user or the agent can act on. */
+export class WorkError extends Error {
+  readonly name = 'WorkError'
+}
+
+export interface WorkSessionInput {
+  tileId: string
+  workspaceId: string
+  provider: AgentProvider
+  workId: string
+  taskId?: string
+  stage: WorkStage
+}
+
+/**
+ * Local registry of works. Every call is synchronous, validates its input and runs in one
+ * transaction; a rejected call throws WorkError and changes nothing. Each change adds an event.
+ */
+export interface WorkStore {
+  snapshot(): WorkSnapshot
+  /** Newest first. */
+  events(workId: string, limit?: number): WorkEvent[]
+  /** Called after each committed change. Returns the unsubscribe function. */
+  subscribe(listener: () => void): () => void
+  close(): void
+
+  // User actions
+  createWork(input: WorkCreateInput): Work
+  updateWork(workId: string, patch: WorkUpdateInput): Work
+  startWork(workId: string): Work
+  resolveMissingWorkspace(workId: string, workspaceId: string, resolution: 'added' | 'left-out'): Work
+  approveDesign(workId: string): Work
+  requestDesignChanges(workId: string, feedback: string): Work
+  createTask(input: WorkTaskCreateInput): WorkTask
+  recordTaskResult(taskId: string, result: { passed: boolean; note: string }): WorkTask
+  /** Clears the failed rounds of a stopped task. */
+  resumeTask(taskId: string): WorkTask
+  discardTask(taskId: string, reason: string, resumeWhen: string): WorkTask
+  answerQuestion(questionId: string, answer: string): WorkQuestion
+  recordUserDecision(workId: string, input: WorkDecisionInput): WorkDecision
+  acceptDecision(decisionId: string): WorkDecision
+  /** Records the user's decision in place of this one and returns the new decision. */
+  replaceDecision(decisionId: string, input: WorkDecisionInput): WorkDecision
+  closeWork(workId: string): Work
+  discardWork(workId: string, reason: string): Work
+
+  // Sessions
+  /** Null when Yira did not open this session for a work, or that work is finished. */
+  getSession(workspaceId: string, tileId: string): WorkSession | null
+  registerSession(input: WorkSessionInput): WorkSession
+  removeSession(workspaceId: string, tileId: string): void
+  pendingMessages(): WorkMessage[]
+  markMessageDelivered(messageId: string): void
+
+  // Agent actions; the session says which work, task and stage they belong to
+  addQuestion(session: WorkSession, input: WorkQuestionInput): WorkQuestion
+  /** The session waits for a question another one already asked in the same work. */
+  joinQuestion(session: WorkSession, questionId: string): WorkQuestion
+  addDecision(session: WorkSession, input: WorkDecisionInput): WorkDecision
+  addNotDone(session: WorkSession, input: WorkNotDoneInput): WorkNotDone
+  submitDesign(session: WorkSession, input: WorkDesignInput): Work
+  submitTask(session: WorkSession, input: { evidence: WorkEvidence[]; decisions: 'recorded' | 'none' }): WorkTask
+}

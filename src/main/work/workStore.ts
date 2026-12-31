@@ -1,0 +1,620 @@
+import { randomUUID } from 'node:crypto'
+import { AGENT_PROVIDERS } from '@shared/types'
+import {
+  isTaskFinished,
+  isTaskStopped,
+  nextTaskStage,
+  openQuestionsOf,
+  WORK_LIMITS,
+  workStageOf,
+  type Work,
+  type WorkDesign,
+  type WorkSession,
+  type WorkStage,
+  type WorkTask,
+} from '@shared/work'
+import { WorkError, type WorkStore } from './workStoreContract'
+import {
+  criteriaList,
+  decisionFields,
+  designTasks,
+  evidenceList,
+  isActive,
+  keyBase,
+  missingWorkspaceList,
+  optionalText,
+  record,
+  requireActive,
+  requiredText,
+  requireNotDiscarded,
+  requirePhase,
+  requireSessionStage,
+  textList,
+  workspaceList,
+} from './workStoreInput'
+import { createWorkReader, createWorkWriter } from './workStoreRows'
+import { openWorkDatabase } from './workStoreSchema'
+
+export interface WorkStoreOptions {
+  databasePath: string
+  now?: () => Date
+}
+
+export function createWorkStore({ databasePath, now = () => new Date() }: WorkStoreOptions): WorkStore {
+  const database = openWorkDatabase(databasePath)
+  const read = createWorkReader(database)
+  const listeners = new Set<() => void>()
+
+  const timestamp = (): string => now().toISOString()
+  const write = createWorkWriter(database, read, timestamp)
+  const { run, addEvent, saveWorkspaces, saveWork, saveTask, insertTask, insertDecision, insertNotDone, queueMessage, discardMessages, moveMessages, rememberAsker } = write
+
+  function mutate<T>(action: () => T): T {
+    database.exec('BEGIN IMMEDIATE')
+    const before = write.eventCount()
+    let result: T
+    try {
+      result = action()
+      database.exec('COMMIT')
+    } catch (error) {
+      database.exec('ROLLBACK')
+      throw error
+    }
+    // Calls that had nothing to change record no event and stay silent.
+    if (write.eventCount() !== before) {
+      for (const listener of [...listeners]) {
+        try {
+          listener()
+        } catch (error) {
+          console.error('Work store listener failed', error)
+        }
+      }
+    }
+    return result
+  }
+
+  function queueFailure(task: WorkTask): void {
+    const round = [...task.rounds].reverse().find((candidate) => !candidate.passed)
+    if (!round) return
+    queueMessage(
+      task.workId,
+      read.lastTaskSession(task.id, 'implement'),
+      `Yira: ${task.id} did not pass the ${round.stage}.\n\n${round.note}\n\nFix it and submit the task again with task_submit.`,
+    )
+  }
+
+  /** Work and task behind an agent session, checked against the current state. */
+  function sessionContext(session: WorkSession): { work: Work; task?: WorkTask } {
+    const work = requireActive(read.requireWork(session.workId))
+    if (session.taskId === undefined) return { work }
+    const task = read.requireTask(session.taskId)
+    if (task.workId !== work.id) throw new WorkError(`The task ${task.id} does not belong to the work ${work.key}.`)
+    return { work, task }
+  }
+
+  const openDesignQuestions = (workId: string): string[] =>
+    read.questionsOf(workId)
+      .filter((question) => question.stage === 'design' && question.answer === undefined)
+      .map((question) => question.id)
+
+  const questionNumberOf = (questionId: string): number => Number(questionId.slice(1))
+
+  return {
+    snapshot: () => read.snapshot(),
+
+    events(workId, limit) {
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+        throw new WorkError('limit must be a positive whole number.')
+      }
+      return read.events(workId, limit ?? -1)
+    },
+
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+
+    close() {
+      listeners.clear()
+      database.close()
+    },
+
+    createWork: (input) => mutate(() => {
+      const title = requiredText(input.title, 'title', WORK_LIMITS.title)
+      const objective = requiredText(input.objective, 'objective')
+      const criteria = textList(input.criteria, 'criteria')
+      const workspaceIds = workspaceList(input.workspaceIds)
+      if (input.flow !== 'full' && input.flow !== 'short') throw new WorkError("flow must be 'full' or 'short'.")
+
+      const base = keyBase(title)
+      let key = base
+      for (let suffix = 2; database.prepare('SELECT 1 FROM works WHERE work_key = ?').get(key); suffix += 1) {
+        key = `${base}${suffix}`
+      }
+
+      const id = randomUUID()
+      const at = timestamp()
+      const design: WorkDesign = { status: 'pending', summary: '', contract: '', tasks: [], missingWorkspaces: [] }
+      run(
+        `INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'define', ?, ?, ?)`,
+        id, key, title, objective, JSON.stringify(criteria), input.flow, JSON.stringify(design), at, at,
+      )
+      saveWorkspaces(id, workspaceIds)
+      addEvent(id, 'work-created', 'user', `${key} ${title}`)
+      return read.requireWork(id)
+    }),
+
+    updateWork: (workId, patch) => mutate(() => {
+      const work = requireActive(read.requireWork(workId))
+      const changesDefinition = patch.title !== undefined || patch.objective !== undefined
+        || patch.criteria !== undefined
+      if (changesDefinition && work.phase !== 'define' && work.phase !== 'design') {
+        throw new WorkError('Title, objective and criteria can only change while defining or designing the work.')
+      }
+      if (patch.title !== undefined) work.title = requiredText(patch.title, 'title', WORK_LIMITS.title)
+      if (patch.objective !== undefined) work.objective = requiredText(patch.objective, 'objective')
+      if (patch.criteria !== undefined) {
+        work.criteria = work.phase === 'define' ? textList(patch.criteria, 'criteria') : criteriaList(patch.criteria)
+      }
+      if (patch.workspaceIds !== undefined) {
+        const workspaceIds = workspaceList(patch.workspaceIds)
+        const tasks = read.tasksOf(work.id)
+        for (const removed of work.workspaceIds.filter((id) => !workspaceIds.includes(id))) {
+          const used = tasks.some((task) => task.workspaceId === removed)
+            || work.design.tasks.some((task) => task.workspaceId === removed)
+          if (used) throw new WorkError(`Cannot remove the workspace ${removed}: it has tasks.`)
+        }
+        work.workspaceIds = workspaceIds
+      }
+      addEvent(work.id, 'work-updated', 'user', Object.keys(patch).join(', '))
+      return saveWork(work)
+    }),
+
+    startWork: (workId) => mutate(() => {
+      const work = requirePhase(read.requireWork(workId), 'define', 'start the work')
+      if (work.criteria.length === 0) throw new WorkError('Add at least one acceptance criterion before starting.')
+      if (work.flow === 'full') {
+        work.phase = 'design'
+      } else {
+        work.phase = 'tasks'
+        for (const workspaceId of work.workspaceIds) {
+          insertTask(work, {
+            workspaceId,
+            title: work.title,
+            description: work.objective,
+            criteria: work.criteria,
+            dependsOn: [],
+          })
+        }
+      }
+      addEvent(work.id, 'work-started', 'user', work.flow)
+      return saveWork(work)
+    }),
+
+    resolveMissingWorkspace: (workId, workspaceId, resolution) => mutate(() => {
+      const work = requirePhase(read.requireWork(workId), 'design', 'resolve a missing workspace')
+      if (resolution !== 'added' && resolution !== 'left-out') {
+        throw new WorkError("resolution must be 'added' or 'left-out'.")
+      }
+      const missing = work.design.missingWorkspaces.find((candidate) => candidate.workspaceId === workspaceId)
+      if (!missing) throw new WorkError(`The design did not ask for the workspace ${workspaceId}.`)
+      if (missing.resolution) throw new WorkError(`The workspace ${workspaceId} is already resolved.`)
+      missing.resolution = resolution
+      if (resolution === 'added' && !work.workspaceIds.includes(workspaceId)) {
+        work.workspaceIds = workspaceList([...work.workspaceIds, workspaceId])
+      }
+      const what = resolution === 'added'
+        ? `Add the workspace ${workspaceId} to the work`
+        : `Leave the workspace ${workspaceId} out of the work`
+      insertDecision({
+        workId: work.id, stage: 'design', what, why: missing.reason, ifWrong: '', author: 'user', state: 'accepted',
+      })
+      addEvent(work.id, 'workspace-resolved', 'user', what)
+      return saveWork(work)
+    }),
+
+    approveDesign: (workId) => mutate(() => {
+      const work = requirePhase(read.requireWork(workId), 'design', 'approve the design')
+      if (work.design.status !== 'submitted') throw new WorkError('There is no submitted design to approve.')
+      const open = openDesignQuestions(work.id)
+      if (open.length > 0) throw new WorkError(`Answer ${open.join(', ')} before approving the design.`)
+      if (work.design.missingWorkspaces.some((missing) => !missing.resolution)) {
+        throw new WorkError('Resolve the missing workspaces before approving the design.')
+      }
+      const outside = work.design.tasks.find((task) => !work.workspaceIds.includes(task.workspaceId))
+      if (outside) {
+        throw new WorkError(
+          `The design has tasks in the workspace ${outside.workspaceId}, which was left out. Request design changes.`,
+        )
+      }
+      // Ids are consecutive, so dependencies can be translated before the tasks exist.
+      const first = read.nextTaskNumber(work.id)
+      for (const task of work.design.tasks) {
+        insertTask(work, {
+          workspaceId: task.workspaceId,
+          title: task.title,
+          description: task.description,
+          criteria: task.criteria,
+          dependsOn: task.dependsOn.map((number) => `${work.key}-${first + number - 1}`),
+        })
+      }
+      work.phase = 'tasks'
+      work.design.status = 'approved'
+      work.design.approvedAt = timestamp()
+      run(
+        "UPDATE decisions SET state = 'accepted' WHERE work_id = ? AND stage = 'design' AND state = 'to-review'",
+        work.id,
+      )
+      addEvent(work.id, 'design-approved', 'user', `${work.design.tasks.length} tasks`)
+      return saveWork(work)
+    }),
+
+    requestDesignChanges: (workId, feedback) => mutate(() => {
+      const work = requirePhase(read.requireWork(workId), 'design', 'request design changes')
+      if (work.design.status !== 'submitted') throw new WorkError('There is no submitted design to change.')
+      work.design.status = 'changes-requested'
+      work.design.feedback = requiredText(feedback, 'feedback')
+      queueMessage(
+        work.id,
+        read.lastDesignSession(work.id),
+        `Yira: the user asked for changes to the design of ${work.key}.\n\n${work.design.feedback}\n\nUpdate the design and submit it again.`,
+      )
+      addEvent(work.id, 'design-changes-requested', 'user', work.design.feedback)
+      return saveWork(work)
+    }),
+
+    createTask: (input) => mutate(() => {
+      const work = requirePhase(read.requireWork(input.workId), 'tasks', 'create a task')
+      const workspaceId = requiredText(input.workspaceId, 'workspaceId')
+      if (!work.workspaceIds.includes(workspaceId)) {
+        throw new WorkError(`The workspace ${workspaceId} is not part of the work.`)
+      }
+      const dependsOn = [...new Set(textList(input.dependsOn, 'dependsOn'))]
+      const tasks = read.tasksOf(work.id)
+      for (const id of dependsOn) {
+        const dependency = tasks.find((task) => task.id === id)
+        if (!dependency) throw new WorkError(`The work ${work.key} has no task ${id} to depend on.`)
+        if (dependency.stage === 'discarded') throw new WorkError(`The task ${id} was discarded.`)
+      }
+      const task = insertTask(work, {
+        workspaceId,
+        title: requiredText(input.title, 'title', WORK_LIMITS.title),
+        description: optionalText(input.description, 'description', WORK_LIMITS.longText),
+        criteria: criteriaList(input.criteria),
+        dependsOn,
+      })
+      saveWork(work)
+      return task
+    }),
+
+    recordTaskResult: (taskId, result) => mutate(() => {
+      const task = read.requireTask(taskId)
+      const work = requireActive(read.requireWork(task.workId))
+      const stage = task.stage
+      if (stage !== 'test' && stage !== 'review') {
+        throw new WorkError(`The task ${task.id} is in ${stage}, not waiting for a test or review.`)
+      }
+      if (typeof result?.passed !== 'boolean') throw new WorkError('passed must be true or false.')
+      const note = result.passed ? optionalText(result.note, 'note') : requiredText(result.note, 'note')
+      task.rounds.push({ stage, passed: result.passed, note, at: timestamp() })
+      if (result.passed) {
+        task.stage = nextTaskStage(stage, work.flow)
+        task.failedRounds = 0
+      } else {
+        task.stage = 'implement'
+        task.failedRounds += 1
+        task.evidence = []
+        // A stopped task hears about it only when the user resumes it.
+        if (!isTaskStopped(task)) queueFailure(task)
+      }
+      addEvent(work.id, result.passed ? 'task-passed' : 'task-failed', 'user', `${task.id} ${stage}`, task.id)
+      return saveTask(task)
+    }),
+
+    resumeTask: (taskId) => mutate(() => {
+      const task = read.requireTask(taskId)
+      requireActive(read.requireWork(task.workId))
+      if (!isTaskStopped(task)) throw new WorkError(`The task ${task.id} is not stopped.`)
+      task.failedRounds = 0
+      queueFailure(task)
+      addEvent(task.workId, 'task-resumed', 'user', task.id, task.id)
+      return saveTask(task)
+    }),
+
+    discardTask: (taskId, reason, resumeWhen) => mutate(() => {
+      const task = read.requireTask(taskId)
+      const work = requireActive(read.requireWork(task.workId))
+      if (isTaskFinished(task)) throw new WorkError(`The task ${task.id} is already ${task.stage}.`)
+      insertNotDone({
+        workId: work.id,
+        taskId: task.id,
+        stage: task.stage as WorkStage,
+        what: `${task.id} ${task.title}`,
+        reason: requiredText(reason, 'reason'),
+        resumeWhen: requiredText(resumeWhen, 'resumeWhen'),
+        author: 'user',
+      })
+      for (const question of openQuestionsOf(task.id, read.questionsOf(work.id))) {
+        if (question.taskIds.length > 1) continue
+        run(
+          "UPDATE questions SET answer = 'Discarded', answered_at = ? WHERE number = ?",
+          timestamp(), questionNumberOf(question.id),
+        )
+        addEvent(work.id, 'question-closed', 'user', question.id, task.id)
+      }
+      task.stage = 'discarded'
+      discardMessages(work.id, task.id)
+      addEvent(work.id, 'task-discarded', 'user', task.id, task.id)
+      return saveTask(task)
+    }),
+
+    answerQuestion: (questionId, answer) => mutate(() => {
+      const question = read.requireQuestion(questionId)
+      const work = requireActive(read.requireWork(question.workId))
+      if (question.answer !== undefined) throw new WorkError(`The question ${question.id} is already answered.`)
+      const reply = requiredText(answer, 'answer')
+      const number = questionNumberOf(question.id)
+      run('UPDATE questions SET answer = ?, answered_at = ? WHERE number = ?', reply, timestamp(), number)
+      insertDecision({
+        workId: work.id,
+        ...(question.taskIds.length === 1 ? { taskId: question.taskIds[0] } : {}),
+        stage: question.stage,
+        what: `${question.text}\nAnswer: ${reply}`,
+        why: '',
+        ifWrong: '',
+        author: 'user',
+        state: 'accepted',
+      })
+      const message = `Yira: the user answered ${question.id}.\n\nQuestion: ${question.text}\nAnswer: ${reply}\n\nContinue with the work that was waiting for it.`
+      for (const target of read.answerTargets(work.id, number)) queueMessage(work.id, target, message, number)
+      addEvent(work.id, 'question-answered', 'user', `${question.id}: ${reply}`)
+      return read.requireQuestion(question.id)
+    }),
+
+    recordUserDecision: (workId, input) => mutate(() => {
+      const work = requireActive(read.requireWork(workId))
+      const decision = insertDecision({
+        workId: work.id,
+        stage: workStageOf(work, read.tasksOf(work.id)),
+        ...decisionFields(input, 'user'),
+        author: 'user',
+        state: 'accepted',
+      })
+      addEvent(work.id, 'decision-recorded', 'user', decision.what)
+      return decision
+    }),
+
+    acceptDecision: (decisionId) => mutate(() => {
+      const decision = read.requireDecision(decisionId)
+      if (decision.state !== 'to-review') throw new WorkError(`The decision is already ${decision.state}.`)
+      run("UPDATE decisions SET state = 'accepted' WHERE id = ?", decision.id)
+      addEvent(decision.workId, 'decision-accepted', 'user', decision.what, decision.taskId)
+      return read.requireDecision(decision.id)
+    }),
+
+    replaceDecision: (decisionId, input) => mutate(() => {
+      const previous = read.requireDecision(decisionId)
+      if (previous.state === 'replaced') throw new WorkError('The decision was already replaced.')
+      const decision = insertDecision({
+        workId: previous.workId,
+        ...(previous.taskId === undefined ? {} : { taskId: previous.taskId }),
+        stage: previous.stage,
+        ...decisionFields(input, 'user'),
+        author: 'user',
+        state: 'accepted',
+      })
+      run("UPDATE decisions SET state = 'replaced', replaced_by = ? WHERE id = ?", decision.id, previous.id)
+
+      let target: WorkSession | null = null
+      if (previous.taskId !== undefined) {
+        if (!isTaskFinished(read.requireTask(previous.taskId))) target = read.lastTaskSession(previous.taskId)
+      } else if (previous.stage === 'design') {
+        target = read.lastDesignSession(previous.workId)
+      }
+      if (isActive(read.requireWork(previous.workId))) {
+        queueMessage(
+          previous.workId,
+          target,
+          `Yira: the user replaced a decision.\n\nBefore: ${previous.what}\nNow: ${decision.what}\nWhy: ${decision.why}\n\nApply the new decision to your work.`,
+        )
+      }
+      addEvent(previous.workId, 'decision-replaced', 'user', decision.what, previous.taskId)
+      return decision
+    }),
+
+    closeWork: (workId) => mutate(() => {
+      const work = requirePhase(read.requireWork(workId), 'tasks', 'close the work')
+      const tasks = read.tasksOf(work.id)
+      if (tasks.length === 0) throw new WorkError('The work has no tasks to close.')
+      const unfinished = tasks.filter((task) => !isTaskFinished(task))
+      if (unfinished.length > 0) {
+        throw new WorkError(`Finish or discard these tasks first: ${unfinished.map((task) => task.id).join(', ')}.`)
+      }
+      const open = read.questionsOf(work.id).filter((question) => question.answer === undefined)
+      if (open.length > 0) {
+        throw new WorkError(`Answer these questions first: ${open.map((question) => question.id).join(', ')}.`)
+      }
+      work.phase = 'done'
+      discardMessages(work.id)
+      addEvent(work.id, 'work-closed', 'user', work.key)
+      return saveWork(work)
+    }),
+
+    discardWork: (workId, reason) => mutate(() => {
+      const work = requireActive(read.requireWork(workId))
+      work.discardReason = requiredText(reason, 'reason')
+      work.phase = 'discarded'
+      discardMessages(work.id)
+      addEvent(work.id, 'work-discarded', 'user', work.discardReason)
+      return saveWork(work)
+    }),
+
+    getSession(workspaceId, tileId) {
+      const session = read.session(workspaceId, tileId)
+      return session && isActive(read.requireWork(session.workId)) ? session : null
+    },
+
+    registerSession: (input) => mutate(() => {
+      const tileId = requiredText(input.tileId, 'tileId')
+      const workspaceId = requiredText(input.workspaceId, 'workspaceId')
+      if (!AGENT_PROVIDERS.includes(input.provider)) throw new WorkError(`Unknown provider: ${input.provider}`)
+      const work = requireActive(read.requireWork(input.workId))
+      const { stage, taskId } = input
+
+      const task = taskId === undefined ? undefined : read.requireTask(taskId)
+      requireSessionStage(work, stage, workspaceId, task, read.tasksOf(work.id))
+
+      run('DELETE FROM sessions WHERE workspace_id = ? AND tile_id = ?', workspaceId, tileId)
+      run(
+        `INSERT INTO sessions (workspace_id, tile_id, provider, work_id, task_id, stage, opened_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        workspaceId, tileId, input.provider, work.id, taskId ?? null, stage, timestamp(),
+      )
+      moveMessages({ workspaceId, tileId, taskId, stage }, work.id)
+      addEvent(work.id, 'session-opened', 'user', stage, taskId)
+      return read.session(workspaceId, tileId)!
+    }),
+
+    removeSession: (workspaceId, tileId) => mutate(() => {
+      const session = read.session(workspaceId, tileId)
+      if (!session) return
+      run('DELETE FROM sessions WHERE workspace_id = ? AND tile_id = ?', workspaceId, tileId)
+      addEvent(session.workId, 'session-removed', 'user', session.stage, session.taskId)
+    }),
+
+    pendingMessages: () => read.pendingMessages(),
+
+    markMessageDelivered: (messageId) => mutate(() => {
+      const row = database.prepare('SELECT work_id, task_id, delivered_at, discarded_at FROM messages WHERE id = ?')
+        .get(messageId)
+      if (!row) throw new WorkError(`Unknown message: ${messageId}`)
+      if (row.delivered_at !== null || row.discarded_at !== null) return
+      run('UPDATE messages SET delivered_at = ? WHERE id = ?', timestamp(), messageId)
+      addEvent(
+        String(row.work_id), 'message-delivered', 'user', messageId,
+        row.task_id === null ? undefined : String(row.task_id),
+      )
+    }),
+
+    addQuestion: (session, input) => mutate(() => {
+      const { work, task } = sessionContext(session)
+      requireNotDiscarded(task)
+      const questionText = requiredText(input.text, 'text')
+      const options = textList(input.options, 'options', WORK_LIMITS.options)
+      const recommended = optionalText(input.recommended, 'recommended')
+      if (recommended && !options.includes(recommended)) {
+        throw new WorkError('recommended must be one of the options.')
+      }
+      const result = run(
+        `INSERT INTO questions (work_id, stage, text, context, options, recommended, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        work.id, session.stage, questionText, optionalText(input.context, 'context', WORK_LIMITS.longText),
+        JSON.stringify(options), recommended || null, timestamp(),
+      )
+      const number = Number(result.lastInsertRowid)
+      rememberAsker(number, session)
+      addEvent(work.id, 'question-asked', 'agent', `P${number}: ${questionText}`, session.taskId)
+      return read.requireQuestion(`P${number}`)
+    }),
+
+    joinQuestion: (session, questionId) => mutate(() => {
+      const { work, task } = sessionContext(session)
+      requireNotDiscarded(task)
+      const question = read.requireQuestion(questionId)
+      if (question.workId !== work.id) throw new WorkError(`The question ${question.id} belongs to another work.`)
+      if (question.answer !== undefined) {
+        throw new WorkError(`The question ${question.id} is already answered: ${question.answer}`)
+      }
+      rememberAsker(questionNumberOf(question.id), session)
+      addEvent(work.id, 'question-joined', 'agent', question.id, session.taskId)
+      return read.requireQuestion(question.id)
+    }),
+
+    addDecision: (session, input) => mutate(() => {
+      const { work } = sessionContext(session)
+      const decision = insertDecision({
+        workId: work.id,
+        ...(session.taskId === undefined ? {} : { taskId: session.taskId }),
+        stage: session.stage,
+        ...decisionFields(input, 'agent'),
+        author: 'agent',
+        state: 'to-review',
+      })
+      addEvent(work.id, 'decision-added', 'agent', decision.what, session.taskId)
+      return decision
+    }),
+
+    addNotDone: (session, input) => mutate(() => {
+      const { work } = sessionContext(session)
+      const fields = record(input, 'input')
+      return insertNotDone({
+        workId: work.id,
+        ...(session.taskId === undefined ? {} : { taskId: session.taskId }),
+        stage: session.stage,
+        what: requiredText(fields.what, 'what'),
+        reason: requiredText(fields.reason, 'reason'),
+        resumeWhen: requiredText(fields.resumeWhen, 'resumeWhen'),
+        author: 'agent',
+      })
+    }),
+
+    submitDesign: (session, input) => mutate(() => {
+      const { work } = sessionContext(session)
+      if (session.stage !== 'design') throw new WorkError('Only a design session can submit the design.')
+      requirePhase(work, 'design', 'submit the design')
+      if (work.design.status === 'approved') throw new WorkError('The design is already approved.')
+      const open = openDesignQuestions(work.id)
+      if (open.length > 0) throw new WorkError(`Wait for the answer to ${open.join(', ')} before submitting.`)
+      const summary = requiredText(input.summary, 'summary', WORK_LIMITS.longText)
+      const contract = optionalText(input.contract, 'contract', WORK_LIMITS.longText)
+
+      const missingWorkspaces = missingWorkspaceList(input.missingWorkspaces, work)
+      const missingIds = missingWorkspaces.map((missing) => missing.workspaceId)
+      work.design = {
+        status: 'submitted',
+        summary,
+        contract,
+        tasks: designTasks(input.tasks, new Set([...work.workspaceIds, ...missingIds])),
+        missingWorkspaces,
+        submittedAt: timestamp(),
+      }
+      addEvent(work.id, 'design-submitted', 'agent', `${work.design.tasks.length} tasks`)
+      return saveWork(work)
+    }),
+
+    submitTask: (session, input) => mutate(() => {
+      const { work, task } = sessionContext(session)
+      if (session.stage !== 'implement' || !task) {
+        throw new WorkError('Only the session implementing a task can submit it.')
+      }
+      if (task.stage !== 'implement') throw new WorkError(`The task ${task.id} is in ${task.stage}, not in implement.`)
+      if (isTaskStopped(task)) {
+        throw new WorkError(`The task ${task.id} is stopped after failed rounds. Wait for the user to resume it.`)
+      }
+      const open = openQuestionsOf(task.id, read.questionsOf(work.id))
+      if (open.length > 0) {
+        throw new WorkError(`Wait for the answer to ${open.map((question) => question.id).join(', ')} before submitting.`)
+      }
+      const evidence = evidenceList(input.evidence)
+      const covered = new Set(evidence.map((item) => item.criterion.toLowerCase()))
+      const missing = task.criteria.filter((criterion) => !covered.has(criterion.trim().toLowerCase()))
+      if (missing.length > 0) {
+        throw new WorkError(`Add evidence for these criteria, quoting each one: ${missing.join(' | ')}`)
+      }
+      if (input.decisions !== 'recorded' && input.decisions !== 'none') {
+        throw new WorkError("decisions must be 'recorded' or 'none'.")
+      }
+      const recorded = database.prepare("SELECT 1 FROM decisions WHERE task_id = ? AND author = 'agent'").get(task.id)
+      if (input.decisions === 'recorded' && !recorded) {
+        throw new WorkError("No decision is recorded for this task. Record them first or say 'none'.")
+      }
+      task.evidence = evidence
+      task.stage = nextTaskStage(task.stage, work.flow)
+      addEvent(work.id, 'task-submitted', 'agent', task.id, task.id)
+      return saveTask(task)
+    }),
+  }
+}

@@ -1,0 +1,563 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test, { type TestContext } from 'node:test'
+
+import type { WorkCreateInput, WorkDesignInput, WorkDesignTask, WorkSession, WorkStage } from '@shared/work'
+import { createWorkStore } from './workStore'
+import { WorkError, type WorkStore } from './workStoreContract'
+import { openWorkDatabase, WORK_MIGRATIONS } from './workStoreSchema'
+
+function setup(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'yira-work-store-'))
+  const databasePath = join(root, 'nested', 'work.db')
+  let tick = 0
+  const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++))
+  const stores: WorkStore[] = []
+  const open = () => {
+    const store = createWorkStore({ databasePath, now })
+    stores.push(store)
+    return store
+  }
+  t.after(() => {
+    for (const store of stores) {
+      try {
+        store.close()
+      } catch {
+        // Already closed by the test.
+      }
+    }
+    rmSync(root, { recursive: true, force: true })
+  })
+  return { databasePath, open, store: open() }
+}
+
+function workInput(overrides: Partial<WorkCreateInput> = {}): WorkCreateInput {
+  return {
+    title: 'La nueva gestión de clientes',
+    objective: 'Manage clients',
+    criteria: ['Clients can be listed'],
+    workspaceIds: ['api', 'web'],
+    flow: 'full',
+    ...overrides,
+  }
+}
+
+function designTask(number: number, overrides: Partial<WorkDesignTask> = {}): WorkDesignTask {
+  return {
+    number,
+    workspaceId: 'api',
+    title: `Task ${number}`,
+    description: '',
+    criteria: [`Criterion ${number}`],
+    dependsOn: [],
+    ...overrides,
+  }
+}
+
+function design(overrides: Partial<WorkDesignInput> = {}): WorkDesignInput {
+  return {
+    summary: 'Add an endpoint and a screen',
+    contract: 'GET /clients',
+    tasks: [designTask(1)],
+    missingWorkspaces: [],
+    ...overrides,
+  }
+}
+
+function openSession(
+  store: WorkStore,
+  workId: string,
+  stage: WorkStage,
+  tileId: string,
+  task?: { id: string; workspaceId: string },
+): WorkSession {
+  return store.registerSession({
+    tileId,
+    workspaceId: task?.workspaceId ?? 'general',
+    provider: 'claude',
+    workId,
+    ...(task ? { taskId: task.id } : {}),
+    stage,
+  })
+}
+
+/** A full-flow work already in design, with its design session. */
+function inDesign(store: WorkStore, overrides: Partial<WorkCreateInput> = {}) {
+  const work = store.startWork(store.createWork(workInput(overrides)).id)
+  return { work, session: openSession(store, work.id, 'design', 'design-tile') }
+}
+
+/** A full-flow work with approved tasks. */
+function withTasks(store: WorkStore, tasks: WorkDesignTask[] = [designTask(1)]) {
+  const { work, session } = inDesign(store)
+  store.submitDesign(session, design({ tasks }))
+  store.approveDesign(work.id)
+  return { work: store.snapshot().works.find((item) => item.id === work.id)!, tasks: store.snapshot().tasks }
+}
+
+const evidenceFor = (criteria: string[]) => criteria.map((criterion) => ({ criterion, evidence: 'ran the test' }))
+
+function rejects(action: () => unknown, pattern: RegExp): void {
+  assert.throws(action, (error) => error instanceof WorkError && pattern.test(error.message))
+}
+
+test('runs a full-flow work from definition to close', (t) => {
+  const { store } = setup(t)
+  const created = store.createWork(workInput())
+  assert.equal(created.key, 'NUE')
+  assert.equal(created.phase, 'define')
+  assert.equal(created.design.status, 'pending')
+
+  const work = store.startWork(created.id)
+  assert.equal(work.phase, 'design')
+  const designer = openSession(store, work.id, 'design', 'design-tile')
+  store.addDecision(designer, { what: 'Use REST', why: 'It is there', ifWrong: 'Rewrite the client' })
+  store.submitDesign(designer, design({
+    tasks: [designTask(2, { workspaceId: 'web', dependsOn: [1] }), designTask(1)],
+  }))
+  assert.equal(store.approveDesign(work.id).phase, 'tasks')
+
+  const [first, second] = store.snapshot().tasks
+  assert.equal(first!.id, 'NUE-1')
+  assert.deepEqual(second!.dependsOn, ['NUE-1'])
+  assert.equal(store.snapshot().decisions[0]!.state, 'accepted')
+  rejects(() => openSession(store, work.id, 'implement', 'web-tile', second), /waits for NUE-1/)
+
+  for (const task of [first!, second!]) {
+    const session = openSession(store, work.id, 'implement', `impl-${task.id}`, task)
+    const submitted = store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+    assert.equal(submitted.stage, 'test')
+    assert.equal(store.recordTaskResult(task.id, { passed: true, note: '' }).stage, 'review')
+    assert.equal(store.recordTaskResult(task.id, { passed: true, note: 'fine' }).stage, 'done')
+  }
+
+  assert.equal(store.closeWork(work.id).phase, 'done')
+  assert.equal(store.getSession('general', 'design-tile'), null)
+  assert.equal(store.events(work.id, 1)[0]!.type, 'work-closed')
+  assert.equal(store.events(work.id).at(-1)!.type, 'work-created')
+  rejects(() => store.discardWork(work.id, 'late'), /can no longer change/)
+})
+
+test('runs a short-flow work with one task per workspace', (t) => {
+  const { store } = setup(t)
+  const work = store.startWork(store.createWork(workInput({ title: 'Fix the CLI', flow: 'short' })).id)
+  assert.equal(work.phase, 'tasks')
+  const tasks = store.snapshot().tasks
+  assert.deepEqual(tasks.map((task) => [task.id, task.workspaceId]), [['FIX-1', 'api'], ['FIX-2', 'web']])
+  assert.deepEqual(tasks[0]!.criteria, work.criteria)
+
+  const extra = store.createTask({
+    workId: work.id, workspaceId: 'api', title: 'Docs', description: '', criteria: ['Written'], dependsOn: ['FIX-1'],
+  })
+  assert.equal(extra.id, 'FIX-3')
+  store.discardTask(extra.id, 'Not needed', 'When asked')
+  assert.equal(store.snapshot().notDone[0]!.author, 'user')
+
+  for (const task of tasks) {
+    const session = openSession(store, work.id, 'implement', `impl-${task.id}`, task)
+    store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+    rejects(() => store.closeWork(work.id), /Finish or discard/)
+    assert.equal(store.recordTaskResult(task.id, { passed: true, note: '' }).stage, 'done')
+  }
+  assert.equal(store.closeWork(work.id).phase, 'done')
+})
+
+test('keeps keys unique across works, including discarded ones', (t) => {
+  const { store } = setup(t)
+  const first = store.createWork(workInput({ title: 'CLI' }))
+  store.discardWork(first.id, 'duplicate')
+  assert.equal(store.createWork(workInput({ title: 'Client sync' })).key, 'CLI2')
+  assert.equal(store.createWork(workInput({ title: 'Cli again' })).key, 'CLI3')
+  assert.equal(store.createWork(workInput({ title: 'el 42' })).key, 'WRK')
+})
+
+test('rejects invalid input without changing or notifying anything', (t) => {
+  const { store } = setup(t)
+  const work = store.createWork(workInput({ criteria: [] }))
+  let notifications = 0
+  const unsubscribe = store.subscribe(() => {
+    notifications += 1
+  })
+  const before = store.snapshot()
+  const events = store.events(work.id)
+
+  rejects(() => store.createWork(workInput({ title: '  ' })), /title is required/)
+  rejects(() => store.createWork(workInput({ title: 'x'.repeat(141) })), /too long/)
+  rejects(() => store.createWork(workInput({ objective: 'a\u0007b' })), /control characters/)
+  rejects(() => store.createWork(workInput({ workspaceIds: [] })), /at least one workspace/)
+  rejects(() => store.createWork(workInput({ workspaceIds: ['api', 'api'] })), /twice/)
+  rejects(() => store.createWork(workInput({ criteria: Array(21).fill('c') })), /too many/)
+  rejects(() => store.startWork(work.id), /criterion/)
+  // Fails after the title was already accepted, inside the transaction.
+  rejects(() => store.updateWork(work.id, { title: 'Other', workspaceIds: [] }), /at least one workspace/)
+
+  assert.deepEqual(store.snapshot(), before)
+  assert.deepEqual(store.events(work.id), events)
+  assert.equal(notifications, 0)
+
+  store.updateWork(work.id, { criteria: ['one'] })
+  assert.equal(notifications, 1)
+  store.removeSession('api', 'unknown')
+  assert.equal(notifications, 1)
+  unsubscribe()
+  store.startWork(work.id)
+  assert.equal(notifications, 1)
+})
+
+test('a listener that throws does not break the change', (t) => {
+  const { store } = setup(t)
+  t.mock.method(console, 'error', () => {})
+  let reached = false
+  store.subscribe(() => {
+    throw new Error('boom')
+  })
+  store.subscribe(() => {
+    reached = true
+  })
+  store.createWork(workInput())
+  assert.equal(reached, true)
+  assert.equal(store.snapshot().works.length, 1)
+})
+
+test('validates the design: cycles, numbering, workspaces and dependencies', (t) => {
+  const { store } = setup(t)
+  const { session } = inDesign(store)
+  rejects(() => store.submitDesign(session, design({
+    tasks: [designTask(1, { dependsOn: [2] }), designTask(2, { dependsOn: [1] })],
+  })), /cycle/)
+  rejects(() => store.submitDesign(session, design({ tasks: [designTask(1, { dependsOn: [1] })] })), /cycle/)
+  rejects(() => store.submitDesign(session, design({ tasks: [designTask(2)] })), /without gaps/)
+  rejects(() => store.submitDesign(session, design({ tasks: [designTask(1, { dependsOn: [5] })] })), /does not exist/)
+  rejects(() => store.submitDesign(session, design({ tasks: [designTask(1, { workspaceId: 'ops' })] })), /not part/)
+  rejects(() => store.submitDesign(session, design({ tasks: [designTask(1, { criteria: [] })] })), /criterion/)
+  rejects(() => store.submitDesign(session, design({ tasks: [] })), /at least one task/)
+  rejects(() => store.submitDesign(session, design({
+    missingWorkspaces: [{ workspaceId: 'api', reason: 'no' }],
+  })), /already part/)
+  assert.equal(store.snapshot().works[0]!.design.status, 'pending')
+})
+
+test('handles missing workspaces and requested changes', (t) => {
+  const { store } = setup(t)
+  const { work, session } = inDesign(store)
+  const submission = design({
+    tasks: [designTask(1), designTask(2, { workspaceId: 'ops' })],
+    missingWorkspaces: [{ workspaceId: 'ops', reason: 'Deploys live there' }, { workspaceId: 'docs', reason: 'Docs' }],
+  })
+  store.submitDesign(session, submission)
+  rejects(() => store.approveDesign(work.id), /Resolve the missing/)
+  store.resolveMissingWorkspace(work.id, 'ops', 'left-out')
+  assert.deepEqual(store.resolveMissingWorkspace(work.id, 'docs', 'added').workspaceIds, ['api', 'web', 'docs'])
+  rejects(() => store.approveDesign(work.id), /left out/)
+
+  const changed = store.requestDesignChanges(work.id, 'Do it without ops')
+  assert.equal(changed.design.status, 'changes-requested')
+  const [message] = store.pendingMessages()
+  assert.equal(message!.tileId, 'design-tile')
+  assert.match(message!.text, /Do it without ops/)
+
+  const again = store.submitDesign(session, submission)
+  assert.deepEqual(again.design.missingWorkspaces.map((missing) => missing.resolution), ['left-out', 'added'])
+  assert.equal(again.design.feedback, undefined)
+  store.submitDesign(session, design())
+  assert.equal(store.approveDesign(work.id).phase, 'tasks')
+
+  const decisions = store.snapshot().decisions
+  assert.equal(decisions.length, 2)
+  assert.ok(decisions.every((decision) => decision.author === 'user' && decision.state === 'accepted'))
+  rejects(() => store.updateWork(work.id, { title: 'late' }), /only change while defining/)
+  rejects(() => store.updateWork(work.id, { workspaceIds: ['web'] }), /it has tasks/)
+  assert.deepEqual(store.updateWork(work.id, { workspaceIds: ['api'] }).workspaceIds, ['api'])
+})
+
+test('one answer serves every session waiting on a shared question', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store, [designTask(1), designTask(2, { workspaceId: 'web' })])
+  const [first, second] = tasks
+  const one = openSession(store, work.id, 'implement', 'one', first)
+  const two = openSession(store, work.id, 'implement', 'two', second)
+
+  rejects(() => store.addQuestion(one, { text: 'Which?', context: '', options: ['A'], recommended: 'B' }), /one of the options/)
+  rejects(() => store.addQuestion(one, { text: 'Which?', context: '', options: Array(7).fill('A') }), /too many/)
+  const question = store.addQuestion(one, { text: 'Which id?', context: '', options: ['int', 'uuid'], recommended: 'uuid' })
+  assert.equal(question.id, 'P1')
+  assert.deepEqual(store.joinQuestion(two, question.id).taskIds, [first!.id, second!.id])
+  rejects(() => store.submitTask(two, { evidence: evidenceFor(second!.criteria), decisions: 'none' }), /P1/)
+
+  assert.equal(store.answerQuestion('P1', 'uuid').answer, 'uuid')
+  rejects(() => store.answerQuestion('P1', 'int'), /already answered/)
+  rejects(() => store.joinQuestion(two, 'P1'), /already answered/)
+
+  const messages = store.pendingMessages()
+  assert.deepEqual(messages.map((message) => message.tileId), ['one', 'two'])
+  assert.equal(
+    messages[0]!.text,
+    'Yira: the user answered P1.\n\nQuestion: Which id?\nAnswer: uuid\n\nContinue with the work that was waiting for it.',
+  )
+  const answered = store.snapshot().decisions.filter((decision) => decision.what.includes('Which id?'))
+  assert.equal(answered.length, 1)
+  assert.equal(answered[0]!.why, '')
+
+  store.markMessageDelivered(messages[0]!.id)
+  assert.deepEqual(store.pendingMessages().map((message) => message.tileId), ['two'])
+})
+
+test('rejects a submission for each reason', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store, [designTask(1, { criteria: ['Lists clients', 'Has tests'] })])
+  const task = tasks[0]!
+  const session = openSession(store, work.id, 'implement', 'impl', task)
+  const full = evidenceFor(task.criteria)
+
+  rejects(() => store.submitTask(session, { evidence: full.slice(0, 1), decisions: 'none' }), /Has tests/)
+  rejects(() => store.submitTask(session, { evidence: full, decisions: 'recorded' }), /No decision is recorded/)
+  rejects(() => store.submitTask({ ...session, stage: 'test' }, { evidence: full, decisions: 'none' }), /implementing/)
+  rejects(() => store.addDecision(session, { what: 'x', why: 'y' }), /ifWrong/)
+  store.addQuestion(session, { text: 'Sure?', context: '', options: [] })
+  rejects(() => store.submitTask(session, { evidence: full, decisions: 'none' }), /P1/)
+  store.answerQuestion('P1', 'yes')
+  store.addDecision(session, { what: 'Cache it', why: 'Speed', ifWrong: 'Stale data' })
+
+  const submitted = store.submitTask(session, {
+    evidence: [{ criterion: '  lists CLIENTS ', evidence: 'ok' }, full[1]!],
+    decisions: 'recorded',
+  })
+  assert.equal(submitted.stage, 'test')
+  rejects(() => store.submitTask(session, { evidence: full, decisions: 'none' }), /not in implement/)
+})
+
+test('stops a task after two failed rounds until the user resumes it', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store)
+  const task = tasks[0]!
+  const session = openSession(store, work.id, 'implement', 'impl', task)
+  const submit = () => store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+
+  submit()
+  rejects(() => store.recordTaskResult(task.id, { passed: false, note: '' }), /note is required/)
+  const first = store.recordTaskResult(task.id, { passed: false, note: 'Empty list crashes' })
+  assert.deepEqual([first.stage, first.failedRounds, first.evidence.length], ['implement', 1, 0])
+  const [message] = store.pendingMessages()
+  assert.equal(
+    message!.text,
+    `Yira: ${task.id} did not pass the test.\n\nEmpty list crashes\n\nFix it and submit the task again with task_submit.`,
+  )
+  store.markMessageDelivered(message!.id)
+
+  submit()
+  const second = store.recordTaskResult(task.id, { passed: false, note: 'Still crashes' })
+  assert.equal(second.failedRounds, 2)
+  assert.equal(second.rounds.length, 2)
+  assert.deepEqual(store.pendingMessages(), [])
+  rejects(submit, /stopped/)
+  rejects(() => openSession(store, work.id, 'implement', 'other', task), /stopped/)
+
+  assert.equal(store.resumeTask(task.id).failedRounds, 0)
+  assert.match(store.pendingMessages()[0]!.text, /Still crashes/)
+  rejects(() => store.resumeTask(task.id), /not stopped/)
+})
+
+test('replaces decisions and closes the questions of a discarded task', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store)
+  const task = tasks[0]!
+  const session = openSession(store, work.id, 'implement', 'impl', task)
+  const decision = store.addDecision(session, { what: 'Use int ids', why: 'Simple', ifWrong: 'Migration' })
+
+  const replacement = store.replaceDecision(decision.id, { what: 'Use uuid', why: 'Merging' })
+  assert.deepEqual([replacement.taskId, replacement.stage, replacement.author], [task.id, 'implement', 'user'])
+  const old = store.snapshot().decisions.find((item) => item.id === decision.id)!
+  assert.deepEqual([old.state, old.replacedBy], ['replaced', replacement.id])
+  assert.match(store.pendingMessages()[0]!.text, /Use uuid/)
+  rejects(() => store.replaceDecision(decision.id, { what: 'x', why: 'y' }), /already replaced/)
+  rejects(() => store.acceptDecision(replacement.id), /already accepted/)
+
+  store.addQuestion(session, { text: 'Paginate?', context: '', options: [] })
+  const decisions = store.snapshot().decisions.length
+  store.discardTask(task.id, 'Out of scope', 'Next release')
+  assert.equal(store.snapshot().questions[0]!.answer, 'Discarded')
+  assert.equal(store.snapshot().decisions.length, decisions)
+  // The replacement was still undelivered, so discarding the task drops it.
+  assert.deepEqual(store.pendingMessages(), [])
+  rejects(() => store.addQuestion(session, { text: 'More?', context: '', options: [] }), /discarded/)
+})
+
+test('keeps everything when the file is reopened', (t) => {
+  const { store, open } = setup(t)
+  const { work, tasks } = withTasks(store)
+  const session = openSession(store, work.id, 'implement', 'impl', tasks[0])
+  store.addQuestion(session, { text: 'Which?', context: 'ctx', options: ['A', 'B'], recommended: 'A' })
+  store.addNotDone(session, { what: 'Export', reason: 'Later', resumeWhen: 'v2' })
+  store.answerQuestion('P1', 'A')
+  const snapshot = store.snapshot()
+  const events = store.events(work.id)
+  store.close()
+
+  const reopened = open()
+  assert.deepEqual(reopened.snapshot(), snapshot)
+  assert.deepEqual(reopened.events(work.id), events)
+  assert.deepEqual(reopened.getSession('api', 'impl'), session)
+})
+
+test('rejects a database from a newer version without touching it', (t) => {
+  const { store, open, databasePath } = setup(t)
+  store.close()
+  const raw = new DatabaseSync(databasePath)
+  raw.exec('PRAGMA journal_mode = DELETE')
+  raw.exec('PRAGMA user_version = 99')
+  raw.close()
+
+  rejects(open, /newer version/)
+  const check = new DatabaseSync(databasePath)
+  assert.equal(check.prepare('PRAGMA journal_mode').get()!.journal_mode, 'delete')
+  assert.equal(check.prepare('PRAGMA user_version').get()!.user_version, 99)
+  check.close()
+})
+
+test('copies the database before migrating it and keeps an earlier copy', (t) => {
+  const { store, databasePath } = setup(t)
+  store.createWork(workInput())
+  store.close()
+  const backupPath = `${databasePath}.v${WORK_MIGRATIONS.length}.bak`
+  assert.equal(existsSync(backupPath), false)
+
+  openWorkDatabase(databasePath, [...WORK_MIGRATIONS, 'CREATE TABLE extra (id TEXT)']).close()
+  const backup = new DatabaseSync(backupPath)
+  assert.equal(backup.prepare('SELECT COUNT(*) AS count FROM works').get()!.count, 1)
+  assert.equal(backup.prepare('PRAGMA user_version').get()!.user_version, WORK_MIGRATIONS.length)
+  backup.close()
+
+  const raw = new DatabaseSync(databasePath)
+  raw.exec(`PRAGMA user_version = ${WORK_MIGRATIONS.length}; DROP TABLE extra; DELETE FROM events`)
+  raw.exec('DELETE FROM work_workspaces; DELETE FROM works')
+  raw.close()
+  openWorkDatabase(databasePath, [...WORK_MIGRATIONS, 'CREATE TABLE extra (id TEXT)']).close()
+  const kept = new DatabaseSync(backupPath)
+  assert.equal(kept.prepare('SELECT COUNT(*) AS count FROM works').get()!.count, 1)
+  kept.close()
+})
+
+test('sends an answer to the session that now holds the task or the design', (t) => {
+  const { store } = setup(t)
+  const { work, session } = inDesign(store)
+  store.addQuestion(session, { text: 'Which style?', context: '', options: [] })
+  openSession(store, work.id, 'design', 'design-again')
+  store.answerQuestion('P1', 'REST')
+  assert.deepEqual(store.pendingMessages().map((message) => message.tileId), ['design-again'])
+
+  store.submitDesign(session, design())
+  store.approveDesign(work.id)
+  const task = store.snapshot().tasks[0]!
+  const first = openSession(store, work.id, 'implement', 'first', task)
+  const second = openSession(store, work.id, 'implement', 'second', task)
+  store.addQuestion(first, { text: 'Which id?', context: '', options: [] })
+  store.joinQuestion(second, 'P2')
+  openSession(store, work.id, 'implement', 'third', task)
+  store.answerQuestion('P2', 'uuid')
+  const answers = store.pendingMessages().filter((message) => message.questionId === 'P2')
+  assert.deepEqual(answers.map((message) => message.tileId), ['third'])
+})
+
+test('moves what is still owed to a new session of the same task and stage', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store, [designTask(1), designTask(2)])
+  const [first, second] = tasks
+  const one = openSession(store, work.id, 'implement', 'one', first)
+  const other = openSession(store, work.id, 'implement', 'other', second)
+  store.addQuestion(one, { text: 'Which id?', context: '', options: [] })
+  store.addQuestion(other, { text: 'Which port?', context: '', options: [] })
+  store.answerQuestion('P1', 'uuid')
+  store.answerQuestion('P2', '80')
+
+  openSession(store, work.id, 'implement', 'one-again', first)
+  assert.deepEqual(
+    store.pendingMessages().map((message) => [message.questionId, message.tileId]),
+    [['P1', 'one-again'], ['P2', 'other']],
+  )
+  assert.equal(store.pendingMessages()[0]!.deliveredAt, undefined)
+})
+
+test('delivers one answer once when both earlier sessions were removed', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store)
+  const task = tasks[0]!
+  const first = openSession(store, work.id, 'implement', 'first', task)
+  const second = openSession(store, work.id, 'implement', 'second', task)
+  store.addQuestion(first, { text: 'Which id?', context: '', options: [] })
+  store.joinQuestion(second, 'P1')
+  store.removeSession('api', 'first')
+  store.removeSession('api', 'second')
+  store.answerQuestion('P1', 'uuid')
+  assert.equal(store.pendingMessages().length, 2)
+
+  openSession(store, work.id, 'implement', 'third', task)
+  assert.deepEqual(store.pendingMessages().map((message) => message.tileId), ['third'])
+})
+
+test('discards the pending messages of a discarded task', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store, [designTask(1), designTask(2)])
+  const [first, second] = tasks
+  const one = openSession(store, work.id, 'implement', 'one', first)
+  const two = openSession(store, work.id, 'implement', 'two', second)
+  store.addDecision(one, { what: 'Use int ids', why: 'Simple', ifWrong: 'Migration' })
+  store.replaceDecision(store.snapshot().decisions[0]!.id, { what: 'Use uuid', why: 'Merging' })
+  store.addQuestion(one, { text: 'Shared?', context: '', options: [] })
+  store.joinQuestion(two, 'P1')
+  const [message] = store.pendingMessages()
+
+  store.discardTask(first!.id, 'Out of scope', 'Later')
+  assert.deepEqual(store.pendingMessages(), [])
+  assert.deepEqual(store.snapshot().messages, [])
+  store.markMessageDelivered(message!.id)
+  assert.deepEqual(store.snapshot().messages, [])
+
+  // Answered afterwards, a shared question no longer reaches the discarded task.
+  store.answerQuestion('P1', 'yes')
+  assert.deepEqual(store.pendingMessages().map((item) => item.tileId), ['two'])
+})
+
+test('discards the pending messages of a finished or discarded work', (t) => {
+  const { store } = setup(t)
+  const discarded = inDesign(store)
+  store.addQuestion(discarded.session, { text: 'Which?', context: '', options: [] })
+  store.answerQuestion('P1', 'A')
+  store.discardWork(discarded.work.id, 'Cancelled')
+
+  const closed = store.startWork(store.createWork(workInput({ flow: 'short', workspaceIds: ['api'] })).id)
+  const task = store.snapshot().tasks[0]!
+  const session = openSession(store, closed.id, 'implement', 'impl', task)
+  store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+  store.recordTaskResult(task.id, { passed: false, note: 'Broken' })
+  store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+  store.recordTaskResult(task.id, { passed: true, note: '' })
+  assert.equal(store.pendingMessages().length, 1)
+  store.closeWork(closed.id)
+
+  assert.deepEqual(store.pendingMessages(), [])
+  assert.deepEqual(store.snapshot().messages, [])
+})
+
+test('keeps at least one criterion once the work left definition', (t) => {
+  const { store } = setup(t)
+  const work = store.createWork(workInput())
+  assert.deepEqual(store.updateWork(work.id, { criteria: [] }).criteria, [])
+  store.updateWork(work.id, { criteria: ['one'] })
+  store.startWork(work.id)
+  rejects(() => store.updateWork(work.id, { criteria: [] }), /at least one acceptance criterion/)
+  assert.deepEqual(store.snapshot().works[0]!.criteria, ['one'])
+})
+
+test('does not approve a design with open design questions', (t) => {
+  const { store } = setup(t)
+  const { work, session } = inDesign(store)
+  store.submitDesign(session, design())
+  store.addQuestion(session, { text: 'Which style?', context: '', options: [] })
+  rejects(() => store.approveDesign(work.id), /Answer P1 before approving/)
+  assert.deepEqual(store.snapshot().tasks, [])
+  store.answerQuestion('P1', 'REST')
+  assert.equal(store.approveDesign(work.id).phase, 'tasks')
+})
