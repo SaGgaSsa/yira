@@ -75,13 +75,13 @@ function TaskNode({ context, work, node, selected, dimmed, onSelect }: {
       aria-label={`${t('work.progress.nodeLabel', { id: task.id, title: task.title, status: statusText })}${depends}`}
       data-work-node={task.id}
       className={`absolute flex flex-col gap-1 overflow-hidden rounded-lg bg-bg-tertiary px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent ${
-        selected ? 'border-2 border-text-display' : `border ${BORDER[status.tone]}`
+        selected ? 'border-2 border-accent' : `border ${BORDER[status.tone]}`
       } ${dimmed ? 'opacity-40' : ''}`}
       style={place(node)}
       onClick={onSelect}
     >
       <span className="flex items-center justify-between gap-2">
-        <span className="truncate font-mono text-xs text-text-secondary">{task.id}</span>
+        <span className="truncate tabular-nums text-xs text-text-secondary">{task.id}</span>
         <Segments work={work} task={task} status={status} />
       </span>
       <span className="line-clamp-2 break-words text-sm font-semibold leading-tight text-text-display">{task.title}</span>
@@ -100,7 +100,7 @@ function Edges({ edges, chain, width, height }: {
   const isLit = (edge: GraphEdge) => !chain || (chain.has(edge.from) && chain.has(edge.to))
   const markers = [
     ['plain', 'var(--text-secondary)'],
-    ['strong', 'var(--text-display)'],
+    ['strong', 'var(--accent)'],
     ['question', 'var(--warning)'],
   ] as const
 
@@ -128,7 +128,7 @@ function Edges({ edges, chain, width, height }: {
             strokeDasharray={edge.question ? '4 4' : undefined}
             opacity={!lit ? 0.2 : edge.finished && !strong ? 0.4 : 1}
             markerEnd={`url(#${id}-${marker})`}
-            style={{ stroke: edge.question ? 'var(--warning)' : strong ? 'var(--text-display)' : 'var(--text-secondary)' }}
+            style={{ stroke: edge.question ? 'var(--warning)' : strong ? 'var(--accent)' : 'var(--text-secondary)' }}
           />
         )
       })}
@@ -184,10 +184,10 @@ export function WorkProgress({ context, work, header }: {
         setSelectedId(null)
       }}
     >
-      <div className="shrink-0 border-b border-border px-6 py-4">{header}</div>
+      {header}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @3xl:flex-row @3xl:overflow-hidden">
         <div className="flex h-[440px] min-w-0 shrink-0 flex-col @3xl:h-auto @3xl:flex-1 @3xl:shrink">
-          <div role="group" aria-label={t('work.progress.graphLabel')} className="min-h-0 flex-1 overflow-auto p-3">
+          <div role="group" aria-label={t('work.progress.graphLabel')} className="min-h-0 flex-1 overflow-auto px-6 py-3">
             <div className="relative" style={{ width: graph.width, height: graph.height }}>
               {graph.lanes.map((lane) => {
                 const name = lane.workspaceId === null ? t('work.progress.you') : context.workspaceName(lane.workspaceId)
@@ -212,7 +212,7 @@ export function WorkProgress({ context, work, header }: {
                   style={place(item)}
                 >
                   <span className="flex justify-between gap-2 text-xs text-warning">
-                    <span className="font-mono">{item.id}</span>
+                    <span className="tabular-nums">{item.id}</span>
                     <span className="truncate">{t('work.progress.needsAnswer')}</span>
                   </span>
                   <span className="line-clamp-2 break-words text-sm leading-tight text-text-display">{item.question.text}</span>

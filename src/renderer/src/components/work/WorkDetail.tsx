@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { WORK_STAGES, type Work, type WorkStage, type WorkTaskStage } from '@shared/work'
 import { taskStatus } from '@/utils/workView'
 import { CreateWorkButton, DecisionActions } from './entries'
-import { BackButton, WorkPageLayout, WorkspaceChip, type WorkViewContext } from './shared'
+import { SegmentedControl } from '../settings/controls'
+import { WorkPageHeader, WorkPageLayout, WorkspaceChip, type WorkViewContext } from './shared'
 import { WorkDetailAside } from './WorkDetailAside'
 import { WorkProgress } from './WorkProgress'
 import { WorkTaskForm } from './WorkTaskForm'
@@ -127,62 +128,56 @@ export function WorkDetail({ context, work }: { context: WorkViewContext; work: 
   }
 
   const header = (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <BackButton onClick={context.openList} />
-        {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
-        {work.phase === 'done' && <span className="text-xs text-success">{t('work.list.closed')}</span>}
-        {view === 'progress' && (
-          <span className="ml-auto flex items-center gap-3 text-xs text-text-secondary">
-            {[
-              isPassed('define') && 'work.progress.defined',
-              isPassed('design') && work.flow === 'full' && 'work.progress.designApproved',
-            ].map((label) => label && (
-              <span key={label} className="flex items-center gap-1">
-                <Check size={12} className="text-success" aria-hidden="true" />
-                {t(label)}
-              </span>
-            ))}
-          </span>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="min-w-0 break-words text-xl font-semibold text-text-display">{work.title}</h1>
-        {tasks.length > 0 && (
-          <div role="group" aria-label={t('work.progress.viewLabel')} className="flex gap-1 rounded-xl border border-border-visible p-1">
-            {(['stages', 'progress'] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={view === option}
-                className={`rounded-lg px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-accent ${
-                  view === option ? 'bg-text-primary text-text-inverse' : 'text-text-primary'
-                }`}
-                onClick={() => chooseView(option)}
-              >
-                {t(`work.progress.${option}`)}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      {work.phase === 'discarded' && (
-        <p className="text-sm text-text-secondary">
-          {t('work.list.discardedBecause', { reason: work.discardReason ?? '' })}
-        </p>
+    <WorkPageHeader
+      onBack={context.openList}
+      title={work.title}
+      details={(
+        <>
+          {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
+          {work.phase === 'done' && <span className="text-xs text-success">{t('work.list.closed')}</span>}
+          {work.phase === 'discarded' && (
+            <span className="min-w-0 break-words text-xs text-text-secondary">
+              {t('work.list.discardedBecause', { reason: work.discardReason ?? '' })}
+            </span>
+          )}
+        </>
       )}
-    </div>
+    >
+      {view === 'progress' && (
+        <span className="flex items-center gap-3 text-xs text-text-secondary">
+          {[
+            isPassed('define') && 'work.progress.defined',
+            isPassed('design') && work.flow === 'full' && 'work.progress.designApproved',
+          ].map((label) => label && (
+            <span key={label} className="flex items-center gap-1">
+              <Check size={12} className="text-success" aria-hidden="true" />
+              {t(label)}
+            </span>
+          ))}
+        </span>
+      )}
+      {tasks.length > 0 && (
+        <SegmentedControl
+          ariaLabel={t('work.progress.viewLabel')}
+          value={view}
+          options={[
+            { value: 'stages', label: t('work.progress.stages') },
+            { value: 'progress', label: t('work.progress.progress') },
+          ]}
+          onChange={chooseView}
+        />
+      )}
+    </WorkPageHeader>
   )
 
   if (view === 'progress') return <WorkProgress context={context} work={work} header={header} />
 
   return (
     <WorkPageLayout
+      header={header}
       asideLabel={t('work.detail.actions')}
       aside={<WorkDetailAside context={context} work={work} onAddTask={() => setAddingTask(true)} />}
     >
-      {header}
-
       {addingTask && work.phase === 'tasks' && (
         <WorkTaskForm context={context} work={work} onClose={() => setAddingTask(false)} />
       )}
@@ -197,13 +192,13 @@ export function WorkDetail({ context, work }: { context: WorkViewContext; work: 
             ? waits ? 'text-warning' : 'text-accent'
             : passed ? 'text-text-display' : 'text-text-secondary'
           return (
-            <li key={stage} className="flex flex-col gap-2 border-t border-border py-3 @4xl:flex-row @4xl:gap-4" data-work-stage={stage}>
+            <li key={stage} className="flex flex-col gap-2 border-t border-border py-3 first:border-t-0 first:pt-0 @4xl:flex-row @4xl:gap-4" data-work-stage={stage}>
               <div className="flex gap-3 @4xl:w-48 @4xl:shrink-0">
-                <span className="w-4 shrink-0 pt-0.5 font-mono text-xs text-text-secondary">
+                <span className="w-4 shrink-0 pt-0.5 tabular-nums text-xs text-text-secondary">
                   {passed ? <Check size={14} className="text-success" aria-hidden="true" /> : index + 1}
                 </span>
                 <div className="min-w-0">
-                  <h2 className={`text-base font-semibold ${color}`}>{t(`work.stages.${stage}`)}</h2>
+                  <h2 className={`text-sm font-semibold ${color}`}>{t(`work.stages.${stage}`)}</h2>
                   {!skipped && <p className="text-xs text-text-secondary">{t(`work.detail.${ACTORS[stage]}`)}</p>}
                 </div>
               </div>

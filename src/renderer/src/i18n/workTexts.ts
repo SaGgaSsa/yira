@@ -11,7 +11,7 @@ export const workTexts = {
   workFilter: 'Filter by work',
   stageFilter: 'Filter by stage',
   newWork: 'New work',
-  backToWorks: '← Works',
+  backToWorks: 'Back to works',
   dismissError: 'Dismiss error',
   loading: 'Loading works…',
   emptyBody: 'A work is something you want to achieve, split into stages and tasks across your workspaces.',
