@@ -125,6 +125,18 @@ export function TopBar({
   const focusActive = !overlayOpen && viewMode === 'fullview'
   const FocusIcon = readingMode ? RectangleVertical : Columns2
   const workButton = workEnabled && <WorkButton api={workApi} sessions={workspaceSwitcher.sessions} active={workOpen} onClick={onToggleWork} />
+  const sidebarButton = (
+    <button
+      className="inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display disabled:cursor-not-allowed disabled:opacity-40"
+      onClick={onToggleSidebar}
+      // The settings menu takes the place of the sidebar and is always shown.
+      disabled={settingsOpen}
+      title={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
+      aria-label={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
+    >
+      <PanelLeft size={14} />
+    </button>
+  )
   const settingsButton = (
     <button
       className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
@@ -143,26 +155,20 @@ export function TopBar({
 
   return (
     <header className="window-titlebar nd-panel relative flex shrink-0 items-center border-x-0 border-t-0">
-      {/* Work spans workspaces, so it and Settings stay reachable before any is open. */}
+      {/* These do not depend on a workspace, so they stay reachable before any is open. */}
       {!hasWorkspace && (
         <>
-          {workButton}
+          <div className="flex items-center gap-1">
+            {sidebarButton}
+            {workButton}
+          </div>
           <div className="ml-auto flex items-center">{settingsButton}</div>
         </>
       )}
       {hasWorkspace && (
         <>
           <div className="flex max-w-[calc(50%-16rem)] items-center gap-1 overflow-hidden">
-            <button
-              className="inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display disabled:cursor-not-allowed disabled:opacity-40"
-              onClick={onToggleSidebar}
-              // The settings menu takes the place of the sidebar and is always shown.
-              disabled={settingsOpen}
-              title={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
-              aria-label={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
-            >
-              <PanelLeft size={14} />
-            </button>
+            {sidebarButton}
             <button
               className={`relative inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md transition-colors ${
                 activityOpen
