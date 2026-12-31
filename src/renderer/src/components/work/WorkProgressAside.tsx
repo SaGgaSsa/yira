@@ -1,4 +1,5 @@
 import React from 'react'
+import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { isTaskFinished, openQuestionsOf, pendingDependencies, workStageOf, type Work } from '@shared/work'
 import type { GraphNode, WorkGraph } from '@/utils/workGraph'
@@ -69,7 +70,7 @@ function Summary({ context, work, graph }: {
             if (count === 0 && !always) return null
             return (
               <li key={key} className="flex items-baseline gap-3 text-sm text-text-primary">
-                <span className={`w-5 font-mono ${count > 0 ? tone : 'text-text-secondary'}`}>{count}</span>
+                <span className={`w-5 tabular-nums ${count > 0 ? tone : 'text-text-secondary'}`}>{count}</span>
                 {t(`work.progress.counts.${key}`)}
               </li>
             )
@@ -79,7 +80,7 @@ function Summary({ context, work, graph }: {
       {path.length >= 2 && (
         <section className={sectionClass}>
           <h2 className="text-sm font-semibold text-text-display">{t('work.progress.longest')}</h2>
-          <p className="break-words font-mono text-xs text-text-primary">{path.join(' → ')}</p>
+          <p className="break-words tabular-nums text-xs text-text-primary">{path.join(' → ')}</p>
           <p className="text-xs text-text-secondary">{t('work.progress.longestHint')}</p>
         </section>
       )}
@@ -118,12 +119,14 @@ function Selected({ context, work, graph, node, onClear }: {
     <>
       <section className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-text-secondary">{task.id}</span>
+          <span className="tabular-nums text-xs text-text-secondary">{task.id}</span>
           <WorkspaceChip name={context.workspaceName(task.workspaceId)} />
           <span className="flex-1" />
-          <button type="button" className={workButtonClass.link} onClick={onClear}>{t('work.progress.clear')}</button>
+          <button type="button" className={workButtonClass.icon} aria-label={t('work.progress.clear')} title={t('work.progress.clear')} onClick={onClear}>
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
-        <h2 className="break-words text-base font-semibold text-text-display">{task.title}</h2>
+        <h2 className="break-words text-sm font-semibold text-text-display">{task.title}</h2>
         <p className={`text-xs ${workToneClass[status.tone]}`}>
           {t(`work.status.${status.key}`, { count: status.count, tasks: status.tasks })}
         </p>
@@ -138,7 +141,7 @@ function Selected({ context, work, graph, node, onClear }: {
           return (
             <div key={needed.id}>
               <p className="break-words text-sm text-text-primary">
-                <span className="font-mono text-xs">{needed.id}</span> {needed.task.title}
+                <span className="tabular-nums text-xs">{needed.id}</span> {needed.task.title}
               </p>
               <p className={`text-xs ${workToneClass[state.tone]}`}>
                 {t(`work.status.${state.key}`, { count: state.count, tasks: state.tasks })}
@@ -159,7 +162,7 @@ function Selected({ context, work, graph, node, onClear }: {
         {unlocks.map((next) => (
           <div key={next.id}>
             <p className="break-words text-sm text-text-primary">
-              <span className="font-mono text-xs">{next.id}</span> {next.task.title}
+              <span className="tabular-nums text-xs">{next.id}</span> {next.task.title}
             </p>
             <p className="text-xs text-text-secondary">{context.workspaceName(next.task.workspaceId)}</p>
           </div>

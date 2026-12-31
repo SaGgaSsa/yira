@@ -82,11 +82,11 @@ export function TaskActions({ context, work, task }: {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-2">
       {session && (
         <button
           type="button"
-          className={workButtonClass.link}
+          className={workButtonClass.secondary}
           onClick={() => context.onOpenSession(session.record.workspaceId, session.record.tileId)}
         >
           {t('work.session.goTo')}
@@ -125,7 +125,7 @@ export function TaskActions({ context, work, task }: {
           {t('work.task.resume')}
         </button>
       )}
-      <button type="button" className={workButtonClass.link} disabled={busy} onClick={() => { void discard() }}>
+      <button type="button" className={workButtonClass.secondary} disabled={busy} onClick={() => { void discard() }}>
         {t('work.task.discard')}
       </button>
     </div>

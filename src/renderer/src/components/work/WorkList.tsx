@@ -54,7 +54,7 @@ export function WorkList({ context, workspaceId }: {
                     ? t('work.list.closed')
                     : t('work.list.discardedBecause', { reason: work.discardReason ?? '' })}
                 </span>
-                <button type="button" className={workButtonClass.link} onClick={() => context.openWork(work.id)}>
+                <button type="button" className={workButtonClass.small} onClick={() => context.openWork(work.id)}>
                   {t('work.list.open')}
                 </button>
               </li>

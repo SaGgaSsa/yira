@@ -296,12 +296,12 @@ test('shows the progress graph, follows a selected task and clears it with Escap
   assert.match(view.text(), /Longest pathCLI-1 → CLI-2/)
 
   await fire('data-work-node', 'CLI-2', 'click')
-  assert.match(view.text(), /Clear selection/)
+  assert.match(view.text(), /Unlocks/)
   assert.match(view.text(), /Available when CLI-1 finish\./)
   assert.ok(view.buttons('Open agent')[0].hasAttribute('disabled'))
 
   await fire('data-work-node', 'CLI-2', 'keydown', { key: 'Escape' })
-  assert.doesNotMatch(view.text(), /Clear selection/)
+  assert.doesNotMatch(view.text(), /Unlocks/)
   await view.unmount()
 
   // The chosen view is kept for the next work that opens.

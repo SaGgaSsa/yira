@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
 import type { WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
@@ -32,7 +33,9 @@ export const workButtonClass = {
   primary: `${pillClass} border-accent bg-accent font-semibold text-text-inverse disabled:border-border-visible disabled:bg-bg-tertiary disabled:text-text-secondary`,
   secondary: `${pillClass} border-border-visible text-text-primary hover:bg-hover-bg`,
   danger: `${pillClass} border-danger/50 text-danger hover:bg-danger/10`,
-  link: `shrink-0 rounded-sm text-xs text-text-primary underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`,
+  /** Secondary actions inside a row or a card. */
+  small: `shrink-0 rounded-full border border-border-visible px-3 py-1 text-xs text-text-primary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`,
+  icon: `inline-flex size-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display ${focusClass}`,
 }
 
 export const workFieldClass = `w-full rounded-lg border border-border-visible bg-bg-secondary px-3 py-2 text-sm text-text-display disabled:opacity-60 ${focusClass}`
@@ -47,19 +50,47 @@ export const workToneClass: Record<WorkTone, string> = {
 
 export function WorkspaceChip({ name }: { name: string }): React.ReactElement {
   return (
-    <span className="max-w-[160px] shrink-0 truncate rounded border border-border-visible px-1.5 font-mono text-xs text-text-primary">
+    <span className="max-w-[160px] shrink-0 truncate rounded-full border border-border-visible px-2 py-0.5 text-xs text-text-secondary">
       {name}
     </span>
   )
 }
 
 export function SectionLabel({ children }: { children: React.ReactNode }): React.ReactElement {
-  return <h2 className="nd-label text-text-secondary">{children}</h2>
+  return <h2 className="text-sm font-semibold text-text-display">{children}</h2>
 }
 
 export function BackButton({ onClick }: { onClick: () => void }): React.ReactElement {
   const { t } = useTranslation()
-  return <button type="button" className={workButtonClass.link} onClick={onClick}>{t('work.backToWorks')}</button>
+  const label = t('work.backToWorks')
+  return (
+    <button type="button" className={workButtonClass.icon} aria-label={label} title={label} onClick={onClick}>
+      <ArrowLeft size={14} aria-hidden="true" />
+    </button>
+  )
+}
+
+/** Top bar of a page of one work, like the header of a settings section. */
+export function WorkPageHeader({ onBack, title, details, children }: {
+  onBack: () => void
+  title: string
+  /** Next to the title: workspaces and state. */
+  details?: React.ReactNode
+  /** At the right end. */
+  children?: React.ReactNode
+}): React.ReactElement {
+  return (
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-6 py-2.5">
+      <div className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="-ml-2 inline-flex"><BackButton onClick={onBack} /></span>
+          <h1 className="min-w-0 break-words text-xl font-semibold text-text-display">{title}</h1>
+        </div>
+        {details}
+      </div>
+      {children}
+    </header>
+  )
 }
 
 /** Asks for a text and returns it trimmed; null when the user cancels. */
@@ -156,7 +187,7 @@ export function QuestionAnswers({ context, question }: {
           </button>
         )
       })}
-      <button type="button" className={workButtonClass.link} onClick={() => { void other() }}>
+      <button type="button" className={workButtonClass.small} onClick={() => { void other() }}>
         {t('work.pending.otherAnswer')}
       </button>
     </div>
@@ -211,21 +242,25 @@ export function UndeliveredMessages({ context, workId }: {
 }
 
 /** Page with a side column; they stack when the area is narrow. */
-export function WorkPageLayout({ children, aside, asideLabel }: {
+export function WorkPageLayout({ header, children, aside, asideLabel }: {
+  header: React.ReactNode
   children: React.ReactNode
   aside: React.ReactNode
   asideLabel: string
 }): React.ReactElement {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto @3xl:flex @3xl:overflow-hidden">
-      <div className="flex min-w-0 flex-col gap-6 px-6 py-5 @3xl:flex-1 @3xl:overflow-y-auto">{children}</div>
-      <aside
-        aria-label={asideLabel}
-        className="flex flex-col gap-6 border-t border-border bg-bg-secondary p-5 @3xl:w-[340px] @3xl:shrink-0 @3xl:overflow-y-auto @3xl:border-l @3xl:border-t-0"
-      >
-        {aside}
-      </aside>
-    </div>
+    <>
+      {header}
+      <div className="min-h-0 flex-1 overflow-y-auto @3xl:flex @3xl:overflow-hidden">
+        <div className="flex min-w-0 flex-col gap-6 px-6 py-5 @3xl:flex-1 @3xl:overflow-y-auto">{children}</div>
+        <aside
+          aria-label={asideLabel}
+          className="flex flex-col gap-6 border-t border-border bg-bg-secondary p-5 @3xl:w-[340px] @3xl:shrink-0 @3xl:overflow-y-auto @3xl:border-l @3xl:border-t-0"
+        >
+          {aside}
+        </aside>
+      </div>
+    </>
   )
 }
 

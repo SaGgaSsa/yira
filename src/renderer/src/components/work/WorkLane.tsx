@@ -41,7 +41,7 @@ function TaskCard({ context, task }: { context: WorkViewContext; task: WorkTask 
       onClick={() => context.openWork(task.workId)}
     >
       <span className="flex max-w-full items-center gap-2">
-        <span className="shrink-0 font-mono text-xs text-text-secondary">{task.id}</span>
+        <span className="shrink-0 tabular-nums text-xs text-text-secondary">{task.id}</span>
         <WorkspaceChip name={context.workspaceName(task.workspaceId)} />
       </span>
       <span className="max-w-full break-words text-sm font-semibold text-text-display">{task.title}</span>
@@ -125,7 +125,7 @@ export function WorkLane({ context, work }: { context: WorkViewContext; work: Wo
         <h3 className="min-w-0 break-words text-sm font-semibold text-text-display">{work.title}</h3>
         {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
         <span className="flex-1" />
-        <button type="button" className={workButtonClass.link} onClick={() => context.openWork(work.id)}>
+        <button type="button" className={workButtonClass.small} onClick={() => context.openWork(work.id)}>
           {t(`work.list.${action}`)}
         </button>
       </div>

@@ -16,7 +16,7 @@ export function WorkTaskRow({ context, work, task }: {
   return (
     <div className="flex flex-col gap-1.5" data-work-task={task.id}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="shrink-0 font-mono text-xs text-text-secondary">{task.id}</span>
+        <span className="shrink-0 tabular-nums text-xs text-text-secondary">{task.id}</span>
         <WorkspaceChip name={context.workspaceName(task.workspaceId)} />
         <span className="min-w-0 flex-[1_1_160px] break-words text-sm text-text-display">{task.title}</span>
         <span className={`text-xs ${workToneClass[status.tone]}`}>

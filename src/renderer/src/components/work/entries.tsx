@@ -23,13 +23,13 @@ export function DecisionActions({ context, decision }: {
       {decision.author === 'agent' && decision.state === 'to-review' && (
         <button
           type="button"
-          className={workButtonClass.link}
+          className={workButtonClass.small}
           onClick={() => { void context.run(() => context.api.acceptDecision(decision.id)) }}
         >
           {t('work.decisions.agree')}
         </button>
       )}
-      <button type="button" className={workButtonClass.link} onClick={() => { void replace() }}>
+      <button type="button" className={workButtonClass.small} onClick={() => { void replace() }}>
         {t(decision.author === 'agent' ? 'work.change' : 'work.decisions.replace')}
       </button>
     </span>
@@ -42,7 +42,7 @@ export function CreateWorkButton({ context, entry }: {
 }): React.ReactElement {
   const { t } = useTranslation()
   return (
-    <button type="button" className={workButtonClass.link} onClick={() => context.createWorkFrom(entry)}>
+    <button type="button" className={workButtonClass.small} onClick={() => context.createWorkFrom(entry)}>
       {t('work.decisions.createWork')}
     </button>
   )

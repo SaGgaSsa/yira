@@ -5,8 +5,8 @@ import { WORK_LIMITS, WORK_STAGES, type Work, type WorkFlow, type WorkStage } fr
 import { splitLines, startBlocker } from '@/utils/workView'
 import { MultiSelectMenu } from '../SelectMenu'
 import {
-  BackButton,
   DiscardWorkButton,
+  WorkPageHeader,
   WorkPageLayout,
   workButtonClass,
   workFieldClass,
@@ -59,11 +59,11 @@ export function WorkCreateForm({ context, work, initial }: {
   const skipped = (stage: WorkStage) => flow === 'short' && (stage === 'design' || stage === 'review')
   const actors = (
     <>
-      <h2 className="text-base font-semibold text-text-display">{t('work.create.actors')}</h2>
+      <h2 className="text-sm font-semibold text-text-display">{t('work.create.actors')}</h2>
       <ol>
         {WORK_STAGES.map((stage, index) => (
           <li key={stage} className="flex items-baseline gap-3 border-t border-border py-3">
-            <span className="w-4 shrink-0 font-mono text-xs text-text-secondary">{index + 1}</span>
+            <span className="w-4 shrink-0 tabular-nums text-xs text-text-secondary">{index + 1}</span>
             <h3 className="w-24 shrink-0 text-sm font-semibold text-text-display">{t(`work.stages.${stage}`)}</h3>
             <div className="min-w-0 text-sm text-text-primary">
               {t(`work.create.${skipped(stage) ? 'actorSkipped' : ACTORS[stage]}`)}
@@ -105,14 +105,11 @@ export function WorkCreateForm({ context, work, initial }: {
   )
 
   return (
-    <WorkPageLayout aside={actors} asideLabel={t('work.create.actors')}>
-      <div className="flex flex-col items-start gap-2">
-        <BackButton onClick={context.openList} />
-        <h1 className="text-xl font-semibold text-text-display">
-          {t(work ? 'work.create.editTitle' : 'work.create.newTitle')}
-        </h1>
-      </div>
-
+    <WorkPageLayout
+      header={<WorkPageHeader onBack={context.openList} title={t(work ? 'work.create.editTitle' : 'work.create.newTitle')} />}
+      aside={actors}
+      asideLabel={t('work.create.actors')}
+    >
       <label className="flex flex-col gap-2 text-sm font-semibold text-text-display">
         {t('work.create.title')}
         <input className={`${workFieldClass} font-normal`} value={title} maxLength={WORK_LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
