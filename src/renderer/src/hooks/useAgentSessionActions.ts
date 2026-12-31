@@ -103,7 +103,11 @@ export function useAgentSessionActions({
     // its place and its terminal stays attached to the running agent.
     updateTile(session.tileId, {
       shellProfileId: defaultProfile.id,
-      agent: { provider: session.provider, sessionId: session.sessionId },
+      agent: {
+        provider: session.provider,
+        sessionId: session.sessionId,
+        ...(session.botId ? { botId: session.botId } : {}),
+      },
     })
     try {
       const result = await window.electron.agents.pinSession({ workspaceId: session.workspaceId, tileId: session.tileId })
@@ -113,6 +117,7 @@ export function useAgentSessionActions({
           provider: result.provider,
           ...(result.sessionId ? { sessionId: result.sessionId } : {}),
           ...(cwd ? { cwd } : {}),
+          ...(result.botId ? { botId: result.botId } : {}),
         },
       })
     } catch (error) {

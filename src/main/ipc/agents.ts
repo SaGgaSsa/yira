@@ -955,6 +955,7 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
       // and cannot resume the conversation from a tile.
       ...(session.sessionId !== tileId ? { sessionId: session.sessionId } : {}),
       ...(session.cwd !== undefined ? { cwd: session.cwd } : {}),
+      ...(session.botId !== undefined ? { botId: session.botId } : {}),
     }
   })
 

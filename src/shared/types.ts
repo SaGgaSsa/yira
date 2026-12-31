@@ -63,6 +63,8 @@ export interface TerminalAgentMetadata {
   cwd?: string
   /** Agents View requests may only attach to an already-running runtime target. */
   surface?: AgentSessionSurface
+  /** Bot the session was launched with; relaunching the tile applies its role and tools again. */
+  botId?: string
 }
 
 export interface AgentActiveSession {
@@ -221,6 +223,7 @@ export interface AgentSessionPinResult {
   /** Provider conversation id, omitted when Yira does not know it. */
   sessionId?: string
   cwd?: string
+  botId?: string
 }
 
 export interface AgentSessionCapabilities {
