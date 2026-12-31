@@ -454,6 +454,12 @@
     -webkit-app-region: no-drag;
   }
 
+  /* These logos are drawn in white. */
+  :root.light img[src$='/openai.svg'],
+  :root.light img[src$='/anthropic.svg'] {
+    filter: invert(1);
+  }
+
   .nd-label {
     font-family: var(--font-mono);
     font-size: var(--font-label);
