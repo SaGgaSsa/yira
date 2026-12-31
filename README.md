@@ -16,6 +16,7 @@ Yira is a desktop app that keeps the model small: a workspace owns the flow, til
 
 - **Tiles:** Terminal, Note, Browser, Files, and Timer.
 - **Views:** Canvas, Grid, Focus, and Split.
+- **Work:** Split a goal into tasks across workspaces, run each one in an agent session, and keep every decision and discarded item with its reason.
 - **Terminal history:** Save shell history under the workspace for supported shells.
 
 ## Download

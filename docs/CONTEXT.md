@@ -100,6 +100,22 @@ _Avoid_: Terminal buffer persistence, terminal session persistence, Terminal Att
 The terminal tile-level command that runs after the workspace initial command.
 _Avoid_: Workspace initial command
 
+**Work**:
+A goal with criteria that the user splits into **Work Tasks** across one or more Workspaces. It moves through the stages Define, Design, Implement, Test, Review, and Done; a short Work skips Design and Review.
+_Avoid_: Project, board, epic
+
+**Work Task**:
+A part of a **Work** that belongs to exactly one Workspace and can depend on other Work Tasks.
+_Avoid_: Card, ticket
+
+**Work Decision**:
+A choice recorded in a **Work** with its reason, made by the user or by an agent.
+_Avoid_: Note, comment
+
+**Not Done**:
+Something left out of a **Work** on purpose, with the reason and when to pick it up again.
+_Avoid_: Backlog, pending
+
 ## Relationships
 
 - A **Workspace** has one **Workspace Configuration**
@@ -115,6 +131,9 @@ _Avoid_: Workspace initial command
 - Opening a folder activates an existing **Workspace** with that **Workspace Root Folder**
 - Opening a folder that does not belong to an existing **Workspace** does not create a **Workspace**
 - A **Workspace** contains zero or more **Tiles**
+- A **Work** involves one or more **Workspaces** and is stored app-wide, not in a **Workspace**
+- A **Work Task** can start only when the Work Tasks it depends on are done
+- An **Agent Session** opened from a **Work** can record decisions and questions only in that **Work**
 - A newly created **Workspace** can contain zero **Tiles**
 - Deleting the last **Workspace** returns the app to **First Workspace Setup**
 - **Workspace Deletion** requires confirming the exact **Workspace** name
