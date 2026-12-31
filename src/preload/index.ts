@@ -4,6 +4,7 @@ import type { TerminalProcessActivitySnapshot } from '@shared/terminalProcessAct
 import type { ModPanel, ModPanelChange, ModPanelPress } from '@shared/modPanels'
 import type { BotCallConfirmRequest, BotDefinition, BotDefinitionInput, BotOpenSessionEvent } from '@shared/bots'
 import type { Routine, RoutineInput, RoutineRunResult } from '@shared/routines'
+import { WORK_ACTION_NAMES, WORK_CALL_CHANNEL, WORK_CHANGED_CHANNEL, type WorkActions } from '@shared/workApi'
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AgentActiveSessionSnapshot,
@@ -167,6 +168,19 @@ contextBridge.exposeInMainWorld('electron', {
       const handler = (_event: unknown, routines: Routine[]) => callback(routines)
       ipcRenderer.on('routines:changed', handler)
       return () => ipcRenderer.removeListener('routines:changed', handler)
+    },
+  },
+
+  // Work shared by several workspaces; every action goes through one channel.
+  work: {
+    ...Object.fromEntries(WORK_ACTION_NAMES.map((name) => [
+      name,
+      (...args: unknown[]) => ipcRenderer.invoke(WORK_CALL_CHANNEL, name, args),
+    ])) as unknown as WorkActions,
+    onChanged: (callback: () => void) => {
+      const handler = () => callback()
+      ipcRenderer.on(WORK_CHANGED_CHANNEL, handler)
+      return () => ipcRenderer.removeListener(WORK_CHANGED_CHANNEL, handler)
     },
   },
 

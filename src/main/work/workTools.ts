@@ -1,0 +1,446 @@
+import {
+  WORK_LIMITS,
+  type Work,
+  type WorkDecision,
+  type WorkDesignTask,
+  type WorkQuestion,
+  type WorkSession,
+  type WorkSnapshot,
+  type WorkTask,
+} from '@shared/work'
+
+import type { McpToolDefinition, SessionToolProvider } from '../bots/botBridge'
+import { WorkError, type WorkStore } from './workStoreContract'
+
+export interface WorkToolDependencies {
+  store: Pick<
+    WorkStore,
+    | 'snapshot'
+    | 'getSession'
+    | 'pendingMessages'
+    | 'markMessageDelivered'
+    | 'addQuestion'
+    | 'joinQuestion'
+    | 'addDecision'
+    | 'addNotDone'
+    | 'submitDesign'
+    | 'submitTask'
+  >
+  getWorkspaces: () => Promise<Array<{ id: string; name: string }>>
+}
+
+type Args = Record<string, unknown>
+
+export const MAX_WORK_CONTEXT_LENGTH = 40_000
+const TRUNCATION_NOTICE = '\n\n[Truncated: the context is longer than Yira can show. Ask the user for what is missing.]'
+const NO_SESSION_MESSAGE = 'This session no longer belongs to an active work.'
+
+// Tool definitions
+
+function objectSchema(properties: Record<string, unknown>, required: string[]): Record<string, unknown> {
+  return { type: 'object', properties, required, additionalProperties: false }
+}
+
+function textSchema(maxLength: number, description: string): Record<string, unknown> {
+  return { type: 'string', maxLength, description }
+}
+
+function listSchema(items: Record<string, unknown>, maxItems: number, description: string): Record<string, unknown> {
+  return { type: 'array', items, maxItems, description }
+}
+
+const WORK_CONTEXT: McpToolDefinition = {
+  name: 'work_context',
+  description: 'Read the objective, your task, the approved design, decisions, questions and skipped items of this work.',
+  inputSchema: objectSchema({}, []),
+}
+
+const DECISION_RECORD: McpToolDefinition = {
+  name: 'decision_record',
+  description: 'Record a reversible technical decision you took on your own, when you take it.',
+  inputSchema: objectSchema({
+    what: textSchema(WORK_LIMITS.text, 'What you decided.'),
+    why: textSchema(WORK_LIMITS.text, 'Why.'),
+    if_wrong: textSchema(WORK_LIMITS.text, 'What it costs to change it later.'),
+  }, ['what', 'why', 'if_wrong']),
+}
+
+const ASK_USER: McpToolDefinition = {
+  name: 'ask_user',
+  description: 'Ask the user to decide. Returns at once; the answer arrives later. Pass question, context and options, or only same_as to wait for a question already open.',
+  inputSchema: objectSchema({
+    question: textSchema(WORK_LIMITS.text, 'The question, in the language of the work.'),
+    context: textSchema(WORK_LIMITS.text, 'What the user needs to know to answer without reading your conversation.'),
+    options: listSchema({ type: 'string', maxLength: WORK_LIMITS.text }, WORK_LIMITS.options, 'Possible answers.'),
+    recommended: textSchema(WORK_LIMITS.text, 'The option you would pick, exactly as listed in options.'),
+    same_as: textSchema(WORK_LIMITS.title, 'Id of an open question, such as P1.'),
+  }, []),
+}
+
+const NOT_DONE_RECORD: McpToolDefinition = {
+  name: 'not_done_record',
+  description: 'Record something you leave out, so it is not lost.',
+  inputSchema: objectSchema({
+    what: textSchema(WORK_LIMITS.text, 'What is not done.'),
+    reason: textSchema(WORK_LIMITS.text, 'Why.'),
+    resume_when: textSchema(WORK_LIMITS.text, 'Condition to take it up again.'),
+  }, ['what', 'reason', 'resume_when']),
+}
+
+const DESIGN_SUBMIT: McpToolDefinition = {
+  name: 'design_submit',
+  description: 'Send the design of this work to the user for approval.',
+  inputSchema: objectSchema({
+    summary: textSchema(WORK_LIMITS.longText, 'What will be built and how.'),
+    contract: textSchema(WORK_LIMITS.longText, 'How the workspaces connect: endpoints, formats, shared names.'),
+    tasks: listSchema(objectSchema({
+      workspace: textSchema(WORK_LIMITS.title, 'Workspace name or id.'),
+      title: textSchema(WORK_LIMITS.title, 'Short title.'),
+      description: textSchema(WORK_LIMITS.text, 'What to do, with the context a new session needs.'),
+      criteria: listSchema({ type: 'string', maxLength: WORK_LIMITS.text }, WORK_LIMITS.listItems, 'Acceptance criteria.'),
+      depends_on: listSchema({ type: 'integer', minimum: 1 }, WORK_LIMITS.tasksPerDesign, 'Positions (from 1) of the tasks in this list that must be done first.'),
+    }, ['workspace', 'title', 'description', 'criteria']), WORK_LIMITS.tasksPerDesign, 'Tasks, each in one workspace.'),
+    missing_workspaces: listSchema(objectSchema({
+      workspace: textSchema(WORK_LIMITS.title, 'Workspace name or id.'),
+      reason: textSchema(WORK_LIMITS.text, 'Why the work needs it.'),
+    }, ['workspace', 'reason']), WORK_LIMITS.workspaces, 'Workspaces the work needs and does not include.'),
+  }, ['summary', 'contract', 'tasks']),
+}
+
+const TASK_SUBMIT: McpToolDefinition = {
+  name: 'task_submit',
+  description: 'Hand over your task with the evidence for each acceptance criterion. The user decides if it passes.',
+  inputSchema: objectSchema({
+    evidence: listSchema(objectSchema({
+      criterion: textSchema(WORK_LIMITS.text, 'The criterion, as written in the task.'),
+      evidence: textSchema(WORK_LIMITS.text, 'How you verified it: command and result, or where to look.'),
+    }, ['criterion', 'evidence']), WORK_LIMITS.listItems, 'One entry per criterion.'),
+    decisions: { type: 'string', enum: ['recorded', 'none'], description: 'recorded if you recorded your decisions; none if you took no decision.' },
+  }, ['evidence', 'decisions']),
+}
+
+function definitionsFor(session: WorkSession): McpToolDefinition[] {
+  return [
+    WORK_CONTEXT,
+    DECISION_RECORD,
+    ASK_USER,
+    NOT_DONE_RECORD,
+    ...(session.stage === 'design' ? [DESIGN_SUBMIT] : []),
+    ...(session.stage === 'implement' ? [TASK_SUBMIT] : []),
+  ]
+}
+
+// Claude Code cuts server instructions at 2 KB, so they stay short.
+const COMMON_INSTRUCTIONS = [
+  'This session is part of a Yira work. Yira keeps its shared record; use these tools so nothing is lost.',
+  '- Call work_context before anything else, and again after the conversation is compacted.',
+  '- Technical and reversible: decide, record it with decision_record right then, and continue.',
+  '- Never decide alone what changes what the business sees or does, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force: use ask_user and continue with the rest. Check the open questions first and use same_as.',
+  '- Skip nothing silently: record it with not_done_record.',
+  '- After two failed attempts at the same thing, ask.',
+  '- Never close the task or answer for the user.',
+]
+
+const STAGE_INSTRUCTIONS: Partial<Record<WorkSession['stage'], string>> = {
+  design: '- This is the design session: read the workspaces and do not modify files. Finish with design_submit.',
+  implement: '- Work only in the workspace of this session. Finish with task_submit.',
+  test: '- Test the task in this workspace without modifying files. Reply with your result; the user records it.',
+  review: '- Review the task in this workspace without modifying files. Reply with your findings; the user records them.',
+}
+
+// Argument validation
+
+function readText(args: Args, key: string, maxLength: number, label = key): string {
+  const value = args[key]
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new WorkError(`"${label}" is required and must be a non-empty string.`)
+  }
+  const text = value.trim()
+  if (text.length > maxLength) throw new WorkError(`"${label}" must be ${maxLength} characters or fewer.`)
+  return text
+}
+
+function readList(args: Args, key: string, maxItems: number, label = key): unknown[] {
+  const value = args[key]
+  if (!Array.isArray(value)) throw new WorkError(`"${label}" is required and must be a list.`)
+  if (value.length > maxItems) throw new WorkError(`"${label}" can have at most ${maxItems} items.`)
+  return value
+}
+
+function readTextList(args: Args, key: string, maxItems: number, label = key): string[] {
+  return readList(args, key, maxItems, label).map((item, index) => (
+    readText({ item }, 'item', WORK_LIMITS.text, `${label}[${index}]`)
+  ))
+}
+
+function readObjectList(args: Args, key: string, maxItems: number): Args[] {
+  return readList(args, key, maxItems).map((item, index) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      throw new WorkError(`"${key}[${index}]" must be an object.`)
+    }
+    return item as Args
+  })
+}
+
+function resolveWorkspaceId(
+  reference: string,
+  workspaces: Array<{ id: string; name: string }>,
+): string {
+  if (workspaces.some((workspace) => workspace.id === reference)) return reference
+  const named = workspaces.filter((workspace) => workspace.name.toLowerCase() === reference.toLowerCase())
+  if (named.length === 1) return named[0].id
+  if (named.length > 1) {
+    throw new WorkError(`Several workspaces are named "${reference}"; use one of these ids: ${named.map(({ id }) => id).join(', ')}.`)
+  }
+  const known = workspaces.map((workspace) => `${workspace.name} (${workspace.id})`).join(', ')
+  throw new WorkError(`No workspace is named "${reference}". Workspaces: ${known}.`)
+}
+
+// work_context
+
+function section(title: string, lines: string[]): string[] {
+  return lines.length > 0 ? [`## ${title}\n${lines.join('\n')}`] : []
+}
+
+function bullets(items: string[]): string[] {
+  return items.map((item) => `- ${item.replace(/\n/g, '\n  ')}`)
+}
+
+function decisionLine(decision: WorkDecision): string {
+  const where = decision.taskId ?? decision.stage
+  const why = decision.why ? ` Why: ${decision.why}` : ''
+  const cost = decision.ifWrong ? ` If wrong: ${decision.ifWrong}` : ''
+  return `[${decision.author}, ${where}] ${decision.what}${why}${cost}`
+}
+
+function openQuestionLine(question: WorkQuestion, taskId: string | undefined): string {
+  const options = question.options.length > 0 ? ` Options: ${question.options.join(' | ')}.` : ''
+  const recommended = question.recommended ? ` Recommended: ${question.recommended}.` : ''
+  const blocks = taskId && question.taskIds.includes(taskId) ? ' Your task waits for it.' : ''
+  return `${question.id}: ${question.text} Context: ${question.context}${options}${recommended}${blocks}`
+}
+
+function taskSections(snapshot: WorkSnapshot, task: WorkTask): string[] {
+  const failed = task.rounds.filter((round) => !round.passed)
+  return [
+    ...section(`Task ${task.id}: ${task.title}`, [task.description]),
+    ...section('Acceptance criteria', bullets(task.criteria)),
+    ...section('Failed rounds', bullets(failed.map((round) => `${round.stage}: ${round.note}`))),
+    ...section('Evidence submitted', bullets(task.evidence.map((entry) => `${entry.criterion}: ${entry.evidence}`))),
+    ...section('Tasks this one depends on', task.dependsOn.flatMap((id) => {
+      const dependency = snapshot.tasks.find((candidate) => candidate.id === id)
+      if (!dependency) return []
+      return [
+        `- ${dependency.id} ${dependency.title} [${dependency.stage}]`,
+        ...dependency.evidence.map((entry) => `  - ${entry.criterion}: ${entry.evidence}`),
+      ]
+    })),
+  ]
+}
+
+function previousDesignSections(work: Work, workspaceName: (id: string) => string): string[] {
+  const { design } = work
+  const tasks = design.tasks.map((task) => (
+    `${task.number}. [${workspaceName(task.workspaceId)}] ${task.title}: ${task.description}`
+    + (task.dependsOn.length > 0 ? ` (depends on ${task.dependsOn.join(', ')})` : '')
+  ))
+  return [
+    ...section('Previous design: contract', design.contract ? [design.contract] : []),
+    ...section('Previous design: tasks', tasks),
+    ...section('Previous design: missing workspaces', bullets(design.missingWorkspaces.map((missing) => (
+      `${workspaceName(missing.workspaceId)}: ${missing.reason}`
+      + (missing.resolution ? ` (user: ${missing.resolution})` : '')
+    )))),
+    ...section('Previous design: summary', design.summary ? [design.summary] : []),
+  ]
+}
+
+/** Markdown with what the session needs; the parts that can be huge come last so a cut spares the rest. */
+export function formatWorkContext(
+  snapshot: WorkSnapshot,
+  session: WorkSession,
+  workspaces: Array<{ id: string; name: string }>,
+): string {
+  const work = snapshot.works.find((candidate) => candidate.id === session.workId)
+  if (!work) throw new WorkError(NO_SESSION_MESSAGE)
+  const task = session.taskId === undefined
+    ? undefined
+    : snapshot.tasks.find((candidate) => candidate.id === session.taskId)
+  const workspaceName = (id: string): string => workspaces.find((workspace) => workspace.id === id)?.name ?? id
+  const describeWorkspace = (id: string): string => (
+    `${workspaceName(id)} (id ${id})${id === session.workspaceId ? ', where this session runs' : ''}`
+  )
+
+  const designing = session.stage === 'design'
+  const questions = snapshot.questions.filter((question) => question.workId === work.id)
+  const decisions = snapshot.decisions
+    .filter((decision) => decision.workId === work.id && decision.state !== 'replaced')
+    .sort((left, right) => Number(right.author === 'user') - Number(left.author === 'user'))
+
+  const blocks = [
+    `# Work ${work.key}: ${work.title}\nStage: ${session.stage}`,
+    ...section('Objective', [work.objective]),
+    ...section('Work criteria', bullets(work.criteria)),
+    ...section('Workspaces of this work', bullets(work.workspaceIds.map(describeWorkspace))),
+    ...(designing ? section('Changes the user asked for', work.design.feedback ? [work.design.feedback] : []) : []),
+    ...(designing ? section('Other workspaces in Yira (ask for one with missing_workspaces)', bullets(
+      workspaces.filter(({ id }) => !work.workspaceIds.includes(id)).map(({ id }) => describeWorkspace(id)),
+    )) : []),
+    ...(task ? taskSections(snapshot, task) : []),
+    ...section('Open questions', bullets(questions
+      .filter((question) => question.answer === undefined)
+      .map((question) => openQuestionLine(question, session.taskId)))),
+    ...section('Decisions in force', bullets(decisions.map(decisionLine))),
+    ...section('Not done', bullets(snapshot.notDone
+      .filter((entry) => entry.workId === work.id)
+      .map((entry) => `${entry.what} Reason: ${entry.reason} Resume when: ${entry.resumeWhen}`))),
+    ...(designing ? previousDesignSections(work, workspaceName) : []),
+    ...(!designing && work.design.status === 'approved' ? [
+      ...section('Approved design: contract', work.design.contract ? [work.design.contract] : []),
+      ...section('Approved design: summary', work.design.summary ? [work.design.summary] : []),
+    ] : []),
+  ]
+
+  const text = blocks.join('\n\n')
+  if (text.length <= MAX_WORK_CONTEXT_LENGTH) return text
+  return `${text.slice(0, MAX_WORK_CONTEXT_LENGTH - TRUNCATION_NOTICE.length)}${TRUNCATION_NOTICE}`
+}
+
+// Calls
+
+async function submitDesign(deps: WorkToolDependencies, session: WorkSession, args: Args): Promise<string> {
+  const summary = readText(args, 'summary', WORK_LIMITS.longText)
+  if (typeof args.contract !== 'string' || args.contract.length > WORK_LIMITS.longText) {
+    throw new WorkError(`"contract" is required and must be ${WORK_LIMITS.longText} characters or fewer.`)
+  }
+  const workspaces = await deps.getWorkspaces()
+  const workspaceOf = (entry: Args, label: string): string => (
+    resolveWorkspaceId(readText(entry, 'workspace', WORK_LIMITS.title, `${label}.workspace`), workspaces)
+  )
+
+  const tasks = readObjectList(args, 'tasks', WORK_LIMITS.tasksPerDesign).map((task, index): WorkDesignTask => {
+    const label = `tasks[${index}]`
+    const dependsOn = task.depends_on === undefined
+      ? []
+      : readList(task, 'depends_on', WORK_LIMITS.tasksPerDesign, `${label}.depends_on`)
+    if (!dependsOn.every((number) => typeof number === 'number' && Number.isInteger(number) && number >= 1)) {
+      throw new WorkError(`"${label}.depends_on" must list task positions, from 1.`)
+    }
+    return {
+      number: index + 1,
+      workspaceId: workspaceOf(task, label),
+      title: readText(task, 'title', WORK_LIMITS.title, `${label}.title`),
+      description: readText(task, 'description', WORK_LIMITS.text, `${label}.description`),
+      criteria: readTextList(task, 'criteria', WORK_LIMITS.listItems, `${label}.criteria`),
+      dependsOn: dependsOn as number[],
+    }
+  })
+  const missingWorkspaces = args.missing_workspaces === undefined
+    ? []
+    : readObjectList(args, 'missing_workspaces', WORK_LIMITS.workspaces).map((entry, index) => ({
+      workspaceId: workspaceOf(entry, `missing_workspaces[${index}]`),
+      reason: readText(entry, 'reason', WORK_LIMITS.text, `missing_workspaces[${index}].reason`),
+    }))
+
+  deps.store.submitDesign(session, { summary, contract: args.contract.trim(), tasks, missingWorkspaces })
+  return `Design sent with ${tasks.length} tasks. Wait for the user to review it; do not implement anything.`
+}
+
+async function runTool(
+  deps: WorkToolDependencies,
+  session: WorkSession,
+  name: string,
+  args: Args,
+): Promise<string> {
+  switch (name) {
+    case 'work_context':
+      return formatWorkContext(deps.store.snapshot(), session, await deps.getWorkspaces())
+    case 'decision_record': {
+      const decision = deps.store.addDecision(session, {
+        what: readText(args, 'what', WORK_LIMITS.text),
+        why: readText(args, 'why', WORK_LIMITS.text),
+        ifWrong: readText(args, 'if_wrong', WORK_LIMITS.text),
+      })
+      return `Decision ${decision.id} recorded.`
+    }
+    case 'ask_user': {
+      if (args.same_as !== undefined) {
+        if (args.question !== undefined) throw new WorkError('Pass "same_as" or a new question, not both.')
+        const joined = deps.store.joinQuestion(session, readText(args, 'same_as', WORK_LIMITS.title))
+        return `This session now waits for ${joined.id} too. Continue with what does not depend on it.`
+      }
+      const question = deps.store.addQuestion(session, {
+        text: readText(args, 'question', WORK_LIMITS.text),
+        context: readText(args, 'context', WORK_LIMITS.text),
+        options: readTextList(args, 'options', WORK_LIMITS.options),
+        ...(args.recommended === undefined ? {} : { recommended: readText(args, 'recommended', WORK_LIMITS.text) }),
+      })
+      return `Question ${question.id} sent to the user. Continue with everything that does not depend on it; do not wait or poll. The answer arrives as a message, or in work_context.`
+    }
+    case 'not_done_record': {
+      const entry = deps.store.addNotDone(session, {
+        what: readText(args, 'what', WORK_LIMITS.text),
+        reason: readText(args, 'reason', WORK_LIMITS.text),
+        resumeWhen: readText(args, 'resume_when', WORK_LIMITS.text),
+      })
+      return `Recorded as not done (${entry.id}).`
+    }
+    case 'design_submit':
+      return submitDesign(deps, session, args)
+    case 'task_submit': {
+      const evidence = readObjectList(args, 'evidence', WORK_LIMITS.listItems).map((entry, index) => ({
+        criterion: readText(entry, 'criterion', WORK_LIMITS.text, `evidence[${index}].criterion`),
+        evidence: readText(entry, 'evidence', WORK_LIMITS.text, `evidence[${index}].evidence`),
+      }))
+      const decisions = args.decisions
+      if (decisions !== 'recorded' && decisions !== 'none') {
+        throw new WorkError('"decisions" must be "recorded" or "none".')
+      }
+      const task = deps.store.submitTask(session, { evidence, decisions })
+      return `Task ${task.id} submitted. The user decides if it passes; do not close it.`
+    }
+    default:
+      throw new WorkError('Unknown tool')
+  }
+}
+
+/** Messages waiting for the session travel with the next answer, so none is read late. */
+function takeMessages(deps: WorkToolDependencies, session: WorkSession): string {
+  const messages = deps.store.pendingMessages().filter((message) => (
+    message.workspaceId === session.workspaceId && message.tileId === session.tileId
+  ))
+  if (messages.length === 0) return ''
+  for (const message of messages) deps.store.markMessageDelivered(message.id)
+  return `\n\n---\nMessages from Yira:\n${messages.map((message) => message.text).join('\n\n')}`
+}
+
+/** Tools for the sessions Yira opened for a work; the session says who is calling. */
+export function createWorkToolProvider(deps: WorkToolDependencies): SessionToolProvider {
+  return {
+    isAvailable: (scope) => deps.store.getSession(scope.workspaceId, scope.tileId) !== null,
+    definitions(scope) {
+      const session = deps.store.getSession(scope.workspaceId, scope.tileId)
+      return session ? definitionsFor(session) : []
+    },
+    instructions(scope) {
+      const session = deps.store.getSession(scope.workspaceId, scope.tileId)
+      if (!session) return ''
+      return [...COMMON_INSTRUCTIONS, STAGE_INSTRUCTIONS[session.stage] ?? ''].join('\n').trim()
+    },
+    async call(name, args, scope) {
+      const session = deps.store.getSession(scope.workspaceId, scope.tileId)
+      if (!session) throw new WorkError(NO_SESSION_MESSAGE)
+      if (!definitionsFor(session).some((tool) => tool.name === name)) {
+        throw new WorkError(`${name} is not available in the ${session.stage} stage.`)
+      }
+      let reply: string
+      try {
+        reply = await runTool(deps, session, name, args)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        throw new WorkError(`${message}${takeMessages(deps, session)}`)
+      }
+      return `${reply}${takeMessages(deps, session)}`
+    },
+  }
+}

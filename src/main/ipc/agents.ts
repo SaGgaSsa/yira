@@ -552,7 +552,26 @@ async function moveAgentSessionToTile(options: AgentIPCOptions, target: Terminal
   await terminal.moveAgentsViewSessionToTile(target)
 }
 
-export type AgentSessionLauncher = (rawInput: unknown) => Promise<AgentSessionCreateResult>
+export interface AgentSessionLaunchTarget {
+  workspaceId: string
+  tileId: string
+  provider: AgentProvider
+}
+
+/** Extras for main-process callers; the renderer cannot pass them. */
+export interface AgentSessionLaunchOptions {
+  /** Runs right before the terminal starts, when the session identity is known. */
+  beforeLaunch?: (target: AgentSessionLaunchTarget) => void
+  /** Runs when beforeLaunch or the launch itself fails. */
+  onLaunchFailed?: (target: AgentSessionLaunchTarget) => void
+  addDirectories?: string[]
+  readOnly?: boolean
+}
+
+export type AgentSessionLauncher = (
+  rawInput: unknown,
+  launchOptions?: AgentSessionLaunchOptions,
+) => Promise<AgentSessionCreateResult>
 
 let agentSessionLauncher: AgentSessionLauncher | null = null
 
@@ -572,7 +591,7 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
   const registry = options.registry ?? agentSessionRegistry
   const getBot = options.getBot ?? getBotById
 
-  return async (rawInput: unknown): Promise<AgentSessionCreateResult> => {
+  return async (rawInput, launchOptions = {}): Promise<AgentSessionCreateResult> => {
     const input = normalizeCreateInput(rawInput, promptImageDirectory)
     for (const image of input.images) {
       try {
@@ -713,13 +732,16 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
     }
 
     const target = { workspaceId: input.workspaceId, tileId }
+    const launchTarget = { ...target, provider }
+    const directories = [...(addDirectories ?? []), ...(launchOptions.addDirectories ?? [])]
     const spec: AgentsViewLaunchSpec = {
       provider,
       providerConfig,
       ...(!input.resumeSessionId && prompt !== undefined ? { prompt } : {}),
       ...(input.resumeSessionId ? { resumeSessionId: input.resumeSessionId } : {}),
       cwd,
-      ...(addDirectories ? { addDirectories } : {}),
+      ...(directories.length > 0 ? { addDirectories: directories } : {}),
+      ...(launchOptions.readOnly ? { readOnly: true } : {}),
       title,
       ...(worktree ? {} : { relativeCwd: input.resumeCwd ?? '.' }),
       ...(worktree ? {
@@ -733,10 +755,16 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
     }
 
     try {
+      launchOptions.beforeLaunch?.(launchTarget)
       await launchAgentSession(options, target, spec)
     } catch (error) {
       if (createdWorktree) await removeCreatedWorktree(createdWorktree, worktrees, links)
       if (sessionView) await removeSessionView(links, sessionView)
+      try {
+        launchOptions.onLaunchFailed?.(launchTarget)
+      } catch {
+        // The launch failure is the error to report.
+      }
       throw error
     }
 

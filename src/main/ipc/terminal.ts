@@ -42,7 +42,14 @@ import { ensureAgentShellStartupFiles } from '../agents/shellStartup'
 import { is } from '@electron-toolkit/utils'
 import { writeFileAtomic } from '@shared/atomicWrite'
 import type { BotToolId } from '@shared/bots'
-import { buildBotLaunchArgs, buildBotMcpConfigJson, resolveTileBot, type BotLaunchInput } from '../agents/botLaunch'
+import {
+  autoApprovedYiraTools,
+  buildAgentAccessArgs,
+  buildBotLaunchArgs,
+  buildBotMcpConfigJson,
+  resolveTileBot,
+  type BotLaunchInput,
+} from '../agents/botLaunch'
 import { getActiveBotBridge } from '../bots/botBridge'
 import { getBotById, writeBotRoleFile } from './bots'
 import {
@@ -60,6 +67,7 @@ import {
   type PersistentTerminalSubscriber,
   terminalResultFromSnapshot,
 } from '../persistentTerminalSessions'
+import { terminalDraftTracker } from '../work/terminalDrafts'
 
 function normalizeTerminalId(value: unknown): string | undefined {
   if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) return undefined
@@ -152,11 +160,13 @@ const persistentTerminalSessions = new PersistentTerminalSessions({
     getTerminalProcessActivityMonitor().setReportedWorking(identity, provider, state === 'working')
   },
   onAgentExit: (identity) => {
+    terminalDraftTracker.clear(identity)
     getTerminalProcessActivityMonitor().forgetTerminal(identity)
     agentAlerts.clearOnDestroy(identity.tileId)
     publishWorkspaceScriptSessionExit(identity)
   },
   onAgentDestroyed: (identity) => {
+    terminalDraftTracker.clear(identity)
     getTerminalProcessActivityMonitor().forgetTerminal(identity)
     agentAlerts.clearOnDestroy(identity.tileId)
     if (identity.tileId.startsWith('script-')) {
@@ -210,6 +220,8 @@ export interface AgentsViewLaunchSpec {
   cwd: string
   /** Folders outside `cwd` the agent may edit. */
   addDirectories?: string[]
+  /** The agent may read but not modify files. */
+  readOnly?: boolean
   /** Workspace-relative directory; absent when the session runs in a worktree. */
   relativeCwd?: string
   title?: string
@@ -491,21 +503,25 @@ export async function destroyWorkspaceScriptSession(target: TerminalSessionTarge
   publishWorkspaceScriptSessionDestroyed(runtimeTarget)
 }
 
-const AUTO_APPROVED_READ_TOOLS: BotToolId[] = ['sessions_search', 'session_read']
-
-/** Yira MCP server for a bot with granted tools; undefined when it has none or the bridge is down. */
-async function buildBotMcpLaunch(
+/**
+ * Yira MCP server for a bot with granted tools or a session with its own tools;
+ * undefined when there are none or the bridge is down.
+ */
+async function buildYiraMcpLaunch(
   provider: AgentProvider,
-  bot: NonNullable<AgentsViewLaunchSpec['bot']>,
+  bot: AgentsViewLaunchSpec['bot'],
   target: TerminalSessionTarget,
 ): Promise<BotLaunchInput['mcp']> {
-  if (bot.tools.length === 0) return undefined
+  const botTools = bot?.tools ?? []
   const bridge = getActiveBotBridge()
   if (!bridge) {
-    console.warn('[bots] bridge not running; starting without Yira tools')
+    if (botTools.length > 0) console.warn('[bots] bridge not running; starting without Yira tools')
     return undefined
   }
-  const token = bridge.issueToken({ workspaceId: target.workspaceId, tileId: target.tileId, botId: bot.id })
+  const scope = { workspaceId: target.workspaceId, tileId: target.tileId }
+  const sessionTools = bridge.sessionToolNames(scope)
+  if (botTools.length === 0 && sessionTools.length === 0) return undefined
+  const token = bridge.issueToken({ ...scope, ...(bot ? { botId: bot.id } : {}) })
   const scriptPath = is.dev
     ? join(process.cwd(), 'resources', 'yira-bot-mcp.mjs')
     : join(process.resourcesPath, 'yira-bot-mcp.mjs')
@@ -515,21 +531,21 @@ async function buildBotMcpLaunch(
   const claudeConfigPath = join(YIRA_HOME, 'bots', 'sessions', `${target.tileId}.mcp.json`)
   await fs.mkdir(dirname(claudeConfigPath), { recursive: true })
   await writeFileAtomic(claudeConfigPath, buildBotMcpConfigJson(server))
-  // Tools that open or start sessions stay out so the CLI asks the user.
-  const autoApprovedTools: string[] = AUTO_APPROVED_READ_TOOLS.filter((tool) => bot.tools.includes(tool))
-  if (bot.tools.includes('bots_call')) autoApprovedTools.push('bots_list')
-  return { ...server, claudeConfigPath, autoApprovedTools }
+  return { ...server, claudeConfigPath, autoApprovedTools: autoApprovedYiraTools(botTools, sessionTools) }
 }
 
-/** Claude reads the role from a file; Codex gets it inline, so only Claude needs the file written. */
-async function buildBotArgs(
+/**
+ * Model, role and Yira tools of a session; empty for one without a bot or tools.
+ * Claude reads the role from a file; Codex gets it inline, so only Claude needs the file written.
+ */
+async function buildYiraArgs(
   provider: AgentProvider,
-  bot: NonNullable<AgentsViewLaunchSpec['bot']>,
+  bot: AgentsViewLaunchSpec['bot'],
   target: TerminalSessionTarget,
 ): Promise<string[]> {
-  const roleFilePath = provider === 'claude' && bot.role.trim() ? await writeBotRoleFile(bot) : undefined
-  const mcp = await buildBotMcpLaunch(provider, bot, target)
-  return buildBotLaunchArgs({ provider, model: bot.model, role: bot.role, roleFilePath, mcp })
+  const roleFilePath = bot && provider === 'claude' && bot.role.trim() ? await writeBotRoleFile(bot) : undefined
+  const mcp = await buildYiraMcpLaunch(provider, bot, target)
+  return buildBotLaunchArgs({ provider, model: bot?.model ?? '', role: bot?.role ?? '', roleFilePath, mcp })
 }
 
 export async function createAgentsViewSession(
@@ -561,12 +577,16 @@ export async function createAgentsViewSession(
         : ['resume', resumeSessionId]))
     }
     // --add-dir accepts several values, so it must precede another flag, not the prompt.
-    for (const directory of spec.addDirectories ?? []) args.push('--add-dir', directory)
+    args.push(...buildAgentAccessArgs({
+      provider: spec.provider,
+      addDirectories: spec.addDirectories,
+      readOnly: spec.readOnly,
+    }))
     // A Claude session presets its conversation id so a canvas tile can resume
     // it later, the same mechanism buildFixedProviderCommand uses for tiles.
     const presetSessionId = spec.provider === 'claude' && !resumeSessionId ? randomUUID() : undefined
     if (presetSessionId) args.push('--session-id', presetSessionId)
-    if (spec.bot) args.push(...await buildBotArgs(spec.provider, spec.bot, runtimeTarget))
+    args.push(...await buildYiraArgs(spec.provider, spec.bot, runtimeTarget))
 
     const launch = buildAgentShellCommand({
       shellProfileId: shellProfile.id,
@@ -609,6 +629,14 @@ export async function createAgentsViewSession(
     }
   })
   return terminalResultFromSnapshot(snapshot)
+}
+
+/** Write Yira's own input to the running session of a tile; it does not count as a user draft. */
+export async function writeAgentSessionInput(target: TerminalSessionTarget, data: string): Promise<void> {
+  const runtimeTarget = normalizeTerminalSessionTarget(target, true)
+  const snapshot = await persistentTerminalSessions.attach(runtimeTarget)
+  if (!snapshot || snapshot.exitEvent) throw new Error('Agent session is no longer running')
+  await persistentTerminalSessions.write(snapshot.identity, data)
 }
 
 export function destroyAgentsViewSession(target: TerminalSessionTarget): Promise<void> {
@@ -714,12 +742,12 @@ async function buildTerminalDaemonSpawn(
       })
       if (!tileBot) console.warn('[bots] the bot of this tile is no longer available; starting without its role and tools')
     }
-    const botArgs = tileBot ? await buildBotArgs(agentLaunch.provider, tileBot, runtimeTarget) : []
+    const yiraArgs = await buildYiraArgs(agentLaunch.provider, tileBot ?? undefined, runtimeTarget)
     launchedAgentSessionIds.add(agentLaunch.sessionId)
     agentShellCommand = buildAgentShellCommand({
       shellProfileId: agentShellProfile!.id,
       command: agentLaunch.command,
-      args: [...agentLaunch.args, ...botArgs],
+      args: [...agentLaunch.args, ...yiraArgs],
       platform: process.platform,
       exitWithAgent: true,
       ...(startupDir ? { startupDir } : {}),
@@ -834,7 +862,9 @@ export function registerTerminalIPC(getWindow: () => BrowserWindow | null): void
   })
 
   ipcMain.handle('terminal:write', async (_, identity: TerminalSessionIdentity, data: string) => {
-    await persistentTerminalSessions.write(normalizeTerminalSessionIdentity(identity), data)
+    const runtimeIdentity = normalizeTerminalSessionIdentity(identity)
+    if (typeof data === 'string') terminalDraftTracker.noteInput(runtimeIdentity, data)
+    await persistentTerminalSessions.write(runtimeIdentity, data)
   })
 
   ipcMain.handle('terminal:acknowledgeAgentAlert', async (_, identity: TerminalSessionIdentity) => {

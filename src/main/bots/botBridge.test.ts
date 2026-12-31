@@ -6,7 +6,7 @@ import test from 'node:test'
 
 import type { BotDefinition, BotToolId } from '@shared/bots'
 
-import { BotBridge, type BotSessionScope, type BotToolProvider } from './botBridge'
+import { BotBridge, type BotSessionScope, type BotToolProvider, type SessionToolProvider } from './botBridge'
 
 const scope: BotSessionScope = { workspaceId: 'ws-1', tileId: 'tile-1', botId: 'bot-1' }
 
@@ -251,4 +251,80 @@ test('close removes the discovery file', async () => {
   } finally {
     await rm(home, { recursive: true, force: true })
   }
+})
+
+const botless: BotSessionScope = { workspaceId: 'ws-1', tileId: 'tile-1' }
+
+function makeSessionTools(available: (scope: BotSessionScope) => boolean = () => true): SessionToolProvider {
+  return {
+    isAvailable: available,
+    definitions: () => [{ name: 'work_context', description: 'context', inputSchema: { type: 'object' } }],
+    instructions: () => 'Read the work context.',
+    call: async (name, _args, callScope) => {
+      if (callScope.tileId !== 'tile-1') throw new Error('wrong tile')
+      return `ran ${name} in ${callScope.workspaceId}`
+    },
+  }
+}
+
+const toolNames = (reply: { result: { tools: Array<{ name: string }> } }): string[] => (
+  reply.result.tools.map((tool) => tool.name)
+)
+
+test('a token without a bot round trips', async () => {
+  await withBridge([], null, async ({ bridge }) => {
+    assert.deepEqual(bridge.verifyToken(bridge.issueToken(botless)), botless)
+  })
+})
+
+test('a session without a bot gets the session tools and their instructions', async () => {
+  await withBridge([makeProvider('session_read', 'session_read')], makeBot(['session_read']), async (fixture) => {
+    fixture.bridge.setSessionTools([makeSessionTools()])
+    fixture.token = fixture.bridge.issueToken(botless)
+
+    assert.deepEqual(toolNames(await rpcJson(fixture, 'tools/list')), ['work_context'])
+    assert.equal((await rpcJson(fixture, 'initialize', {})).result.instructions, 'Read the work context.')
+    const reply = await rpcJson(fixture, 'tools/call', { name: 'work_context' })
+    assert.equal(reply.result.content[0].text, 'ran work_context in ws-1')
+    const botTool = await rpcJson(fixture, 'tools/call', { name: 'session_read' })
+    assert.deepEqual(botTool.error, { code: -32602, message: 'Unknown tool' })
+    assert.deepEqual(fixture.bridge.sessionToolNames(botless), ['work_context'])
+  })
+})
+
+test('a session without a bot or session tools gets an empty list', async () => {
+  await withBridge([makeProvider('session_read', 'session_read')], null, async (fixture) => {
+    fixture.bridge.setSessionTools([makeSessionTools(() => false)])
+    fixture.token = fixture.bridge.issueToken(botless)
+
+    assert.deepEqual(toolNames(await rpcJson(fixture, 'tools/list')), [])
+    assert.equal((await rpcJson(fixture, 'initialize', {})).result.instructions, '')
+    assert.equal((await rpcJson(fixture, 'tools/call', { name: 'work_context' })).error.message, 'Unknown tool')
+    assert.deepEqual(fixture.bridge.sessionToolNames(botless), [])
+  })
+})
+
+test('a bot session lists and runs both kinds of tools', async () => {
+  await withBridge([makeProvider('session_read', 'session_read')], makeBot(['session_read']), async (fixture) => {
+    fixture.bridge.setSessionTools([makeSessionTools()])
+
+    assert.deepEqual(toolNames(await rpcJson(fixture, 'tools/list')), ['session_read', 'work_context'])
+    const instructions = (await rpcJson(fixture, 'initialize', {})).result.instructions
+    assert.match(instructions, /agent sessions in Yira\.\n\nRead the work context\./)
+    assert.equal((await rpcJson(fixture, 'tools/call', { name: 'session_read' })).result.content[0].text, 'ran session_read with {}')
+
+    fixture.setBot(null)
+    assert.deepEqual(toolNames(await rpcJson(fixture, 'tools/list')), ['work_context'])
+    assert.equal((await rpcJson(fixture, 'tools/call', { name: 'work_context' })).result.isError, undefined)
+    assert.equal((await rpcJson(fixture, 'tools/call', { name: 'session_read' })).error.code, -32001)
+  })
+})
+
+test('a failing session tool is reported as a tool error', async () => {
+  await withBridge([], null, async (fixture) => {
+    fixture.bridge.setSessionTools([makeSessionTools()])
+    fixture.token = fixture.bridge.issueToken({ workspaceId: 'ws-1', tileId: 'tile-2' })
+    const reply = await rpcJson(fixture, 'tools/call', { name: 'work_context' })
+    assert.deepEqual(reply.result, { content: [{ type: 'text', text: 'wrong tile' }], isError: true })
+  })
 })

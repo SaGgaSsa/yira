@@ -83,6 +83,7 @@ import type { TerminalSessionIdentity, TerminalSessionTarget } from '@shared/ter
 import type { ModPanel, ModPanelChange, ModPanelPress } from '@shared/modPanels'
 import type { BotCallConfirmRequest, BotDefinition, BotDefinitionInput, BotOpenSessionEvent } from '@shared/bots'
 import type { Routine, RoutineInput, RoutineRunResult } from '@shared/routines'
+import type { WorkApi } from '@shared/workApi'
 
 type NoteData = {
   title?: string
@@ -141,6 +142,7 @@ interface ElectronWorld {
     runNow: (id: string) => Promise<RoutineRunResult>
     onChanged: (callback: (routines: Routine[]) => void) => () => void
   }
+  work: WorkApi
   scripts: {
     snapshot: (workspaceId: string) => Promise<WorkspaceScriptsSnapshot>
     run: (input: { workspaceId: string; scriptId: string }) => Promise<WorkspaceScriptRun>

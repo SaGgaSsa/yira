@@ -1,0 +1,55 @@
+import type { AgentSessionCreateResult } from './types'
+import type {
+  Work,
+  WorkCreateInput,
+  WorkDecision,
+  WorkDecisionInput,
+  WorkEvent,
+  WorkQuestion,
+  WorkSessionOpenInput,
+  WorkSnapshot,
+  WorkTask,
+  WorkTaskCreateInput,
+  WorkUpdateInput,
+} from './work'
+
+export const WORK_CALL_CHANNEL = 'work:call'
+export const WORK_CHANGED_CHANNEL = 'work:changed'
+
+/** What the interface can do with the registry. Agents use the MCP tools instead. */
+export interface WorkActions {
+  snapshot(): Promise<WorkSnapshot>
+  events(workId: string): Promise<WorkEvent[]>
+  createWork(input: WorkCreateInput): Promise<Work>
+  updateWork(workId: string, patch: WorkUpdateInput): Promise<Work>
+  startWork(workId: string): Promise<Work>
+  resolveMissingWorkspace(workId: string, workspaceId: string, resolution: 'added' | 'left-out'): Promise<Work>
+  approveDesign(workId: string): Promise<Work>
+  requestDesignChanges(workId: string, feedback: string): Promise<Work>
+  createTask(input: WorkTaskCreateInput): Promise<WorkTask>
+  recordTaskResult(taskId: string, result: { passed: boolean; note: string }): Promise<WorkTask>
+  resumeTask(taskId: string): Promise<WorkTask>
+  discardTask(taskId: string, reason: string, resumeWhen: string): Promise<WorkTask>
+  answerQuestion(questionId: string, answer: string): Promise<WorkQuestion>
+  recordUserDecision(workId: string, input: WorkDecisionInput): Promise<WorkDecision>
+  acceptDecision(decisionId: string): Promise<WorkDecision>
+  replaceDecision(decisionId: string, input: WorkDecisionInput): Promise<WorkDecision>
+  closeWork(workId: string): Promise<Work>
+  discardWork(workId: string, reason: string): Promise<Work>
+  openSession(input: WorkSessionOpenInput): Promise<AgentSessionCreateResult>
+  /** Sends a pending message even when the terminal has unsent text. */
+  deliverMessage(messageId: string): Promise<void>
+}
+
+export type WorkActionName = keyof WorkActions
+
+export const WORK_ACTION_NAMES = [
+  'snapshot', 'events', 'createWork', 'updateWork', 'startWork', 'resolveMissingWorkspace', 'approveDesign',
+  'requestDesignChanges', 'createTask', 'recordTaskResult', 'resumeTask', 'discardTask', 'answerQuestion',
+  'recordUserDecision', 'acceptDecision', 'replaceDecision', 'closeWork', 'discardWork', 'openSession',
+  'deliverMessage',
+] as const satisfies readonly WorkActionName[]
+
+export interface WorkApi extends WorkActions {
+  onChanged(callback: () => void): () => void
+}

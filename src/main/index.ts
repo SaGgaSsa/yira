@@ -17,6 +17,7 @@ import {
   stopTerminalDaemonForUpdate,
   stopTerminalProcessActivityMonitor,
   countRunningTerminalSessions,
+  writeAgentSessionInput,
 } from './ipc/terminal'
 import { getEnabledAgentProviders, getEnabledAgentUsageSources, getWorktreesDirectory, loadStoredUserSettings, registerSettingsIPC } from './ipc/settings'
 import { registerNotesIPC } from './ipc/notes'
@@ -52,7 +53,14 @@ import { isUpdateInstallPending, registerUpdateIPC, scheduleStartupUpdateCheck }
 import { loadWindowState, saveWindowState } from './windowState'
 import { coordinateWindowClose, type CloseFailureDecision } from './windowCloseCoordinator'
 import { getWindowMaterialOptions, setWindowBackgroundMaterial } from './windowMaterial'
-import { mainText } from './i18n'
+import { getMainLanguage, mainText } from './i18n'
+import { registerUnavailableWorkIPC, registerWorkIPC } from './ipc/work'
+import { terminalDraftTracker } from './work/terminalDrafts'
+import { WorkDelivery } from './work/workDelivery'
+import { createWorkSessionOpener } from './work/workSessions'
+import { createWorkStore } from './work/workStore'
+import type { WorkStore } from './work/workStoreContract'
+import { createWorkToolProvider } from './work/workTools'
 import { ModPanelBridge } from './modPanelBridge'
 import { broadcastModPanelChange, registerModPanelsIPC } from './ipc/modPanels'
 
@@ -65,6 +73,8 @@ const modPanelBridge = new ModPanelBridge({
   discoveryFile: MOD_PANEL_DISCOVERY_PATH,
   onChange: broadcastModPanelChange,
 })
+let workStore: WorkStore | null = null
+let workDelivery: WorkDelivery | null = null
 const botBridge = new BotBridge({ homeDirectory: YIRA_HOME, getBot: getBotById })
 setActiveBotBridge(botBridge)
 // Terminals inherit process.env, so mods can find the bridge before any spawns.
@@ -113,6 +123,45 @@ function registerBotTools(): void {
     openSession: (event) => { sendToMainWindow('bots:openSession', event) },
     confirmBotCall: (input) => callConfirmBroker.request(input),
   }))
+}
+
+/** Opens the work registry and gives its sessions their tools. Without it, the rest of Yira still runs. */
+function registerWork(): void {
+  try {
+    const store = createWorkStore({ databasePath: join(YIRA_HOME, 'work.db') })
+    workStore = store
+    botBridge.setSessionTools([createWorkToolProvider({ store, getWorkspaces: getWorkspaceSummaries })])
+    const delivery = new WorkDelivery({
+      store,
+      registry: agentSessionRegistry,
+      drafts: terminalDraftTracker,
+      write: writeAgentSessionInput,
+    })
+    workDelivery = delivery
+    registerWorkIPC({
+      store,
+      openSession: createWorkSessionOpener({
+        store,
+        getLauncher: getAgentSessionLauncher,
+        getActiveSessions: () => agentSessionRegistry.snapshot().sessions,
+        getWorkspaces: getWorkspaceSummaries,
+        getLanguage: getMainLanguage,
+      }),
+      deliverMessage: (messageId) => delivery.forceDeliver(messageId),
+    })
+    delivery.start()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error('[main] work registry failed:', message)
+    registerUnavailableWorkIPC(message)
+  }
+}
+
+function closeWork(): void {
+  workDelivery?.stop()
+  workStore?.close()
+  workDelivery = null
+  workStore = null
 }
 
 /** The text of the last reply of a routine run, or null when the run ended without one. */
@@ -239,6 +288,7 @@ app.on('before-quit', (event) => {
     stopTerminalProcessActivityMonitor()
     void modPanelBridge.close()
     routineScheduler.stop()
+    closeWork()
     void botBridge.close().catch(() => undefined)
     void flushAgentHistoryIndex().catch(() => undefined)
     return
@@ -370,6 +420,7 @@ app.whenReady().then(async () => {
   registerBotsIPC()
   registerRoutinesIPC()
   registerBotTools()
+  registerWork()
   setRoutineRunHandler((id) => routineScheduler.runRoutine(id, 'manual'))
   routineScheduler.start()
   void botBridge.start().catch((error) => {
