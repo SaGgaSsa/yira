@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
+import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WORK_LIMITS, WORK_STAGES, type Work, type WorkFlow, type WorkStage } from '@shared/work'
 import { splitLines, startBlocker } from '@/utils/workView'
+import { MultiSelectMenu } from '../SelectMenu'
 import {
   BackButton,
   DiscardWorkButton,
@@ -29,7 +31,7 @@ export function WorkCreateForm({ context, work, initial }: {
   const { t } = useTranslation()
   const [title, setTitle] = useState(work?.title ?? initial?.title ?? '')
   const [objective, setObjective] = useState(work?.objective ?? initial?.objective ?? '')
-  const [criteriaText, setCriteriaText] = useState(work?.criteria.join('\n') ?? '')
+  const [criteriaText, setCriteriaText] = useState(work?.criteria.join('\n') ?? t('work.create.defaultCriteria'))
   const [workspaceIds, setWorkspaceIds] = useState<string[]>(work?.workspaceIds ?? initial?.workspaceIds ?? [])
   const [flow, setFlow] = useState<WorkFlow>(work?.flow ?? context.defaults.defaultFlow)
   const [saving, setSaving] = useState(false)
@@ -52,10 +54,6 @@ export function WorkCreateForm({ context, work, initial }: {
     else if (saved) context.openList()
     // It was created but could not start: stay on it instead of creating it twice.
     else if (!work && workId) context.openWork(workId)
-  }
-
-  const toggleWorkspace = (id: string, checked: boolean) => {
-    setWorkspaceIds((current) => checked ? [...current, id] : current.filter((candidate) => candidate !== id))
   }
 
   const skipped = (stage: WorkStage) => flow === 'short' && (stage === 'design' || stage === 'review')
@@ -134,20 +132,31 @@ export function WorkCreateForm({ context, work, initial }: {
         {context.workspaces.length === 0 ? (
           <p className="text-sm text-text-secondary">{t('work.create.noWorkspaces')}</p>
         ) : (
-          <ul className="rounded-lg border border-border-subtle bg-bg-secondary">
-            {context.workspaces.map((workspace) => (
-              <li key={workspace.id} className="border-b border-border last:border-b-0">
-                <label className="flex items-center gap-3 px-3 py-2.5 text-sm text-text-primary">
-                  <input
-                    type="checkbox"
-                    checked={workspaceIds.includes(workspace.id)}
-                    onChange={(event) => toggleWorkspace(workspace.id, event.target.checked)}
-                  />
-                  <span className="min-w-0 truncate">{workspace.name}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <div className="flex flex-wrap items-center gap-2">
+            <MultiSelectMenu
+              values={workspaceIds}
+              options={context.workspaces.map(({ id, name }) => ({ value: id, label: name }))}
+              text={t('work.create.chooseWorkspaces')}
+              ariaLabel={t('work.create.workspaces')}
+              onChange={setWorkspaceIds}
+            />
+            {workspaceIds.map((id) => {
+              const name = context.workspaceName(id)
+              return (
+                <span key={id} className="inline-flex min-w-0 max-w-60 items-center gap-1 rounded-full border border-border-visible bg-bg-tertiary py-1 pl-3 pr-1.5 text-sm text-text-primary">
+                  <span className="min-w-0 truncate" title={name}>{name}</span>
+                  <button
+                    type="button"
+                    aria-label={t('work.create.removeWorkspace', { workspace: name })}
+                    className="shrink-0 rounded-full p-0.5 text-text-secondary hover:text-text-display focus-visible:outline-2 focus-visible:outline-accent"
+                    onClick={() => setWorkspaceIds((current) => current.filter((candidate) => candidate !== id))}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </span>
+              )
+            })}
+          </div>
         )}
         <p className="text-xs text-text-secondary">{t('work.create.workspacesHint')}</p>
       </fieldset>

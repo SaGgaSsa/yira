@@ -6,7 +6,8 @@ import { WORK_LIMITS, WORK_STAGES, type WorkNotDone, type WorkStage } from '@sha
 import type { WorkApi } from '@shared/workApi'
 import { useWork } from '@/hooks/useWork'
 import { filterEntries, isWorkActive, worksInWorkspace } from '@/utils/workView'
-import { BackButton, workButtonClass, workSelectClass, type WorkViewContext } from './shared'
+import { SelectMenu } from '../SelectMenu'
+import { BackButton, workButtonClass, type WorkViewContext } from './shared'
 import { WorkCreateForm } from './WorkCreateForm'
 import { WorkDecisions } from './WorkDecisions'
 import { WorkDesignReview } from './WorkDesignReview'
@@ -112,17 +113,17 @@ export function WorkScreen({
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg-primary" data-work-view="true">
       {tab && (
-        <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-6 pt-3">
-          <h1 className="pb-3 text-xl font-semibold text-text-display">{t('work.title')}</h1>
-          <nav aria-label={t('work.viewsLabel')} className="flex flex-1 gap-5 self-end">
+        <header className="flex shrink-0 flex-wrap items-stretch gap-x-6 border-b border-border px-6">
+          <h1 className="flex min-h-12 items-center text-xl font-semibold text-text-display">{t('work.title')}</h1>
+          <nav aria-label={t('work.viewsLabel')} className="flex min-h-12 flex-1 gap-5">
             {([['list', 'work.tabWorks', activeCount], ['decisions', 'work.tabDecisions', entryCount]] as const).map(
               ([name, label, count]) => (
                 <button
                   key={name}
                   type="button"
                   aria-current={tab === name ? 'page' : undefined}
-                  className={`flex items-baseline gap-2 whitespace-nowrap border-b-2 pb-3 text-sm focus-visible:outline-2 focus-visible:outline-accent ${
-                    tab === name ? 'border-text-display text-text-display' : 'border-transparent text-text-secondary'
+                  className={`flex items-center gap-2 whitespace-nowrap border-y-2 border-t-transparent text-sm focus-visible:outline-2 focus-visible:outline-accent ${
+                    tab === name ? 'border-b-text-display text-text-display' : 'border-b-transparent text-text-secondary'
                   }`}
                   onClick={() => setRoute(name === 'list' ? { name: 'list' } : { name: 'decisions' })}
                 >
@@ -132,23 +133,31 @@ export function WorkScreen({
               ),
             )}
           </nav>
-          <div className="flex flex-wrap items-center gap-2 pb-3">
+          <div className="flex flex-wrap items-center gap-2 py-3">
             {tab === 'decisions' && (
               <>
-                <select aria-label={t('work.workFilter')} className={workSelectClass} value={workId} onChange={(event) => setWorkId(event.target.value)}>
-                  <option value="">{t('work.allWorks')}</option>
-                  {snapshot.works.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-                </select>
-                <select aria-label={t('work.stageFilter')} className={workSelectClass} value={stage} onChange={(event) => setStage(event.target.value as WorkStage | '')}>
-                  <option value="">{t('work.allStages')}</option>
-                  {WORK_STAGES.map((item) => <option key={item} value={item}>{t(`work.stages.${item}`)}</option>)}
-                </select>
+                <SelectMenu
+                  ariaLabel={t('work.workFilter')}
+                  className="max-w-60"
+                  value={workId}
+                  options={[{ value: '', label: t('work.allWorks') }, ...snapshot.works.map((item) => ({ value: item.id, label: item.title }))]}
+                  onChange={setWorkId}
+                />
+                <SelectMenu<WorkStage | ''>
+                  ariaLabel={t('work.stageFilter')}
+                  value={stage}
+                  options={[{ value: '', label: t('work.allStages') }, ...WORK_STAGES.map((item) => ({ value: item, label: t(`work.stages.${item}`) }))]}
+                  onChange={setStage}
+                />
               </>
             )}
-            <select aria-label={t('work.workspaceFilter')} className={workSelectClass} value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)}>
-              <option value="">{t('work.allWorkspaces')}</option>
-              {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-            </select>
+            <SelectMenu
+              ariaLabel={t('work.workspaceFilter')}
+              className="max-w-60"
+              value={workspaceId}
+              options={[{ value: '', label: t('work.allWorkspaces') }, ...workspaces.map(({ id, name }) => ({ value: id, label: name }))]}
+              onChange={setWorkspaceId}
+            />
             <button type="button" className={workButtonClass.primary} onClick={() => setRoute({ name: 'new' })}>
               <Plus size={14} aria-hidden="true" />
               {t('work.newWork')}

@@ -90,7 +90,7 @@ test('opens the design session read-only in the first folder with the others add
   assert.deepEqual(result, { workspaceId: 'ws-api', tileId: 'agent-1', provider: 'claude' })
   const [{ input, options }] = launches
   assert.deepEqual(Object.keys(input).sort(), ['prompt', 'workspaceId'])
-  assert.equal(input.prompt, 'Diseño de CLI: Clients and "more"\nEmpieza llamando a la herramienta work_context y responde en español.')
+  assert.equal(input.prompt, 'Diseño: Clients and "more"\nEmpieza llamando a la herramienta work_context y responde en español.')
   assert.equal(getAgentPromptIssue(input.prompt), null)
   assert.deepEqual(options.addDirectories, ['/repos/web'])
   assert.equal(options.readOnly, true)
@@ -104,7 +104,7 @@ test('opens a task in its workspace; only implement writes and may use a worktre
     workspaceId: 'ws-web',
     provider: 'codex',
     worktree: true,
-    prompt: 'CLI-1: List clients (work CLI: Clients and "more"; stage: implement)\nStart by calling the work_context tool, and reply in English.',
+    prompt: 'CLI-1: List clients (work: Clients and "more"; stage: implement)\nStart by calling the work_context tool, and reply in English.',
   })
   assert.equal(implement.launches[0].options.readOnly, undefined)
   assert.equal(implement.launches[0].options.addDirectories, undefined)

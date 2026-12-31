@@ -109,7 +109,6 @@ export function WorkDesignReview({ context, work }: {
       <div className="flex flex-col items-start gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <BackButton onClick={context.openList} />
-          <span className="font-mono text-xs text-text-secondary">{work.key}</span>
           {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
           <span className="text-xs text-warning">{t('work.stageOf', { stage: t('work.stages.design'), number: 2 })}</span>
         </div>

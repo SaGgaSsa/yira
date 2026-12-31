@@ -48,7 +48,6 @@ export function WorkList({ context, workspaceId }: {
           <ul className="mt-2 flex flex-col">
             {finished.map((work) => (
               <li key={work.id} className="flex flex-wrap items-center gap-3 border-t border-border py-2">
-                <span className="font-mono text-xs text-text-secondary">{work.key}</span>
                 <span className="min-w-0 flex-1 break-words text-sm text-text-primary">{work.title}</span>
                 <span className="text-xs text-text-secondary">
                   {work.phase === 'done'
