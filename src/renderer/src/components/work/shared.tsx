@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AgentActiveSession, AgentProvider } from '@shared/types'
+import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
 import type { WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
 import { requestConfirm, requestPrompt } from '../AppDialogHost'
@@ -15,6 +15,7 @@ export interface WorkViewContext {
   workspaceName: (workspaceId: string) => string
   sessions: readonly AgentActiveSession[]
   providers: readonly AgentProvider[]
+  defaults: Omit<WorkSettings, 'enabled'>
   run: (action: () => Promise<unknown>) => Promise<boolean>
   onOpenSession: (workspaceId: string, tileId: string) => void
   openWork: (workId: string) => void
@@ -80,10 +81,10 @@ export function SessionLauncher({ context, input, label, allowWorktree, primary 
   const { t } = useTranslation()
   const id = useId()
   const [choice, setChoice] = useState<AgentProvider | null>(null)
-  const [worktree, setWorktree] = useState(false)
+  const [worktree, setWorktree] = useState(context.defaults.worktree)
   const [opening, setOpening] = useState(false)
-  const { providers } = context
-  const provider = choice && providers.includes(choice) ? choice : providers[0]
+  const { providers, defaults } = context
+  const provider = [choice, defaults.defaultProvider].find((item) => item && providers.includes(item)) ?? providers[0]
 
   const open = async () => {
     setOpening(true)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import React from 'react'
 import { EMPTY_WORK_SNAPSHOT, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
+import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { WorkApi } from '@shared/workApi'
 import { initializeI18n } from '../../i18n'
 import { clickButton, flushReact, installTestDom } from '../../testing/testDom'
@@ -79,6 +80,7 @@ async function mount(api: WorkApi, props: Partial<WorkScreenProps> = {}) {
         workspaces={workspaces}
         sessions={[]}
         providers={['claude']}
+        defaults={DEFAULT_USER_SETTINGS.work}
         onOpenSession={() => undefined}
         {...props}
       />
@@ -257,4 +259,25 @@ test('shows the progress graph, follows a selected task and clears it with Escap
   await clickButton('Stages')
   assert.doesNotMatch(again.text(), /Unblocks the most/)
   await again.unmount()
+})
+
+test('starts from the defaults chosen in Settings', async () => {
+  const { api, calls } = fakeApi(snapshot)
+  const defaults = { defaultFlow: 'short', defaultProvider: 'codex', worktree: true } as const
+  const view = await mount(api, { providers: ['claude', 'codex'], defaults, initialWorkId: 'w' })
+  await clickButton('Open agent')
+  assert.deepEqual(calls.at(-1), ['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'codex', worktree: true }])
+  await view.unmount()
+
+  const list = await mount(api, { defaults })
+  await clickButton('New work')
+  const short = list.buttons('ShortImplement and test. For small changes.')[0]
+  assert.equal(short.getAttribute('aria-pressed'), 'true')
+  await list.unmount()
+
+  // A default agent that is no longer enabled is ignored.
+  const claudeOnly = await mount(api, { defaults, initialWorkId: 'w' })
+  await clickButton('Open agent')
+  assert.equal((calls.at(-1)?.[1] as { provider: string }).provider, 'claude')
+  await claudeOnly.unmount()
 })

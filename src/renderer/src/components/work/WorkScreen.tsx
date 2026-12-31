@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import type { AgentActiveSession, AgentProvider } from '@shared/types'
+import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
 import { WORK_LIMITS, WORK_STAGES, type WorkNotDone, type WorkStage } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
 import { useWork } from '@/hooks/useWork'
@@ -19,6 +19,8 @@ export interface WorkScreenProps {
   workspaces: readonly { id: string; name: string }[]
   sessions: readonly AgentActiveSession[]
   providers: readonly AgentProvider[]
+  /** Choices preselected in the forms. */
+  defaults: Omit<WorkSettings, 'enabled'>
   onOpenSession: (workspaceId: string, tileId: string) => void
   initialWorkId?: string
 }
@@ -30,6 +32,7 @@ export function WorkScreen({
   workspaces,
   sessions,
   providers,
+  defaults,
   onOpenSession,
   initialWorkId,
 }: WorkScreenProps): React.ReactElement {
@@ -57,6 +60,7 @@ export function WorkScreen({
     workspaceName: (id) => workspaces.find((workspace) => workspace.id === id)?.name || id,
     sessions,
     providers,
+    defaults,
     run,
     onOpenSession,
     openWork,

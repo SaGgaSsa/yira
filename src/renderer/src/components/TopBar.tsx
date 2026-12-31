@@ -42,7 +42,7 @@ interface TopBarProps {
   onSetViewMode: (mode: ViewMode) => void
   onFitToContent: () => void
   onZoomToggle: () => void
-  onOpenSettings: () => void
+  onToggleSettings: () => void
   onOpenZenWorkspace?: (workspaceId: string) => void
 }
 
@@ -107,28 +107,35 @@ export function TopBar({
   onSetViewMode,
   onFitToContent,
   onZoomToggle,
-  onOpenSettings,
+  onToggleSettings,
   onOpenZenWorkspace,
 }: TopBarProps): React.ReactElement {
   const { t } = useTranslation()
   const agents = useSettingsStore((state) => state.agents)
+  const workEnabled = useSettingsStore((state) => state.work.enabled)
   const zoomPercent = Math.round(zoom * 100)
   const SplitIcon = splitOrientation === 'horizontal' ? SquareSplitVertical : SquareSplitHorizontal
   const isGridWorkspace = workspaceType === 'grid'
   const activityOpen = mainView === 'activity'
   const workOpen = mainView === 'work'
+  const settingsOpen = mainView === 'settings'
   const homeOpen = mainView === 'home'
-  // With Activity, Work or Home on top, no view button is selected and the tile controls are hidden.
+  // With Activity, Work, Settings or Home on top, no view button is selected and the tile controls are hidden.
   const overlayOpen = mainView !== 'workspace'
   const focusActive = !overlayOpen && viewMode === 'fullview'
   const FocusIcon = readingMode ? RectangleVertical : Columns2
-  const workButton = <WorkButton api={workApi} sessions={workspaceSwitcher.sessions} active={workOpen} onClick={onToggleWork} />
+  const workButton = workEnabled && <WorkButton api={workApi} sessions={workspaceSwitcher.sessions} active={workOpen} onClick={onToggleWork} />
   const settingsButton = (
     <button
-      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display"
-      onClick={onOpenSettings}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+        settingsOpen
+          ? 'bg-text-primary text-text-inverse'
+          : 'text-text-secondary hover:bg-hover-bg hover:text-text-display'
+      }`}
+      onClick={onToggleSettings}
       title={t('common.settings')}
       aria-label={t('common.settings')}
+      aria-pressed={settingsOpen}
     >
       <Settings size={14} />
     </button>
@@ -147,8 +154,10 @@ export function TopBar({
         <>
           <div className="flex max-w-[calc(50%-16rem)] items-center gap-1 overflow-hidden">
             <button
-              className="inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display"
+              className="inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display disabled:cursor-not-allowed disabled:opacity-40"
               onClick={onToggleSidebar}
+              // The settings menu takes the place of the sidebar and is always shown.
+              disabled={settingsOpen}
               title={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
               aria-label={sidebarCollapsed ? t('sidebar.open') : t('sidebar.collapse')}
             >
@@ -243,7 +252,7 @@ export function TopBar({
             )}
 
             {/* Scripts belong to the active workspace, so the control stays available in Agents View. */}
-            {workspaceId && !activityOpen && !workOpen && (
+            {workspaceId && !activityOpen && !workOpen && !settingsOpen && (
               <WorkspaceRunControl
                 workspaceId={workspaceId}
                 workspaceName={workspaceName}

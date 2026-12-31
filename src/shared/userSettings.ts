@@ -80,9 +80,17 @@ export function normalizeUserSettings(raw: RawUserSettings = {}): UserSettings {
     return typeof value === 'boolean' ? value : DEFAULT_USER_SETTINGS.tiles.creationAvailability[type]
   }
 
+  const { work } = raw
+
   return {
     ...DEFAULT_USER_SETTINGS,
     ...settings,
+    work: {
+      enabled: work?.enabled === true,
+      defaultFlow: work?.defaultFlow === 'short' ? 'short' : 'full',
+      defaultProvider: work?.defaultProvider === 'claude' || work?.defaultProvider === 'codex' ? work.defaultProvider : null,
+      worktree: work?.worktree === true,
+    },
     agents: {
       claude: { enabled: raw.agents?.claude?.enabled !== false },
       codex: { enabled: raw.agents?.codex?.enabled !== false },

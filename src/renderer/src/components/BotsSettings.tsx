@@ -25,6 +25,7 @@ import { useBots } from '@/hooks/useBots'
 import { agentProviderDetails } from './AgentUsageIndicator'
 import { BOT_ICON_COMPONENTS, BotAvatar } from './botVisuals'
 import { BotRoutines } from './BotRoutines'
+import { Switch, settingsCardClass } from './settings/controls'
 
 interface BotsSettingsProps {
   enabledProviders: AgentProvider[]
@@ -46,9 +47,9 @@ interface BotForm {
 
 type Selection = { kind: 'bot'; id: string } | { kind: 'new'; key: number }
 
-const BLOCK_CLASS = 'rounded-[20px] border border-border-visible bg-bg-primary px-4 py-4'
+const BLOCK_CLASS = `${settingsCardClass} px-4 py-4`
 const FOCUS_CLASS = 'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--interactive)'
-const FIELD_CLASS = `w-full rounded-[12px] border border-border-visible bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary ${FOCUS_CLASS}`
+const FIELD_CLASS = `w-full rounded-lg border border-border-visible bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary ${FOCUS_CLASS}`
 const SECONDARY_BUTTON_CLASS = `rounded-full border border-border-visible px-4 py-2 text-sm text-text-secondary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_CLASS}`
 const PEER_FOCUS_CLASS = 'peer-focus-visible:outline-solid peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--interactive)'
 
@@ -196,7 +197,7 @@ interface BotListProps {
 
 function BotList({ bots, loaded, selection, onSelect, onNew }: BotListProps): React.ReactElement {
   const { t } = useTranslation()
-  const rowClass = (selected: boolean): string => `flex w-full items-center gap-2.5 rounded-[14px] border px-3 py-2 text-left transition-colors ${FOCUS_CLASS} ${
+  const rowClass = (selected: boolean): string => `flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${FOCUS_CLASS} ${
     selected ? 'border-accent bg-accent-subtle' : 'border-transparent hover:bg-hover-bg'
   }`
 
@@ -328,10 +329,10 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
         <div className="flex flex-col gap-3 @4xl:grid @4xl:grid-cols-2 @4xl:items-start">
           <div className="contents @4xl:flex @4xl:min-w-0 @4xl:flex-col @4xl:gap-3">
             <section className={`${BLOCK_CLASS} order-1`} aria-labelledby={`${ids}-identity`}>
-              <h4 id={`${ids}-identity`} className="nd-label text-text-display">{t('bots.identity')}</h4>
+              <h4 id={`${ids}-identity`} className="text-sm text-text-display">{t('bots.identity')}</h4>
               <div className="mt-3 space-y-4">
                 <div>
-                  <label htmlFor={`${ids}-name`} className="nd-label text-text-secondary">{t('bots.name')}</label>
+                  <label htmlFor={`${ids}-name`} className="text-xs text-text-secondary">{t('bots.name')}</label>
                   <input
                     id={`${ids}-name`}
                     type="text"
@@ -356,7 +357,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
                   onChange={(color) => update({ color })}
                 />
                 <div className="flex items-center gap-3 border-t border-border pt-3">
-                  <span className="nd-label text-text-secondary">{t('bots.preview')}</span>
+                  <span className="text-xs text-text-secondary">{t('bots.preview')}</span>
                   <BotAvatar icon={form.icon} color={form.color} size={28} />
                   <span className="min-w-0 truncate text-sm text-text-display">
                     {form.name.trim() || t('bots.newBotDraft')}
@@ -366,10 +367,10 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
             </section>
 
             <section className={`${BLOCK_CLASS} order-2`} aria-labelledby={`${ids}-agent`}>
-              <h4 id={`${ids}-agent`} className="nd-label text-text-display">{t('bots.agent')}</h4>
+              <h4 id={`${ids}-agent`} className="text-sm text-text-display">{t('bots.agent')}</h4>
               <div className="mt-3 space-y-4">
                 <div>
-                  <div id={`${ids}-provider`} className="nd-label text-text-secondary">{t('bots.provider')}</div>
+                  <div id={`${ids}-provider`} className="text-xs text-text-secondary">{t('bots.provider')}</div>
                   <div role="radiogroup" aria-labelledby={`${ids}-provider`} className="mt-2 flex flex-wrap gap-2">
                     {providerOptions.map((provider) => (
                       <label
@@ -392,7 +393,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
                   )}
                 </div>
                 <div>
-                  <label htmlFor={`${ids}-model`} className="nd-label text-text-secondary">{t('bots.model')}</label>
+                  <label htmlFor={`${ids}-model`} className="text-xs text-text-secondary">{t('bots.model')}</label>
                   <input
                     id={`${ids}-model`}
                     type="text"
@@ -413,7 +414,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
             </section>
 
             <section className={`${BLOCK_CLASS} order-3`}>
-              <label htmlFor={`${ids}-description`} className="nd-label text-text-display">{t('bots.purpose')}</label>
+              <label htmlFor={`${ids}-description`} className="text-sm text-text-display">{t('bots.purpose')}</label>
               <textarea
                 id={`${ids}-description`}
                 className={`${FIELD_CLASS} mt-3 min-h-20 resize-y`}
@@ -432,7 +433,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
             </section>
 
             <section className={`${BLOCK_CLASS} order-6`} aria-labelledby={`${ids}-workspaces`}>
-              <h4 id={`${ids}-workspaces`} className="nd-label text-text-display">{t('bots.workspaces')}</h4>
+              <h4 id={`${ids}-workspaces`} className="text-sm text-text-display">{t('bots.workspaces')}</h4>
               <WorkspaceScopePicker
                 name={`${ids}-workspaces-radio`}
                 labelId={`${ids}-workspaces`}
@@ -446,7 +447,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
 
           <div className="contents @4xl:flex @4xl:min-w-0 @4xl:flex-col @4xl:gap-3">
             <section className={`${BLOCK_CLASS} order-4`}>
-              <label htmlFor={`${ids}-role`} className="nd-label text-text-display">{t('bots.role')}</label>
+              <label htmlFor={`${ids}-role`} className="text-sm text-text-display">{t('bots.role')}</label>
               <textarea
                 id={`${ids}-role`}
                 className={`${FIELD_CLASS} mt-3 min-h-64 resize-y font-mono @4xl:min-h-72`}
@@ -466,7 +467,7 @@ function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: Bo
             </section>
 
             <section className={`${BLOCK_CLASS} order-5`} aria-labelledby={`${ids}-tools`}>
-              <h4 id={`${ids}-tools`} className="nd-label text-text-display">{t('bots.yiraTools')}</h4>
+              <h4 id={`${ids}-tools`} className="text-sm text-text-display">{t('bots.yiraTools')}</h4>
               <p className="mt-2 text-xs text-text-secondary">{t('bots.yiraToolsNote')}</p>
               <ul className="mt-3 space-y-1">
                 {BOT_TOOL_IDS.map((tool) => (
@@ -572,18 +573,12 @@ interface ToggleRowProps {
 function ToggleRow({ label, help, checked, onChange }: ToggleRowProps): React.ReactElement {
   const helpId = useId()
   return (
-    <label className="flex cursor-pointer items-start gap-2 rounded-[10px] px-2 py-1.5 hover:bg-hover-bg">
-      <input
-        type="checkbox"
-        className="mt-0.5 accent-(--accent)"
-        checked={checked}
-        aria-describedby={helpId}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span className="min-w-0">
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-hover-bg">
+      <span className="min-w-0 flex-1">
         <span className="block text-sm text-text-primary">{label}</span>
         <span id={helpId} className="block text-xs text-text-secondary">{help}</span>
       </span>
+      <Switch checked={checked} describedBy={helpId} onChange={onChange} />
     </label>
   )
 }
@@ -617,7 +612,7 @@ function IconPicker({ labelId, name, value, color, onChange }: IconPickerProps):
   const { t } = useTranslation()
   return (
     <div>
-      <div id={labelId} className="nd-label text-text-secondary">{t('bots.icon')}</div>
+      <div id={labelId} className="text-xs text-text-secondary">{t('bots.icon')}</div>
       <div role="radiogroup" aria-labelledby={labelId} className="mt-2 flex flex-wrap gap-2">
         {BOT_ICON_IDS.map((icon) => {
           const Icon = BOT_ICON_COMPONENTS[icon]
@@ -633,7 +628,7 @@ function IconPicker({ labelId, name, value, color, onChange }: IconPickerProps):
                 onChange={() => onChange(icon)}
               />
               <span
-                className={`flex size-9 items-center justify-center rounded-[10px] border transition-colors hover:bg-hover-bg ${PEER_FOCUS_CLASS} ${
+                className={`flex size-9 items-center justify-center rounded-lg border transition-colors hover:bg-hover-bg ${PEER_FOCUS_CLASS} ${
                   selected ? 'border-accent bg-accent-subtle' : 'border-border-visible'
                 }`}
                 style={{ color: BOT_COLOR_HEX[color] }}
@@ -659,7 +654,7 @@ function ColorPicker({ labelId, name, value, onChange }: ColorPickerProps): Reac
   const { t } = useTranslation()
   return (
     <div>
-      <div id={labelId} className="nd-label text-text-secondary">{t('bots.color')}</div>
+      <div id={labelId} className="text-xs text-text-secondary">{t('bots.color')}</div>
       <div role="radiogroup" aria-labelledby={labelId} className="mt-2 flex flex-wrap gap-2">
         {BOT_COLOR_IDS.map((color) => {
           const selected = value === color
@@ -747,7 +742,7 @@ function WorkspaceScopePicker({
           <ul className="space-y-1">
             {workspaces.map((workspace) => (
               <li key={workspace.id}>
-                <label className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 text-sm text-text-primary hover:bg-hover-bg">
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-text-primary hover:bg-hover-bg">
                   <input
                     type="checkbox"
                     className="accent-(--accent)"

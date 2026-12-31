@@ -49,6 +49,7 @@ export function createUserSettingsDraft(settings: UserSettings): UserSettings {
     tiles: {
       creationAvailability: { ...settings.tiles.creationAvailability },
     },
+    work: { ...settings.work },
     shortcuts: { ...settings.shortcuts },
   }
 }
@@ -90,6 +91,7 @@ function scheduleSave() {
           ...state.tiles.creationAvailability,
         },
       },
+      work: { ...state.work },
       shortcuts: { ...state.shortcuts },
     }
     window.electron.settings.save(settings)
@@ -182,6 +184,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
               ...normalized.tiles.creationAvailability,
             },
           },
+          work: { ...normalized.work },
           shortcuts: { ...normalized.shortcuts },
           loaded: true,
         })

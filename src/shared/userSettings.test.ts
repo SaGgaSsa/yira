@@ -116,6 +116,18 @@ if (invalidDesktopAlerts.notifications.desktopAlertsEnabled !== true) {
   throw new Error('invalid desktop agent alerts must default on')
 }
 
+if (defaults.work.enabled !== false) throw new Error('Work must default off')
+
+const work = normalizeUserSettings({ work: { enabled: true, defaultFlow: 'short', defaultProvider: 'codex', worktree: true } })
+if (JSON.stringify(work.work) !== JSON.stringify({ enabled: true, defaultFlow: 'short', defaultProvider: 'codex', worktree: true })) {
+  throw new Error('Work settings must be preserved')
+}
+
+const invalidWork = normalizeUserSettings({ work: { enabled: 'yes', defaultFlow: 'other', defaultProvider: 'opencode', worktree: 1 } as never })
+if (JSON.stringify(invalidWork.work) !== JSON.stringify(DEFAULT_USER_SETTINGS.work)) {
+  throw new Error('invalid Work settings must normalize to defaults')
+}
+
 const legacyTileAvailability = normalizeUserSettings({
   tiles: {
     creationAvailability: { note: true, browser: false, timer: false } as UserSettings['tiles']['creationAvailability'],

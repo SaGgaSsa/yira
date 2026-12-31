@@ -1,7 +1,7 @@
 export const MIN_CONTENT_WIDTH = 480
 
 /** Full-screen views that cover the workspace. */
-export type OverlayView = 'activity' | 'work'
+export type OverlayView = 'activity' | 'work' | 'settings'
 
 export type MainView = 'workspace' | 'home' | OverlayView
 

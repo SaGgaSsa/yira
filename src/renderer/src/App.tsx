@@ -262,14 +262,16 @@ function AppContent(): React.ReactElement {
   const hasOpenedWorkspaceManager = useHasBeenOpen(showWorkspaceManager)
   const [workspaceMetadata, setWorkspaceMetadata] = useState<WorkspaceMetadata[]>([])
   const [pendingWorkspaceDeactivationIds, setPendingWorkspaceDeactivationIds] = useState<Set<string>>(new Set())
-  const [showSettings, setShowSettings] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
-  const hasOpenedSettings = useHasBeenOpen(showSettings)
   const [showJsonEditor, setShowJsonEditor] = useState(false)
   const hasOpenedJsonEditor = useHasBeenOpen(showJsonEditor)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [narrowOverride, setNarrowOverride] = useState({ sidebar: false, workspacePanel: false })
-  const [overlayView, setOverlayView] = useState<OverlayView | null>(null)
+  const [requestedOverlayView, setOverlayView] = useState<OverlayView | null>(null)
+  const workSettings = useSettingsStore((s) => s.work)
+  // Work can be turned off while it is the view to go back to.
+  const overlayView = requestedOverlayView === 'work' && !workSettings.enabled ? null : requestedOverlayView
+  const settingsOpen = overlayView === 'settings'
   const activityOpen = overlayView === 'activity'
   const hasOpenedCommandPalette = useHasBeenOpen(agentsView.commandPaletteStep === 'palette')
   const hasOpenedAgentSessionDialog = useHasBeenOpen(agentsView.commandPaletteStep === 'new-session')
@@ -600,15 +602,30 @@ function AppContent(): React.ReactElement {
     [activeWorkspaceId, activateWorkspace, recordWorkspaceSelection],
   )
 
+  // Settings covers the current view and gives it back when it closes.
+  const viewBeforeSettingsRef = useRef({ overlayView, homeOpen })
+  const openSettings = useCallback((section: SettingsSectionId = 'appearance') => {
+    agentsView.closeSessionDialog()
+    setSettingsSection(section)
+    if (settingsOpen) return
+    viewBeforeSettingsRef.current = { overlayView, homeOpen }
+    setHomeOpen(false)
+    setOverlayView('settings')
+  }, [agentsView.closeSessionDialog, homeOpen, overlayView, settingsOpen])
+  const closeSettings = useCallback(() => {
+    setOverlayView(viewBeforeSettingsRef.current.overlayView)
+    setHomeOpen(viewBeforeSettingsRef.current.homeOpen)
+  }, [])
+
   const closePicker = useCallback(() => {
     closeProfilePicker()
     setShowWorkspaceManager(false)
-    setShowSettings(false)
     setTileMenu(null)
     setTileEditor(null)
-    setHomeOpen(false)
+    if (settingsOpen) closeSettings()
+    else setHomeOpen(false)
     cancelAppDialog()
-  }, [closeProfilePicker])
+  }, [closeProfilePicker, closeSettings, settingsOpen])
 
   // Keyboard shortcuts (extracted hook)
   useKeyboardShortcuts({
@@ -741,11 +758,6 @@ function AppContent(): React.ReactElement {
     const activeTile = activeTileId ? tiles.find((tile) => tile.id === activeTileId) : null
     return activeTile?.type === 'files' ? activeTile.filePath ?? null : null
   }, [focusedTileId, fullviewActiveTileId, splitViewState, tiles, viewMode])
-
-  const openSettings = useCallback((section: SettingsSectionId = 'appearance') => {
-    setSettingsSection(section)
-    setShowSettings(true)
-  }, [])
 
   const openWorkspaceEditor = useCallback((workspace: WorkspaceMetadata, initialTab?: WorkspaceDialogRequest['initialTab']) => {
     setWorkspaceEditor({
@@ -1902,7 +1914,7 @@ function AppContent(): React.ReactElement {
         onSetViewMode={selectViewMode}
         onFitToContent={() => getCanvasMethods()?.fitViewToContent()}
         onZoomToggle={handleZoomToggle}
-        onOpenSettings={() => openSettings()}
+        onToggleSettings={() => settingsOpen ? closeSettings() : openSettings()}
         onOpenZenWorkspace={(workspaceId) => {
           if (workspaceId === activeWorkspaceId) return
           const workspace = workspaceMetadata.find((entry) => entry.id === workspaceId)
@@ -1914,7 +1926,7 @@ function AppContent(): React.ReactElement {
       <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* Sidebar — below the native title bar */}
       <WorkspaceSidebar
-        collapsed={sidebarHidden}
+        collapsed={sidebarHidden || settingsOpen}
         header={{
           onCreateWorkspace: openCreateWorkspaceDialog,
           onOpenHome: openHome,
@@ -1967,7 +1979,7 @@ function AppContent(): React.ReactElement {
       {/* Right side: content + bars */}
       <AgentTextSendContextProvider
         value={agentTextSendContext}
-        className="flex min-w-0 flex-1 flex-col"
+        className={settingsOpen ? 'hidden' : 'flex min-w-0 flex-1 flex-col'}
       >
         <AgentSessionTileContext.Provider value={agentSessionTileActions}>
         <UpdateBanner />
@@ -2102,6 +2114,7 @@ function AppContent(): React.ReactElement {
                 workspaces={workspaceMetadata}
                 sessions={liveAgentSessions}
                 providers={enabledAgentProviders}
+                defaults={workSettings}
                 onOpenSession={openAgentsViewSession}
               />
             </Suspense>
@@ -2158,22 +2171,20 @@ function AppContent(): React.ReactElement {
         </div>
         </AgentSessionTileContext.Provider>
       </AgentTextSendContextProvider>
-      </div>
-
-      {/* Settings panel */}
-      {hasOpenedSettings && (
-        <Suspense fallback={null}>
+      {settingsOpen && (
+        <Suspense fallback={<div className="min-w-0 flex-1" />}>
           <SettingsPanel
-            open={showSettings}
             initialSection={settingsSection}
-            onClose={() => setShowSettings(false)}
+            onClose={closeSettings}
             onOpenJsonEditor={() => {
-              setShowSettings(false)
+              closeSettings()
               setShowJsonEditor(true)
             }}
           />
         </Suspense>
       )}
+      </div>
+
       {workspaceMetadata.length > 0 && hasOpenedCommandPalette && (
         <Suspense fallback={null}>
           <CommandPalette

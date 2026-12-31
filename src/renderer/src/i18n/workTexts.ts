@@ -302,4 +302,14 @@ export const workTexts = {
     sendAnyway: 'Send anyway',
     sessionClosed: 'Its session has ended.',
   },
+  settings: {
+    enabled: 'Show Work',
+    enabledHint: 'Adds Work to the title bar, to split a goal into tasks across workspaces and keep its decisions. Turning it off hides it: nothing is deleted and open sessions keep running.',
+    defaults: 'Defaults',
+    defaultsHint: 'Preselected for each work or session. You can still change them there.',
+    providerHint: 'Used when it is enabled in Agents.',
+    providerFirst: 'First enabled',
+    worktree: 'Use a worktree to implement',
+    worktreeHint: 'Each implementation session works on its own copy of the repository.',
+  },
 }
