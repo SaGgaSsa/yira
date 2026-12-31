@@ -20,10 +20,11 @@ import {
   isIntervalValid,
   weekdayKey,
 } from '@/utils/routineSchedule'
+import { Switch, settingsCardClass } from './settings/controls'
 
-const BLOCK_CLASS = 'rounded-[20px] border border-border-visible bg-bg-primary px-4 py-4'
+const BLOCK_CLASS = `${settingsCardClass} px-4 py-4`
 const FOCUS_CLASS = 'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--interactive)'
-const FIELD_CLASS = `w-full rounded-[12px] border border-border-visible bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary ${FOCUS_CLASS}`
+const FIELD_CLASS = `w-full rounded-lg border border-border-visible bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary ${FOCUS_CLASS}`
 const SECONDARY_BUTTON_CLASS = `rounded-full border border-border-visible px-4 py-2 text-sm text-text-secondary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_CLASS}`
 const SMALL_BUTTON_CLASS = `rounded-full border border-border-visible px-3 py-1 text-xs text-text-secondary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_CLASS}`
 const DANGER_BUTTON_CLASS = `rounded-full border border-danger/40 px-3 py-1 text-xs text-danger transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_CLASS}`
@@ -166,7 +167,7 @@ export function BotRoutines({ bot }: { bot: BotDefinition }): React.ReactElement
   return (
     <section className={`${BLOCK_CLASS} @container`} aria-labelledby={`${ids}-title`} onKeyDown={preventFormSubmit}>
       <div className="flex items-center justify-between gap-3">
-        <h4 id={`${ids}-title`} className="nd-label text-text-display">{t('bots.routines.title')}</h4>
+        <h4 id={`${ids}-title`} className="text-sm text-text-display">{t('bots.routines.title')}</h4>
         {!editing && (
           <button
             type="button"
@@ -287,7 +288,7 @@ function RoutineRow({ routine, workspaceName, now, onEdit }: RoutineRowProps): R
   const nextRun = formatNextRun(routine, now, t)
 
   return (
-    <div className="rounded-[14px] border border-border bg-bg-secondary px-3 py-3">
+    <div className="rounded-lg border border-border bg-bg-primary px-3 py-3">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -305,14 +306,7 @@ function RoutineRow({ routine, workspaceName, now, onEdit }: RoutineRowProps): R
           {nextRun && <p className="mt-0.5 text-xs text-text-secondary">{nextRun}</p>}
         </div>
         <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
-          <input
-            type="checkbox"
-            role="switch"
-            className="accent-(--accent)"
-            checked={routine.enabled}
-            disabled={busy}
-            onChange={(event) => void toggleEnabled(event.target.checked)}
-          />
+          <Switch checked={routine.enabled} disabled={busy} onChange={(enabled) => void toggleEnabled(enabled)} />
           {t('bots.routines.enabled')}
         </label>
       </div>
@@ -403,10 +397,10 @@ function RoutineEditor({ bot, routine, workspaces, onDone }: RoutineEditorProps)
   }
 
   return (
-    <div className="mt-3 space-y-4 rounded-[14px] border border-border-visible bg-bg-secondary px-3 py-4">
+    <div className="mt-3 space-y-4 rounded-lg border border-border-visible bg-bg-primary px-3 py-4">
       <div className="grid gap-4 @3xl:grid-cols-2 @3xl:items-start">
         <div>
-          <label htmlFor={`${ids}-name`} className="nd-label text-text-secondary">{t('bots.routines.name')}</label>
+          <label htmlFor={`${ids}-name`} className="text-xs text-text-secondary">{t('bots.routines.name')}</label>
           <input
             id={`${ids}-name`}
             type="text"
@@ -419,7 +413,7 @@ function RoutineEditor({ bot, routine, workspaces, onDone }: RoutineEditorProps)
         </div>
 
         <div>
-          <label htmlFor={`${ids}-workspace`} className="nd-label text-text-secondary">{t('bots.routines.workspace')}</label>
+          <label htmlFor={`${ids}-workspace`} className="text-xs text-text-secondary">{t('bots.routines.workspace')}</label>
           <select
             id={`${ids}-workspace`}
             className={`${FIELD_CLASS} mt-2`}
@@ -442,7 +436,7 @@ function RoutineEditor({ bot, routine, workspaces, onDone }: RoutineEditorProps)
       </div>
 
       <div>
-        <label htmlFor={`${ids}-instruction`} className="nd-label text-text-secondary">{t('bots.routines.instruction')}</label>
+        <label htmlFor={`${ids}-instruction`} className="text-xs text-text-secondary">{t('bots.routines.instruction')}</label>
         <textarea
           id={`${ids}-instruction`}
           className={`${FIELD_CLASS} mt-2 min-h-24 resize-y`}
@@ -458,12 +452,7 @@ function RoutineEditor({ bot, routine, workspaces, onDone }: RoutineEditorProps)
       <ScheduleFields idPrefix={ids} form={form} intervalValid={intervalValid} onChange={update} />
 
       <label className="flex cursor-pointer items-center gap-2 text-sm text-text-primary">
-        <input
-          type="checkbox"
-          className="accent-(--accent)"
-          checked={form.enabled}
-          onChange={(event) => update({ enabled: event.target.checked })}
-        />
+        <Switch checked={form.enabled} onChange={(enabled) => update({ enabled })} />
         {t('bots.routines.enabled')}
       </label>
 
@@ -506,7 +495,7 @@ function ScheduleFields({ idPrefix, form, intervalValid, onChange }: ScheduleFie
 
   return (
     <div>
-      <div id={`${idPrefix}-when`} className="nd-label text-text-secondary">{t('bots.routines.when')}</div>
+      <div id={`${idPrefix}-when`} className="text-xs text-text-secondary">{t('bots.routines.when')}</div>
       <div role="radiogroup" aria-labelledby={`${idPrefix}-when`} className="mt-2 flex flex-wrap gap-2">
         {SCHEDULE_KINDS.map(({ kind, labelKey }) => (
           <label key={kind} className={PILL_CLASS}>
@@ -525,7 +514,7 @@ function ScheduleFields({ idPrefix, form, intervalValid, onChange }: ScheduleFie
       {form.kind === 'daily' && (
         <div className="mt-3 space-y-3">
           <div>
-            <label htmlFor={`${idPrefix}-time`} className="nd-label text-text-secondary">{t('bots.routines.time')}</label>
+            <label htmlFor={`${idPrefix}-time`} className="text-xs text-text-secondary">{t('bots.routines.time')}</label>
             <input
               id={`${idPrefix}-time`}
               type="time"
@@ -542,7 +531,7 @@ function ScheduleFields({ idPrefix, form, intervalValid, onChange }: ScheduleFie
       {form.kind === 'interval' && (
         <div className="mt-3">
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={`${idPrefix}-every`} className="nd-label text-text-secondary">{t('bots.routines.every')}</label>
+            <label htmlFor={`${idPrefix}-every`} className="text-xs text-text-secondary">{t('bots.routines.every')}</label>
             <input
               id={`${idPrefix}-every`}
               type="number"
@@ -601,7 +590,7 @@ function DayChips({ idPrefix, days, onChange }: DayChipsProps): React.ReactEleme
 
   return (
     <div>
-      <div id={`${idPrefix}-days`} className="nd-label text-text-secondary">{t('bots.routines.days')}</div>
+      <div id={`${idPrefix}-days`} className="text-xs text-text-secondary">{t('bots.routines.days')}</div>
       <div role="group" aria-labelledby={`${idPrefix}-days`} className="mt-2 flex flex-wrap items-center gap-2">
         {ROUTINE_WEEK_ORDER.map((day) => {
           const key = weekdayKey(day)

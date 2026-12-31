@@ -8,6 +8,7 @@ import privacyPolicy from '../../../../docs/legal/PRIVACY.md?raw'
 import termsOfUse from '../../../../docs/legal/TERMS.md?raw'
 import { safeMarkdownPreviewOptions } from '@/utils/markdownPlugins'
 import { safeMarkdownUrl } from '@/utils/markdownPreview'
+import { settingsButtonClass, settingsCardClass } from './settings/controls'
 
 export type LegalDocumentId = 'privacy' | 'terms'
 
@@ -64,20 +65,19 @@ export function LegalDocuments({ documentId, onBack }: LegalDocumentsProps): Rea
 
   return (
     <section aria-labelledby="legal-document-title" className="min-h-full">
-      <div className="mb-5 flex items-start gap-3">
+      <div className="mb-4 flex flex-wrap items-start gap-3">
         <button
           ref={backButtonRef}
           type="button"
-          className="mt-0.5 inline-flex shrink-0 items-center gap-2 rounded-full border border-border-visible px-3 py-2 text-sm text-text-secondary transition-colors hover:border-text-secondary hover:text-text-display focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--interactive)"
+          className={settingsButtonClass}
           onClick={onBack}
         >
           <ArrowLeft size={14} aria-hidden="true" />
           <span>{t('settings.backToAbout')}</span>
         </button>
-        <div>
-          <div className="nd-label text-text-secondary">{t('settings.legalDocuments')}</div>
-          <h3 id="legal-document-title" className="mt-1 text-xl text-text-display">{title}</h3>
-          <p className="mt-2 text-sm leading-6 text-text-secondary">{t('settings.legalDocumentEnglish')}</p>
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 id="legal-document-title" className="text-sm text-text-display">{title}</h2>
+          <p className="mt-0.5 text-xs leading-5 text-text-secondary">{t('settings.legalDocumentEnglish')}</p>
         </div>
       </div>
 
@@ -85,7 +85,7 @@ export function LegalDocuments({ documentId, onBack }: LegalDocumentsProps): Rea
         <p role="alert" className="mb-3 text-sm leading-6 text-text-secondary">{t('settings.legalDocumentLinkError')}</p>
       )}
 
-      <div lang="en" className="rounded-[20px] border border-border-visible bg-bg-primary px-2 py-2" style={{ overflowWrap: 'anywhere' }}>
+      <div lang="en" className={`${settingsCardClass} p-2`} style={{ overflowWrap: 'anywhere' }}>
         <MDEditor.Markdown
           {...safeMarkdownPreviewOptions}
           source={source}

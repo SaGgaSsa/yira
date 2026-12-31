@@ -14,6 +14,7 @@ test('createUserSettingsDraft isolates nested changes from the active settings',
     tiles: {
       creationAvailability: { ...DEFAULT_USER_SETTINGS.tiles.creationAvailability },
     },
+    work: { ...DEFAULT_USER_SETTINGS.work },
     shortcuts: { ...DEFAULT_USER_SETTINGS.shortcuts },
   }
 
@@ -23,6 +24,7 @@ test('createUserSettingsDraft isolates nested changes from the active settings',
   draft.notifications.attentionDelayEnabled = false
   draft.notifications.desktopAlertsEnabled = false
   draft.tiles.creationAvailability.note = false
+  draft.work.enabled = true
   draft.shortcuts.newAgentSession = 'Alt+K'
 
   assert.equal(active.browser.homeUrl, 'about:blank')
@@ -30,6 +32,7 @@ test('createUserSettingsDraft isolates nested changes from the active settings',
   assert.equal(active.notifications.attentionDelayEnabled, true)
   assert.equal(active.notifications.desktopAlertsEnabled, true)
   assert.equal(active.tiles.creationAvailability.note, true)
+  assert.equal(active.work.enabled, false)
   assert.equal(active.shortcuts.newAgentSession, 'Ctrl+N')
 })
 
@@ -101,6 +104,7 @@ test('applySettings persists the complete draft before replacing the active sett
           timer: true,
         },
       },
+      work: { enabled: true, defaultFlow: 'short', defaultProvider: 'codex', worktree: true },
       shortcuts: { ...DEFAULT_SHORTCUTS, newAgentSession: 'Alt+K' },
     }
 
@@ -132,6 +136,7 @@ test('applySettings persists the complete draft before replacing the active sett
     assert.deepEqual(state.terminal, draft.terminal)
     assert.deepEqual(state.notifications, draft.notifications)
     assert.deepEqual(state.tiles, draft.tiles)
+    assert.deepEqual(state.work, draft.work)
     assert.deepEqual(state.shortcuts, draft.shortcuts)
     assert.equal('groups' in state, false)
   } finally {

@@ -2,6 +2,7 @@ import type { AppThemeId } from './appThemes'
 import type { TerminalThemeId } from './terminalThemes'
 import type { TerminalSessionIdentity } from './terminalSessionIdentity'
 import { DEFAULT_SHORTCUTS, type ShortcutSettings } from './shortcuts'
+import type { WorkFlow } from './work'
 
 // ─── Agents ────────────────────────────────────────────────────────────────
 
@@ -617,6 +618,16 @@ export type ConfigurableTileCreationType = 'agent' | 'note' | 'browser' | 'timer
 
 export type TileCreationAvailability = Record<ConfigurableTileCreationType, boolean>
 
+export interface WorkSettings {
+  /** Shows Work in the title bar. Turning it off keeps its data. */
+  enabled: boolean
+  defaultFlow: WorkFlow
+  /** Agent picked for new Work sessions. Null uses the first enabled one. */
+  defaultProvider: AgentProvider | null
+  /** Implementation sessions start with their own worktree selected. */
+  worktree: boolean
+}
+
 export interface UserSettings {
   agents: Record<AgentProvider, { enabled: boolean }> & { opencode?: { enabled: boolean } }
   /** Absolute folder for new agent worktrees. Empty uses `worktrees` under the Yira home. */
@@ -652,6 +663,7 @@ export interface UserSettings {
   tiles: {
     creationAvailability: TileCreationAvailability
   }
+  work: WorkSettings
   shortcuts: ShortcutSettings
 }
 
@@ -691,6 +703,12 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
       browser: true,
       timer: false,
     },
+  },
+  work: {
+    enabled: false,
+    defaultFlow: 'full',
+    defaultProvider: null,
+    worktree: false,
   },
   shortcuts: { ...DEFAULT_SHORTCUTS },
 }

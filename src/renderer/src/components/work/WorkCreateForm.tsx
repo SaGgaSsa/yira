@@ -31,7 +31,7 @@ export function WorkCreateForm({ context, work, initial }: {
   const [objective, setObjective] = useState(work?.objective ?? initial?.objective ?? '')
   const [criteriaText, setCriteriaText] = useState(work?.criteria.join('\n') ?? '')
   const [workspaceIds, setWorkspaceIds] = useState<string[]>(work?.workspaceIds ?? initial?.workspaceIds ?? [])
-  const [flow, setFlow] = useState<WorkFlow>(work?.flow ?? 'full')
+  const [flow, setFlow] = useState<WorkFlow>(work?.flow ?? context.defaults.defaultFlow)
   const [saving, setSaving] = useState(false)
   const criteria = splitLines(criteriaText)
   const blocker = startBlocker({ title, objective, criteria, workspaceIds })

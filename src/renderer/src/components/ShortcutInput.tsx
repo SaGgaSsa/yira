@@ -96,15 +96,15 @@ export function ShortcutInput({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
-      <label htmlFor={inputId} className="min-w-0 flex-1 text-sm leading-6 text-text-secondary">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      <label htmlFor={inputId} className="min-w-0 flex-1 text-sm leading-6 text-text-display">
         {label}
       </label>
       <div className="flex shrink-0 items-center gap-2">
         {!isDefault && (
           <button
             type="button"
-            className="flex h-6 w-6 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-bg-secondary hover:text-text-display"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display"
             title={t('settings.resetToDefault')}
             aria-label={t('settings.resetToDefault')}
             onClick={handleReset}
@@ -115,7 +115,7 @@ export function ShortcutInput({
         <input
           id={inputId}
           data-agent-shortcut-capture={shortcutId}
-          className="w-40 cursor-pointer rounded-full border border-border-visible bg-bg-secondary px-3 py-1 text-center font-mono text-xs text-text-display outline-hidden transition-colors hover:border-text-secondary focus:cursor-default focus:border-accent"
+          className="w-40 cursor-pointer rounded-lg border border-border-visible bg-bg-primary px-3 py-1 text-center font-mono text-xs text-text-display outline-hidden transition-colors hover:border-text-secondary focus:cursor-default focus:border-accent"
           aria-label={label}
           aria-live="polite"
           readOnly
