@@ -468,7 +468,6 @@
   }
 
   .nd-caption {
-    font-family: var(--font-mono);
     font-size: var(--font-caption);
     letter-spacing: 0;
   }

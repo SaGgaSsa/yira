@@ -188,17 +188,17 @@ export function WorkspaceAgentTree({
               <span className={`min-w-0 flex-1 truncate text-sm ${nameClass}`}>{sessionName}</span>
               {pinned && <Pin size={11} aria-hidden="true" className={`shrink-0 fill-current text-text-secondary ${hideTrailing}`} />}
               {waiting && (
-                <span className={`shrink-0 font-mono text-[10px] text-warning ${hideTrailing}`}>
+                <span className={`shrink-0 text-[10px] text-warning ${hideTrailing}`}>
                   {t('workspaceAgents.statusWaiting')}
                 </span>
               )}
               {failed && (
-                <span className={`shrink-0 font-mono text-[10px] text-danger ${hideTrailing}`}>
+                <span className={`shrink-0 text-[10px] text-danger ${hideTrailing}`}>
                   {t('workspaceAgents.statusFailed')}
                 </span>
               )}
               {done && (
-                <span className={`shrink-0 font-mono text-[10px] tabular-nums text-text-muted ${hideTrailing}`}>
+                <span className={`shrink-0 text-[10px] tabular-nums text-text-muted ${hideTrailing}`}>
                   {formatActivityElapsed(session.lastActivityAt, now)}
                 </span>
               )}
@@ -263,7 +263,7 @@ export function WorkspaceAgentSummary({
       {counts.filter(({ count }) => count > 0).map(({ status, count, label }) => (
         <span
           key={status}
-          className="inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-text-secondary"
+          className="inline-flex items-center gap-1 text-[10px] tabular-nums text-text-secondary"
           aria-label={label}
           title={label}
         >

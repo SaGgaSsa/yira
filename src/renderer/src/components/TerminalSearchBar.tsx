@@ -138,7 +138,7 @@ export function TerminalSearchBar({ runtime, openRequest, onClose }: Props): Rea
       />
       <span
         aria-live="polite"
-        className={`min-w-12 px-1 text-center font-mono text-xs ${noMatch ? 'text-text-secondary' : 'text-text-primary'}`}
+        className={`min-w-12 px-1 text-center tabular-nums text-xs ${noMatch ? 'text-text-secondary' : 'text-text-primary'}`}
       >
         {counter}
       </span>

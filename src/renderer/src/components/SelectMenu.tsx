@@ -23,6 +23,7 @@ interface OptionMenuProps<Value extends string> {
   ariaLabel: string
   /** The menu stays open so several options can be picked. */
   multiple?: boolean
+  disabled?: boolean
   className?: string
   onPick: (value: Value) => void
 }
@@ -36,6 +37,7 @@ function OptionMenu<Value extends string>({
   text,
   ariaLabel,
   multiple = false,
+  disabled = false,
   className = '',
   onPick,
 }: OptionMenuProps<Value>): React.ReactElement {
@@ -110,7 +112,8 @@ function OptionMenu<Value extends string>({
       <button
         ref={triggerRef}
         type="button"
-        className={`inline-flex max-w-full min-w-0 items-center justify-between gap-2 rounded-full border border-border-visible bg-bg-primary px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:border-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${className}`}
+        className={`inline-flex max-w-full min-w-0 items-center justify-between gap-2 rounded-full border border-border-visible bg-bg-primary px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:border-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+        disabled={disabled}
         aria-label={`${ariaLabel}: ${text}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
@@ -170,12 +173,13 @@ function OptionMenu<Value extends string>({
 }
 
 /** Single choice. Use it instead of a native `select`, whose list does not follow the theme. */
-export function SelectMenu<Value extends string>({ value, options, placeholder = '', ariaLabel, className, onChange }: {
+export function SelectMenu<Value extends string>({ value, options, placeholder = '', ariaLabel, disabled, className, onChange }: {
   value: Value
   options: readonly SelectMenuOption<Value>[]
   /** Shown when no option has the value. */
   placeholder?: string
   ariaLabel: string
+  disabled?: boolean
   className?: string
   onChange: (value: Value) => void
 }): React.ReactElement {
@@ -185,6 +189,7 @@ export function SelectMenu<Value extends string>({ value, options, placeholder =
       selected={[value]}
       text={options.find((option) => option.value === value)?.label ?? placeholder}
       ariaLabel={ariaLabel}
+      disabled={disabled}
       className={className}
       onPick={onChange}
     />

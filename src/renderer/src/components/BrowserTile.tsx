@@ -138,7 +138,7 @@ export function BrowserTile({ tile, autoFocus = false, onUpdate }: BrowserTilePr
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between border-b border-border px-4 py-2">
         <span className="nd-label text-text-secondary">{t('ui.webSurface')}</span>
-          <span className="nd-caption max-w-[45%] truncate text-text-secondary">{currentUrl}</span>
+          <span className="nd-caption font-mono max-w-[45%] truncate text-text-secondary">{currentUrl}</span>
         </div>
         <div className="min-h-0 flex-1 p-3">
           <div className="h-full overflow-hidden rounded-[18px] border border-border">

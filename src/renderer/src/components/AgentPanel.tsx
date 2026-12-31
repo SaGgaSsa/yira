@@ -397,7 +397,7 @@ export function AgentPanel({
               <Clock3 size={14} className="text-text-secondary" />
               <h3 className="nd-label text-text-display">{copy.running}</h3>
             </div>
-            <span className="font-mono text-[10px] text-text-disabled">{sessions.length}</span>
+            <span className="tabular-nums text-[10px] text-text-disabled">{sessions.length}</span>
           </div>
           <div className="mt-2 space-y-2">
             {sessions.length === 0 ? (
@@ -505,7 +505,7 @@ export function AgentPanel({
                   <ChevronLeft size={13} />
                   <span>{copy.previousPage}</span>
                 </button>
-                <span className="font-mono text-[11px] text-text-disabled">{copy.historyPageLabel}</span>
+                <span className="tabular-nums text-[11px] text-text-disabled">{copy.historyPageLabel}</span>
                 <button
                   type="button"
                   className={pillButtonClassName}

@@ -112,7 +112,7 @@ export function ZenTimerControl({
               />
             </span>
             {queuedAlerts.length > 0 && (
-              <span className="font-mono text-[10px] text-warning">
+              <span className="tabular-nums text-[10px] text-warning">
                 {t('zen.waiting', { count: queuedAlerts.length })}
               </span>
             )}
@@ -167,7 +167,7 @@ export function ZenTimerControl({
                     <button
                       key={minutes}
                       type="button"
-                      className={`inline-flex h-7 items-center justify-center rounded-full border font-mono text-[10px] transition-colors ${
+                      className={`inline-flex h-7 items-center justify-center rounded-full border tabular-nums text-[10px] transition-colors ${
                         active
                           ? 'border-text-display text-text-display'
                           : 'border-border-visible text-text-secondary hover:border-text-secondary hover:text-text-display'

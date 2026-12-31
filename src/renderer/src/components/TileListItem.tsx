@@ -136,7 +136,7 @@ export function ListRow({
           </div>
           {attentionLabel && (
             <span
-              className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full border border-text-display px-1.5 font-mono text-[10px] leading-none text-text-display"
+              className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full border border-text-display px-1.5 tabular-nums text-[10px] leading-none text-text-display"
               title={attentionTitle ?? `${attentionCount} terminal output ${attentionCount === 1 ? 'event' : 'events'}`}
             >
               {attentionLabel}
