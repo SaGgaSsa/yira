@@ -1705,6 +1705,7 @@ test('moves an Agents View session to a canvas tile and reports resumable metada
     provider: 'claude',
     surface: 'agents-view',
     cwd: 'packages/app',
+    botId: 'bot-1234',
   })
   registry.register({
     sessionId: 'agent-pin-2',
@@ -1721,6 +1722,7 @@ test('moves an Agents View session to a canvas tile and reports resumable metada
     provider: 'claude',
     sessionId: 'claude-session-1',
     cwd: 'packages/app',
+    botId: 'bot-1234',
   })
   // A Codex session id equal to the tile id is synthetic, so it is omitted.
   assert.deepEqual(await ipcMain.call('agents:sessions:pin', new FakeWebContents(67), {

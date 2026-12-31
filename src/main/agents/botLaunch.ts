@@ -1,4 +1,5 @@
 import type { AgentProvider } from '@shared/types'
+import { isBotAvailableInWorkspace, type BotDefinition } from '@shared/bots'
 
 export interface BotMcpLaunch {
   scriptPath: string
@@ -88,4 +89,18 @@ function buildCodexBotArgs({ model, role, mcp }: BotLaunchInput): string[] {
 
 export function buildBotLaunchArgs(input: BotLaunchInput): string[] {
   return input.provider === 'claude' ? buildClaudeBotArgs(input) : buildCodexBotArgs(input)
+}
+
+/**
+ * Bot values for relaunching a saved tile, or null when the bot was deleted or
+ * no longer covers the workspace. A resumed conversation keeps its own model,
+ * which the user may have changed since the bot started it.
+ */
+export function resolveTileBot(
+  bot: BotDefinition | null,
+  tile: { workspaceId: string; provider: AgentProvider; newConversation: boolean },
+): Pick<BotDefinition, 'id' | 'role' | 'model' | 'tools'> | null {
+  if (!bot || !isBotAvailableInWorkspace(bot, tile.workspaceId)) return null
+  const model = tile.newConversation && bot.provider === tile.provider ? bot.model : ''
+  return { id: bot.id, role: bot.role, model, tools: bot.tools }
 }

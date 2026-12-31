@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBotLaunchArgs, buildBotMcpConfigJson } from './botLaunch'
+import type { BotDefinition } from '@shared/bots'
+import { buildBotLaunchArgs, buildBotMcpConfigJson, resolveTileBot } from './botLaunch'
 
 test('claude bot adds the model and the role file', () => {
   assert.deepEqual(
@@ -85,4 +86,38 @@ test('buildBotMcpConfigJson returns the Claude stdio server config', () => {
       },
     },
   })
+})
+
+const reviewer: BotDefinition = {
+  id: 'bot-1234',
+  name: 'Reviewer',
+  icon: 'eye',
+  color: 'sky',
+  provider: 'claude',
+  model: 'haiku',
+  description: '',
+  role: 'Review the diff.',
+  workspaces: { mode: 'selected', workspaceIds: ['ws-1'] },
+  tools: ['session_read'],
+  callable: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+}
+
+test('a relaunched bot tile gets its role and tools, and its model only in a new conversation', () => {
+  const tile = { workspaceId: 'ws-1', provider: 'claude' as const }
+  const restored = { id: 'bot-1234', role: 'Review the diff.', tools: ['session_read'] }
+  assert.deepEqual(resolveTileBot(reviewer, { ...tile, newConversation: true }), { ...restored, model: 'haiku' })
+  assert.deepEqual(resolveTileBot(reviewer, { ...tile, newConversation: false }), { ...restored, model: '' })
+  // The bot moved to another provider after the tile was saved.
+  assert.deepEqual(
+    resolveTileBot({ ...reviewer, provider: 'codex', model: 'gpt-5' }, { ...tile, newConversation: true }),
+    { ...restored, model: '' },
+  )
+})
+
+test('a tile whose bot is gone or no longer covers the workspace relaunches without it', () => {
+  const tile = { provider: 'claude' as const, newConversation: false }
+  assert.equal(resolveTileBot(null, { ...tile, workspaceId: 'ws-1' }), null)
+  assert.equal(resolveTileBot(reviewer, { ...tile, workspaceId: 'ws-2' }), null)
 })

@@ -42,9 +42,9 @@ import { ensureAgentShellStartupFiles } from '../agents/shellStartup'
 import { is } from '@electron-toolkit/utils'
 import { writeFileAtomic } from '@shared/atomicWrite'
 import type { BotToolId } from '@shared/bots'
-import { buildBotLaunchArgs, buildBotMcpConfigJson, type BotLaunchInput } from '../agents/botLaunch'
+import { buildBotLaunchArgs, buildBotMcpConfigJson, resolveTileBot, type BotLaunchInput } from '../agents/botLaunch'
 import { getActiveBotBridge } from '../bots/botBridge'
-import { writeBotRoleFile } from './bots'
+import { getBotById, writeBotRoleFile } from './bots'
 import {
   buildAgentShellCommand,
   buildWorkspaceScriptShellCommand,
@@ -686,6 +686,7 @@ async function buildTerminalDaemonSpawn(
   }
 
   let agentLaunch: AgentTerminalLaunch | null = null
+  let tileBot: ReturnType<typeof resolveTileBot> = null
   let agentShellCommand: ReturnType<typeof buildAgentShellCommand> | null = null
   if (isAgent) {
     const startupDir = process.platform !== 'win32' ? join(YIRA_HOME, 'agent-shell') : undefined
@@ -695,6 +696,7 @@ async function buildTerminalDaemonSpawn(
       && await agentSessionExists(requestedAgent.provider, requestedAgent.sessionId)
     const startFresh = savedConversation && startsFreshAgentSession(requestedAgent)
     const agent = startFresh ? { ...requestedAgent, sessionId: randomUUID() } : requestedAgent
+    const newSession = agent.sessionId !== undefined && (startFresh || !savedConversation)
     agentLaunch = buildAgentTerminalLaunch({
       tileId: runtimeTarget.tileId,
       workspaceId: runtimeTarget.workspaceId,
@@ -702,13 +704,22 @@ async function buildTerminalDaemonSpawn(
       providerConfig: options.agentProviderConfig,
       workspaceRoot: workspaceRootFolderPath ?? options.workspaceDir,
       fallbackCwd: terminalRoot?.cwd ?? process.cwd(),
-      newSession: agent.sessionId !== undefined && (startFresh || !savedConversation),
+      newSession,
     })
+    if (agent.botId !== undefined) {
+      tileBot = resolveTileBot(await getBotById(agent.botId), {
+        workspaceId: runtimeTarget.workspaceId,
+        provider: agent.provider,
+        newConversation: newSession || agent.sessionId === undefined,
+      })
+      if (!tileBot) console.warn('[bots] the bot of this tile is no longer available; starting without its role and tools')
+    }
+    const botArgs = tileBot ? await buildBotArgs(agentLaunch.provider, tileBot, runtimeTarget) : []
     launchedAgentSessionIds.add(agentLaunch.sessionId)
     agentShellCommand = buildAgentShellCommand({
       shellProfileId: agentShellProfile!.id,
       command: agentLaunch.command,
-      args: agentLaunch.args,
+      args: [...agentLaunch.args, ...botArgs],
       platform: process.platform,
       exitWithAgent: true,
       ...(startupDir ? { startupDir } : {}),
@@ -729,6 +740,7 @@ async function buildTerminalDaemonSpawn(
         provider: agentLaunch.provider,
         sessionId: agentLaunch.sessionId,
         startedAt: new Date().toISOString(),
+        ...(tileBot ? { botId: tileBot.id } : {}),
       }
     : undefined
   const initialCommand = agentShellCommand?.initialCommand
