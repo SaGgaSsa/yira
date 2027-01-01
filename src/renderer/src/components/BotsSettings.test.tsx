@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import React from 'react'
 import { normalizeBotInput, type BotDefinition, type BotDefinitionInput } from '@shared/bots'
+import { BOT_TEMPLATES } from '@shared/botTemplates'
 import type { Routine } from '@shared/routines'
 import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import { initializeI18n } from '../i18n'
@@ -28,6 +29,8 @@ const routine = {
 } as unknown as Routine
 
 let savedBots: BotDefinitionInput[] = []
+
+const templateRole = (id: string): string => BOT_TEMPLATES.find((template) => template.id === id)!.role
 
 Object.assign(globalThis, {
   electron: {
@@ -76,6 +79,24 @@ async function clickRow(label: string): Promise<void> {
     .find((entry) => entry.textContent.includes(label))
   if (!button) throw new Error(`missing button with ${label}`)
   button.dispatchEvent(new TestEvent('click', { bubbles: true, button: 0 }))
+  await flushReact()
+}
+
+const inputs = (): AnyRecord[] => Array.from(document.body.getElementsByTagName('input')) as AnyRecord[]
+const textareas = (): AnyRecord[] => Array.from(document.body.getElementsByTagName('textarea')) as AnyRecord[]
+
+/** Selects a template row; the bot list may have a bot with the same name. */
+async function pickTemplate(name: string): Promise<void> {
+  const row = (Array.from(document.body.getElementsByTagName('button')) as AnyRecord[])
+    .find((entry) => entry.hasAttribute('aria-pressed') && entry.textContent.startsWith(name))
+  if (!row) throw new Error(`missing template ${name}`)
+  row.dispatchEvent(new TestEvent('click', { bubbles: true, button: 0 }))
+  await flushReact()
+}
+
+async function submitForm(): Promise<void> {
+  const form = document.body.getElementsByTagName('form')[0] as AnyRecord
+  form.dispatchEvent(new TestEvent('submit', { bubbles: true }))
   await flushReact()
 }
 
@@ -176,4 +197,72 @@ test('an edited routine counts as unsaved until it is cancelled', async () => {
 
   await clickButton('Cancel')
   assert.equal(hasUnsavedChanges(), false)
+})
+
+test('a template fills the form, which saves what it shows', async () => {
+  await clickButton('New bot')
+  assert.match(text(), /Start from a template/)
+  assert.equal(hasUnsavedChanges(), false)
+  await pickTemplate('Security')
+  await clickButton('Use template')
+  assert.equal(botName(), 'Security')
+  assert.equal(hasUnsavedChanges(), true)
+
+  await submitForm()
+  assert.deepEqual(savedBots, [{
+    name: 'Security',
+    icon: 'shield',
+    color: 'emerald',
+    provider: 'codex',
+    model: '',
+    description: 'Looks for security and privacy risks in a change.',
+    role: templateRole('security'),
+    workspaces: { mode: 'all' },
+    tools: [],
+    callable: false,
+  }])
+  assert.equal(hasUnsavedChanges(), false)
+})
+
+test('a template whose agent is disabled uses the first enabled one', async () => {
+  useSettingsStore.setState({ agents: { claude: { enabled: true }, codex: { enabled: false } } })
+  await flushReact()
+  await clickButton('New bot')
+  await pickTemplate('Reviewer')
+  assert.match(text(), /Stage: Review\. Suggested agent: Claude/)
+  await clickButton('Use template')
+  await submitForm()
+  assert.equal(savedBots[0]?.provider, 'claude')
+})
+
+test('starting blank gives an empty form with nothing to save', async () => {
+  await clickButton('New bot')
+  await clickButton('Start blank')
+  assert.equal(botName(), '')
+  assert.deepEqual(textareas().map((field) => field.value ?? field.textContent), ['', ''])
+  assert.equal(hasUnsavedChanges(), false)
+
+  await clickButton('New bot')
+  assert.doesNotMatch(text(), DIALOG)
+  assert.match(text(), /Start from a template/)
+})
+
+test('asks before an unsaved template form is left', async () => {
+  await clickButton('New bot')
+  await clickButton('Use template')
+  assert.equal(botName(), 'Designer')
+
+  await clickButton('New bot')
+  assert.match(text(), DIALOG)
+  await clickButton('Keep editing')
+  assert.equal(botName(), 'Designer')
+
+  await clickButton('New bot')
+  await pressKey('Enter')
+  assert.match(text(), /Start from a template/)
+  assert.equal(hasUnsavedChanges(), false)
+
+  await clickButton('New bot')
+  assert.doesNotMatch(text(), DIALOG)
+  assert.match(text(), /Start from a template/)
 })

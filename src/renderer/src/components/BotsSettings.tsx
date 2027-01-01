@@ -26,6 +26,8 @@ import { leaveUnsavedChanges, useUnsavedChanges } from '@/hooks/useUnsavedChange
 import { agentProviderDetails } from './AgentUsageIndicator'
 import { BOT_ICON_COMPONENTS, BotAvatar } from './botVisuals'
 import { BotRoutines } from './BotRoutines'
+import { BotTemplatePicker } from './BotTemplatePicker'
+import type { BotTemplateFields } from './BotTemplatePicker'
 import { Switch, settingsCardClass } from './settings/controls'
 
 interface BotsSettingsProps {
@@ -46,7 +48,12 @@ interface BotForm {
   callable: boolean
 }
 
-type Selection = { kind: 'bot'; id: string } | { kind: 'new'; key: number }
+type Selection =
+  | { kind: 'bot'; id: string }
+  /** Choosing how to start a new bot. */
+  | { kind: 'templates' }
+  /** The form of a new bot, blank when there is no template. */
+  | { kind: 'new'; template: BotTemplateFields | null }
 
 const BLOCK_CLASS = `${settingsCardClass} px-4 py-4`
 const FOCUS_CLASS = 'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--interactive)'
@@ -112,7 +119,6 @@ export function BotsSettings({ enabledProviders }: BotsSettingsProps): React.Rea
   const [workspaces, setWorkspaces] = useState<WorkspaceMetadata[]>([])
   const [selection, setSelection] = useState<Selection | null>(null)
   const [lastSaved, setLastSaved] = useState<BotDefinition | null>(null)
-  const [draftCounter, setDraftCounter] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -138,7 +144,7 @@ export function BotsSettings({ enabledProviders }: BotsSettingsProps): React.Rea
   const selectedBot = selection?.kind === 'bot'
     ? visibleBots.find((bot) => bot.id === selection.id) ?? null
     : null
-  const effectiveSelection: Selection | null = selection?.kind === 'new'
+  const effectiveSelection: Selection | null = selection && selection.kind !== 'bot'
     ? selection
     : selectedBot
       ? selection
@@ -150,11 +156,8 @@ export function BotsSettings({ enabledProviders }: BotsSettingsProps): React.Rea
     : null
 
   const startNewBot = (): void => {
-    if (selection?.kind === 'new') return
-    leaveUnsavedChanges(() => {
-      setDraftCounter((counter) => counter + 1)
-      setSelection({ kind: 'new', key: draftCounter + 1 })
-    })
+    if (selection?.kind === 'templates') return
+    leaveUnsavedChanges(() => setSelection({ kind: 'templates' }))
   }
 
   const selectBot = (id: string): void => {
@@ -181,10 +184,17 @@ export function BotsSettings({ enabledProviders }: BotsSettingsProps): React.Rea
         onSelect={selectBot}
         onNew={startNewBot}
       />
-      {effectiveSelection && (
+      {effectiveSelection?.kind === 'templates' ? (
+        <BotTemplatePicker
+          enabledProviders={enabledProviders}
+          onBlank={() => setSelection({ kind: 'new', template: null })}
+          onUse={(template) => setSelection({ kind: 'new', template })}
+        />
+      ) : effectiveSelection && (
         <BotEditor
-          key={effectiveSelection.kind === 'bot' ? effectiveSelection.id : `new-${effectiveSelection.key}`}
+          key={effectiveSelection.kind === 'bot' ? effectiveSelection.id : 'new'}
           bot={editorBot}
+          template={effectiveSelection.kind === 'new' ? effectiveSelection.template : null}
           enabledProviders={enabledProviders}
           workspaces={workspaces}
           onSaved={handleSaved}
@@ -220,7 +230,7 @@ function BotList({ bots, loaded, selection, onSelect, onNew }: BotListProps): Re
         {t('bots.newBot')}
       </button>
       <ul aria-label={t('bots.listLabel')} className="space-y-1">
-        {selection?.kind === 'new' && (
+        {(selection?.kind === 'templates' || selection?.kind === 'new') && (
           <li>
             <div className={rowClass(true)} aria-current="true">
               <BotAvatar icon="sparkles" color="sky" />
@@ -263,20 +273,22 @@ function BotList({ bots, loaded, selection, onSelect, onNew }: BotListProps): Re
 
 interface BotEditorProps {
   bot: BotDefinition | null
+  /** Fills the form of a new bot; it counts as not saved yet. */
+  template: BotTemplateFields | null
   enabledProviders: AgentProvider[]
   workspaces: WorkspaceMetadata[]
   onSaved: (bot: BotDefinition) => void
   onDeleted: () => void
 }
 
-function BotEditor({ bot, enabledProviders, workspaces, onSaved, onDeleted }: BotEditorProps): React.ReactElement {
+function BotEditor({ bot, template, enabledProviders, workspaces, onSaved, onDeleted }: BotEditorProps): React.ReactElement {
   const { t } = useTranslation()
   const ids = useId()
   const baseline = useMemo(
     () => (bot ? formFromBot(bot) : emptyForm(enabledProviders[0] ?? 'claude')),
     [bot, enabledProviders],
   )
-  const [form, setForm] = useState<BotForm>(baseline)
+  const [form, setForm] = useState<BotForm>(() => (template ? { ...baseline, ...template } : baseline))
   const [saving, setSaving] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [error, setError] = useState('')
