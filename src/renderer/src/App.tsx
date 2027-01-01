@@ -1992,6 +1992,7 @@ function AppContent(): React.ReactElement {
           canOpenMenu: canOpenAgentMenu,
           onOpenMenu: openAgentMenu,
         }}
+        workApi={window.electron.work}
         pickers={tileCreationPickers}
         footer={activeWorkspaceId && !homeOpen ? {
           remoteTerminalConfigured,

@@ -2,8 +2,10 @@ import React, { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { House, Plus, SlidersHorizontal, StickyNote, Terminal } from 'lucide-react'
 import type { AgentActiveSession, ShellProfileId, WorkspaceMetadata } from '@shared/types'
+import type { WorkApi } from '@shared/workApi'
 import type { TileCreationPickers } from '../hooks/useTileCreationPickers'
 import { useSidebarWorkspaceOrder } from '../hooks/useSidebarWorkspaceOrder'
+import { useWorkSessionLabels } from '../hooks/useWorkSessionLabels'
 import { useCanvasStore } from '../store/canvasStore'
 import {
   mergeSidebarWorkspaceOrder,
@@ -63,6 +65,7 @@ interface WorkspaceSidebarProps {
   header: SidebarHeaderActions
   workspaces: SidebarWorkspaces
   agents: SidebarAgents
+  workApi: WorkApi
   pickers: TileCreationPickers
   /** Tile creation footer, or null to leave it out. */
   footer: SidebarTileCreation | null
@@ -74,11 +77,13 @@ export function WorkspaceSidebar({
   header,
   workspaces,
   agents,
+  workApi,
   pickers,
   footer,
 }: WorkspaceSidebarProps): React.ReactElement {
   const { t } = useTranslation()
   const activeWorkspaceId = useCanvasStore((s) => s.activeWorkspaceId)
+  const workLabels = useWorkSessionLabels(workApi)
   const availableProfiles = useCanvasStore((s) => s.availableProfiles)
   const { showProfilePicker, showNotePicker, setShowProfilePicker, setShowNotePicker, footerRef } = pickers
   // Kept in memory on purpose: pins last until the app restarts.
@@ -263,6 +268,7 @@ export function WorkspaceSidebar({
                       canOpenAgentMenu={agents.canOpenMenu}
                       onOpenAgentMenu={agents.onOpenMenu}
                       agentMenuTileId={agents.menuTileId}
+                      workLabels={workLabels}
                     />
                   ))}
                 </div>
