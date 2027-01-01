@@ -335,6 +335,16 @@ test('shows the evidence of the only task under the graph, and lets the user fin
   await view.unmount()
 })
 
+test('says how to try a task and what the user has to check', async () => {
+  const delivered: WorkTask = {
+    ...task, stage: 'test', howToTry: 'Run it and jump', evidence: [{ criterion: 'Feels fast', evidence: 'Jump twice', needsUser: true }],
+  }
+  const view = await mount(fakeApi({ ...snapshot, tasks: [delivered], questions: [] }).api, { initialWorkId: 'w' })
+  assert.match(view.text(), /How to try itRun it and jumpCriteria and evidence/)
+  assert.match(view.text(), /Feels fastFor you to check: Jump twice/)
+  await view.unmount()
+})
+
 test('records a decision only while there is a work in progress', async () => {
   const active = await mount(fakeApi(snapshot).api)
   await clickButton('Decisions and discards0')

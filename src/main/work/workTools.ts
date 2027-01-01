@@ -67,16 +67,18 @@ function listSchema(items: Record<string, unknown>, maxItems: number, descriptio
 
 const AREA_GUIDE: Record<WorkArea, string> = {
   ui: 'looks, components, texts',
-  ux: 'steps, notices, confirmations',
-  business: 'rules, calculations, validations',
+  ux: 'steps, notices, confirmations, controls, game feel',
+  rules: 'business or game rules, calculations, validations, balance',
+  assets: 'art, sound, levels, story',
   data: 'database, migrations, what is stored',
-  api: 'what is exchanged with other modules or systems, files included',
-  server: 'processes, jobs, server logic',
+  api: 'what other modules, systems or users call or read: endpoints, commands, plugins, file formats',
+  server: 'server logic, background processes, jobs',
+  platform: 'operating systems, devices, screens, input hardware',
   security: 'access, permissions, secrets',
-  performance: 'speed, memory, cache',
+  performance: 'speed, memory, cache, frame rate',
   code: 'structure, libraries, conventions',
   testing: 'how it is tested',
-  infra: 'build, deploy, configuration',
+  infra: 'build, configuration, installers, updates, release',
 }
 
 function areasSchema(description: string): Record<string, unknown> {
@@ -170,7 +172,9 @@ const TASK_SUBMIT: McpToolDefinition = {
     evidence: listSchema(objectSchema({
       criterion: textSchema(WORK_LIMITS.text, 'The criterion, as written in the task.'),
       evidence: textSchema(WORK_LIMITS.text, 'How you verified it: command and result, or where to look.'),
+      needs_user: { type: 'boolean', description: 'true if only a person can judge it, such as looks, sound or feel: evidence then says what to check.' },
     }, ['criterion', 'evidence']), WORK_LIMITS.listItems, 'One entry per criterion.'),
+    how_to_try: textSchema(WORK_LIMITS.text, 'For the user, in a few lines: what to open or run and what to look at. Omit it only if there is nothing to see or run.'),
     decisions: { type: 'string', enum: ['recorded', 'none'], description: 'recorded if you recorded your decisions; none if you took no decision.' },
     pending_done: listSchema({ type: 'string', maxLength: WORK_LIMITS.text }, WORK_LIMITS.pendingPerWork, 'Ids of the pending items of the work that your task did.'),
   }, ['evidence', 'decisions']),
@@ -193,8 +197,9 @@ const COMMON_INSTRUCTIONS = [
   'This session is part of a Yira work. Yira keeps its shared record; use these tools so nothing is lost.',
   '- Call work_context before anything else, and again after the conversation is compacted.',
   '- Technical and reversible: decide, record it with decision_record right then, and continue. Areas only if others must respect it.',
-  '- Never decide alone what changes what the business sees or does, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force of this work: use ask_user and continue with the rest. Check the open questions first and use same_as.',
-  '- Before deciding, check decisions_search. Pass an id in follows, or in goes_against if you differ on something technical and reversible; what changes what the business sees is still asked.',
+  '- Never decide alone what changes what the people who use it see or do, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force of this work: use ask_user and continue with the rest. Check the open questions first and use same_as.',
+  '- Before deciding, check decisions_search. Pass an id in follows, or in goes_against if you differ on something technical and reversible; what changes what its users see is still asked.',
+  '- Never claim as verified what you did not check or only a person can judge.',
   '- Skip nothing silently: record it with not_done_record.',
   '- After two failed attempts at the same thing, ask.',
   '- Never close the task or answer for the user.',
@@ -370,7 +375,10 @@ function taskSections(snapshot: WorkSnapshot, task: WorkTask, objective: string)
     `## Task ${task.id}: ${task.title}${task.description === objective ? '' : `\n${task.description}`}`,
     ...section('Acceptance criteria', bullets(task.criteria)),
     ...section('Failed rounds', bullets(failed.map((round) => `${round.stage}: ${round.note}`))),
-    ...section('Evidence submitted', bullets(task.evidence.map((entry) => `${entry.criterion}: ${entry.evidence}`))),
+    ...section('How to try it', task.howToTry ? [task.howToTry] : []),
+    ...section('Evidence submitted', bullets(task.evidence.map((entry) => (
+      `${entry.criterion}: ${entry.needsUser ? 'Only the user can judge it. ' : ''}${entry.evidence}`
+    )))),
     ...section('Tasks this one depends on', task.dependsOn.flatMap((id) => {
       const dependency = snapshot.tasks.find((candidate) => candidate.id === id)
       if (!dependency) return []
@@ -695,6 +703,7 @@ async function runTool(
       const evidence = readObjectList(args, 'evidence', WORK_LIMITS.listItems).map((entry, index) => ({
         criterion: readText(entry, 'criterion', WORK_LIMITS.text, `evidence[${index}].criterion`),
         evidence: readText(entry, 'evidence', WORK_LIMITS.text, `evidence[${index}].evidence`),
+        ...(entry.needs_user === true ? { needsUser: true as const } : {}),
       }))
       const decisions = args.decisions
       if (decisions !== 'recorded' && decisions !== 'none') {
@@ -702,6 +711,7 @@ async function runTool(
       }
       const task = deps.store.submitTask(session, {
         evidence,
+        ...(args.how_to_try === undefined ? {} : { howToTry: readText(args, 'how_to_try', WORK_LIMITS.text) }),
         decisions,
         ...(args.pending_done === undefined
           ? {}

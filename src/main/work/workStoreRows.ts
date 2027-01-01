@@ -55,6 +55,7 @@ function toTask(row: Row): WorkTask {
     dependsOn: json<string[]>(row.depends_on),
     stage: text(row.stage) as WorkTaskStage,
     evidence: json<WorkTask['evidence']>(row.evidence),
+    ...(row.how_to_try === null ? {} : { howToTry: text(row.how_to_try) }),
     rounds: json<WorkTask['rounds']>(row.rounds),
     failedRounds: Number(row.failed_rounds),
     createdAt: text(row.created_at),
@@ -361,8 +362,9 @@ export function createWorkWriter(
 
   function saveTask(task: WorkTask): WorkTask {
     run(
-      'UPDATE tasks SET stage = ?, evidence = ?, rounds = ?, failed_rounds = ?, updated_at = ? WHERE id = ?',
-      task.stage, JSON.stringify(task.evidence), JSON.stringify(task.rounds), task.failedRounds, timestamp(), task.id,
+      'UPDATE tasks SET stage = ?, evidence = ?, how_to_try = ?, rounds = ?, failed_rounds = ?, updated_at = ? WHERE id = ?',
+      task.stage, JSON.stringify(task.evidence), task.howToTry ?? null, JSON.stringify(task.rounds), task.failedRounds,
+      timestamp(), task.id,
     )
     return read.requireTask(task.id)
   }

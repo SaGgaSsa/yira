@@ -178,6 +178,7 @@ export function evidenceList(value: unknown): WorkEvidence[] {
     return {
       criterion: requiredText(fields.criterion, 'evidence: criterion'),
       evidence: requiredText(fields.evidence, 'evidence: evidence'),
+      ...(fields.needsUser === true ? { needsUser: true as const } : {}),
     }
   })
 }

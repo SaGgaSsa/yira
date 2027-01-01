@@ -12,9 +12,9 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
   const rows = [
     ...task.criteria.map((criterion) => ({
       criterion,
-      evidence: task.evidence.filter((entry) => entry.criterion === criterion).map((entry) => entry.evidence),
+      evidence: task.evidence.filter((entry) => entry.criterion === criterion),
     })),
-    ...extra.map((entry) => ({ criterion: entry.criterion, evidence: [entry.evidence] })),
+    ...extra.map((entry) => ({ criterion: entry.criterion, evidence: [entry] })),
   ]
 
   return (
@@ -25,6 +25,12 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
           <p className="whitespace-pre-wrap break-words">{task.description}</p>
         </section>
       )}
+      {task.howToTry && (
+        <section className="flex flex-col gap-1">
+          <h3 className="font-semibold text-text-display">{t('work.task.howToTry')}</h3>
+          <p className="whitespace-pre-wrap break-words">{task.howToTry}</p>
+        </section>
+      )}
       <section className="flex flex-col gap-2">
         <h3 className="font-semibold text-text-display">{t('work.task.criteriaEvidence')}</h3>
         {rows.length > 0 && (
@@ -32,7 +38,12 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
             {rows.map(({ criterion, evidence }, index) => (
               <li key={index} className="flex flex-col gap-1 border-l-2 border-border-visible pl-3">
                 <p className="break-words font-medium text-text-display">{criterion}</p>
-                {evidence.map((text, position) => <p key={position} className="whitespace-pre-wrap break-words">{text}</p>)}
+                {evidence.map((entry, position) => (
+                  <p key={position} className="whitespace-pre-wrap break-words">
+                    {entry.needsUser && <span className="text-warning">{t('work.task.needsUser')} </span>}
+                    {entry.evidence}
+                  </p>
+                ))}
               </li>
             ))}
           </ul>

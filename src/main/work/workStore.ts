@@ -488,6 +488,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         task.stage = 'implement'
         task.failedRounds += 1
         task.evidence = []
+        delete task.howToTry
         // A stopped task hears about it only when the user resumes it.
         if (!isTaskStopped(task)) queueFailure(task)
       }
@@ -826,6 +827,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         for (const id of done) run('UPDATE work_includes SET reported_by = ? WHERE entry_id = ?', task.id, id)
       }
       task.evidence = evidence
+      task.howToTry = optionalText(input.howToTry, 'howToTry') || undefined
       task.stage = nextTaskStage(task.stage, work.flow)
       addEvent(work.id, 'task-submitted', 'agent', task.id, task.id)
       return saveTask(task)
