@@ -51,7 +51,7 @@ export interface WorkSessionInput {
 }
 
 /**
- * Local registry of works. Every call is synchronous, validates its input and runs in one
+ * Local registry of works. Every call but `readImage` is synchronous, validates its input and runs in one
  * transaction; a rejected call throws WorkError and changes nothing. Each change adds an event.
  */
 export interface WorkStore {
@@ -65,6 +65,8 @@ export interface WorkStore {
   // User actions
   createWork(input: WorkCreateInput): Work
   updateWork(workId: string, patch: WorkUpdateInput): Work
+  /** An image of the work as a data URL. */
+  readImage(workId: string, number: number): Promise<string>
   startWork(workId: string): Work
   resolveMissingWorkspace(workId: string, workspaceId: string, resolution: 'added' | 'left-out'): Work
   approveDesign(workId: string): Work

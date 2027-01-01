@@ -267,3 +267,17 @@ test('a trial that cannot launch is not recorded', async () => {
   await assert.rejects(open({ ...trial, environmentId: 'env-1' }), /launch failed/)
   assert.deepEqual(removed, ['ws-web/agent-1'])
 })
+
+test('every session of a work with images can read their folder', async () => {
+  const images = [{ number: 1, path: '/images/work-1/a.png' }]
+
+  const design = setup({ work: { images } })
+  await design.open({ workId: 'work-1' })
+  assert.deepEqual(design.launches[0].options.addDirectories, ['/repos/web', '/images/work-1'])
+
+  for (const stage of ['implement', 'test', 'review'] as const) {
+    const opened = setup({ task: stage, work: { images } })
+    await opened.open({ workId: 'work-1', taskId: 'CLI-1' })
+    assert.deepEqual(opened.launches[0].options.addDirectories, ['/images/work-1'], stage)
+  }
+})

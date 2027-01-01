@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
-import type { AgentProvider } from '@shared/types'
+import type { AgentPromptImageAttachment, AgentProvider } from '@shared/types'
 import type {
   Work,
   WorkArea,
@@ -29,11 +29,13 @@ const json = <T>(value: SQLOutputValue | undefined): T => JSON.parse(String(valu
 
 function toWork(row: Row, workspaceIds: string[]): Work {
   const environmentIds = json<string[]>(row.environments)
+  const images = json<AgentPromptImageAttachment[]>(row.images)
   return {
     id: text(row.id),
     key: text(row.work_key),
     title: text(row.title),
     objective: text(row.objective),
+    ...(images.length > 0 ? { images } : {}),
     criteria: json<string[]>(row.criteria),
     workspaceIds,
     ...(environmentIds.length > 0 ? { environmentIds } : {}),
@@ -363,10 +365,11 @@ export function createWorkWriter(
 
   function saveWork(work: Work): Work {
     run(
-      `UPDATE works SET title = ?, objective = ?, criteria = ?, environments = ?, phase = ?, design = ?,
+      `UPDATE works SET title = ?, objective = ?, images = ?, criteria = ?, environments = ?, phase = ?, design = ?,
        discard_reason = ?, updated_at = ? WHERE id = ?`,
-      work.title, work.objective, JSON.stringify(work.criteria), JSON.stringify(work.environmentIds ?? []), work.phase,
-      JSON.stringify(work.design), work.discardReason ?? null, timestamp(), work.id,
+      work.title, work.objective, JSON.stringify(work.images ?? []), JSON.stringify(work.criteria),
+      JSON.stringify(work.environmentIds ?? []), work.phase, JSON.stringify(work.design), work.discardReason ?? null,
+      timestamp(), work.id,
     )
     saveWorkspaces(work.id, work.workspaceIds)
     return read.requireWork(work.id)

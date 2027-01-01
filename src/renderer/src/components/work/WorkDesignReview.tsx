@@ -17,6 +17,7 @@ import {
   type WorkViewContext,
 } from './shared'
 import { WorkEnvironments, environmentName } from './WorkEnvironments'
+import { WorkImages } from './WorkImages'
 
 /** What the design found for a task in each environment of the work. */
 function TaskData({ context, work, data }: {
@@ -130,6 +131,7 @@ export function WorkDesignReview({ context, work }: {
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <SectionLabel>{t('work.design.asked')}</SectionLabel>
         <p className="whitespace-pre-wrap break-words text-base text-text-primary">{work.objective}</p>
+        <WorkImages context={context} work={work} />
         <ul className="list-disc pl-4 text-base text-text-primary">
           {work.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}
         </ul>

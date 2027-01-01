@@ -7,6 +7,7 @@ import { CreateWorkButton, DecisionActions, IncludedEntries } from './entries'
 import { SegmentedControl } from '../settings/controls'
 import { WorkPageHeader, WorkPageLayout, WorkspaceChip, type WorkFocus, type WorkViewContext } from './shared'
 import { WorkDetailAside } from './WorkDetailAside'
+import { WorkImages } from './WorkImages'
 import { WorkProgress } from './WorkProgress'
 import { WorkTaskForm } from './WorkTaskForm'
 import { WorkTaskRow } from './WorkTaskRow'
@@ -56,6 +57,8 @@ export function WorkDetail({ context, work, focus }: {
 }): React.ReactElement {
   const { t } = useTranslation()
   const [addingTask, setAddingTask] = useState(focus?.newTask !== undefined)
+  // The images are not read until what was delivered is shown.
+  const [definitionShown, setDefinitionShown] = useState(false)
   // A task is read under the graph; its form is among the stages.
   const [chosenView, setChosenView] = useState<DetailView>(focus?.taskId ? 'progress' : focus?.newTask ? 'stages' : rememberedView)
   const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
@@ -90,9 +93,15 @@ export function WorkDetail({ context, work, focus }: {
         {stage === 'define' && (
           <Line label={t('work.detail.delivered')}>
             {t('work.detail.deliveredDefine', { count: work.criteria.length })}
-            <details className="text-base text-text-secondary">
+            <details
+              className="text-base text-text-secondary"
+              onToggle={(event) => {
+                if (event.currentTarget.open) setDefinitionShown(true)
+              }}
+            >
               <summary className="cursor-pointer">{t('work.detail.showDelivered')}</summary>
               <p className="mt-1 whitespace-pre-wrap">{work.objective}</p>
+              {definitionShown && <WorkImages context={context} work={work} />}
               <ul className="list-disc pl-4">{work.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
             </details>
           </Line>

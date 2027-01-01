@@ -794,3 +794,25 @@ test('test_submit records the result under the name of the environment of the se
   await gone.call('test_submit', { outcome: 'not-tried', detail: 'd' })
   assert.equal((gone.calls[0]!.args[1] as { environmentName: string }).environmentName, 'env-gone')
 })
+
+test('work_context lists the images of the work in every stage', () => {
+  const data = snapshot()
+  data.works[0]!.images = [{ number: 1, path: '/images/work-1/a.png' }, { number: 3, path: '/images/work-1/b.jpg' }]
+  const listed = '- [Image #1]: /images/work-1/a.png\n- [Image #3]: /images/work-1/b.jpg'
+  const cite = 'Cite them as [Image #n] in the tasks that need them.'
+
+  const designing = formatWorkContext(data, session('design'), workspaces)
+  assert.ok(designing.includes(
+    `## Objective\nManage clients\n\n## Images\nOpen the ones your task needs.\n${cite}\n${listed}`,
+  ))
+
+  for (const stage of ['implement', 'test', 'review'] as const) {
+    const text = formatWorkContext(data, session(stage, 'CLI-2'), workspaces)
+    assert.ok(text.includes(`## Images\nOpen the ones your task needs.\n${listed}`), stage)
+    assert.equal(text.includes(cite), false)
+  }
+
+  for (const current of [session('design'), session('implement', 'CLI-2')]) {
+    assert.equal(formatWorkContext(snapshot(), current, workspaces).includes('## Images'), false)
+  }
+})

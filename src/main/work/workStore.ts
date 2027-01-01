@@ -21,6 +21,13 @@ import {
   type WorkTask,
 } from '@shared/work'
 import { earlierEntries } from '@shared/workEarlier'
+import {
+  pruneWorkImages,
+  readWorkImage,
+  removeCopiedImages,
+  storeWorkImages,
+  type WorkImageFolders,
+} from './workImages'
 import { SHORT_ID_LENGTH, TRIAL_OUTCOMES, trialLine, WorkError, type WorkStore } from './workStoreContract'
 import {
   areaList,
@@ -47,10 +54,14 @@ import { openWorkDatabase } from './workStoreSchema'
 
 export interface WorkStoreOptions {
   databasePath: string
+  /** Where works keep their images; without it, none can be attached. */
+  images?: WorkImageFolders
   now?: () => Date
 }
 
-export function createWorkStore({ databasePath, now = () => new Date() }: WorkStoreOptions): WorkStore {
+export function createWorkStore(
+  { databasePath, images: imageFolders, now = () => new Date() }: WorkStoreOptions,
+): WorkStore {
   const database = openWorkDatabase(databasePath)
   const read = createWorkReader(database)
   const listeners = new Set<() => void>()
@@ -81,6 +92,26 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       }
     }
     return result
+  }
+
+  function attachImages(workId: string, value: unknown, copied: string[]) {
+    if (imageFolders) return storeWorkImages(imageFolders, workId, value, copied)
+    if (Array.isArray(value) && value.length === 0) return []
+    throw new WorkError('This registry has no folder to keep images.')
+  }
+
+  /** `mutate` for a change that may copy images: the files follow the outcome of the transaction. */
+  function mutateWithImages(action: (copied: string[]) => Work): Work {
+    const copied: string[] = []
+    let work: Work
+    try {
+      work = mutate(() => action(copied))
+    } catch (error) {
+      removeCopiedImages(copied)
+      throw error
+    }
+    if (imageFolders) pruneWorkImages(imageFolders, work.id, work.images ?? [])
+    return work
   }
 
   function queueFailure(task: WorkTask): void {
@@ -300,7 +331,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       database.close()
     },
 
-    createWork: (input) => mutate(() => {
+    createWork: (input) => mutateWithImages((copied) => {
       const title = requiredText(input.title, 'title', WORK_LIMITS.title)
       const objective = requiredText(input.objective, 'objective')
       const criteria = textList(input.criteria, 'criteria')
@@ -315,13 +346,14 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       }
 
       const id = randomUUID()
+      const images = input.images === undefined ? [] : attachImages(id, input.images, copied)
       const at = timestamp()
       const design: WorkDesign = { status: 'pending', summary: '', contract: '', tasks: [], missingWorkspaces: [] }
       run(
-        `INSERT INTO works (id, work_key, title, objective, criteria, environments, flow, phase, design, created_at,
-         updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'define', ?, ?, ?)`,
-        id, key, title, objective, JSON.stringify(criteria), JSON.stringify(environmentIds), input.flow,
-        JSON.stringify(design), at, at,
+        `INSERT INTO works (id, work_key, title, objective, images, criteria, environments, flow, phase, design,
+         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'define', ?, ?, ?)`,
+        id, key, title, objective, JSON.stringify(images), JSON.stringify(criteria), JSON.stringify(environmentIds),
+        input.flow, JSON.stringify(design), at, at,
       )
       saveWorkspaces(id, workspaceIds)
       addEvent(id, 'work-created', 'user', `${key} ${title}`)
@@ -330,15 +362,16 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       return work
     }),
 
-    updateWork: (workId, patch) => mutate(() => {
+    updateWork: (workId, patch) => mutateWithImages((copied) => {
       const work = requireActive(read.requireWork(workId))
       const changesDefinition = patch.title !== undefined || patch.objective !== undefined
-        || patch.criteria !== undefined
+        || patch.images !== undefined || patch.criteria !== undefined
       if (changesDefinition && work.phase !== 'define' && work.phase !== 'design') {
-        throw new WorkError('Title, objective and criteria can only change while defining or designing the work.')
+        throw new WorkError('Title, objective, images and criteria can only change while defining or designing the work.')
       }
       if (patch.title !== undefined) work.title = requiredText(patch.title, 'title', WORK_LIMITS.title)
       if (patch.objective !== undefined) work.objective = requiredText(patch.objective, 'objective')
+      if (patch.images !== undefined) work.images = attachImages(work.id, patch.images, copied)
       if (patch.criteria !== undefined) {
         work.criteria = work.phase === 'define' ? textList(patch.criteria, 'criteria') : criteriaList(patch.criteria)
       }
@@ -365,6 +398,12 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       addEvent(work.id, 'work-updated', 'user', Object.keys(patch).join(', '))
       return saveWork(work)
     }),
+
+    async readImage(workId, number) {
+      const image = read.requireWork(workId).images?.find((candidate) => candidate.number === number)
+      if (!image) throw new WorkError(`This work has no [Image #${number}].`)
+      return readWorkImage(image)
+    },
 
     startWork: (workId) => mutate(() => {
       const work = requirePhase(read.requireWork(workId), 'define', 'start the work')

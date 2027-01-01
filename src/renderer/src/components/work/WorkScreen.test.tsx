@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import React from 'react'
 import type { Environment } from '@shared/environments'
-import { EMPTY_WORK_SNAPSHOT, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
+import { EMPTY_WORK_SNAPSHOT, WORK_LIMITS, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
 import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { WorkApi } from '@shared/workApi'
 import { initializeI18n } from '../../i18n'
-import { clickButton, flushReact, installTestDom } from '../../testing/testDom'
+import { clickButton, flushReact, installTestDom, pressKey } from '../../testing/testDom'
 import type { WorkScreenProps } from './WorkScreen'
 
 const document = installTestDom()
@@ -1272,5 +1272,175 @@ test('keeps the test of a task as it was when its workspace has no environment',
   assert.doesNotMatch(view.text(), /Environments to test in/)
   await clickButton('Open agent')
   assert.deepEqual(calls, [['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'claude' }]])
+  await view.unmount()
+})
+
+const DATA_URL = 'data:image/png;base64,cHJldmlldw=='
+
+Object.defineProperty(globalThis, 'FileReader', {
+  configurable: true,
+  value: class {
+    result = DATA_URL
+    onload: (() => void) | null = null
+    readAsDataURL(): void {
+      this.onload?.()
+    }
+  },
+})
+
+/** Every pasted image is saved under the next path. */
+function useImageSaves(t: TestContext): void {
+  let saved = 0
+  Object.assign(globalThis, {
+    electron: { agents: { savePromptImage: async () => ({ path: `tmp/image-${++saved}.png` }) } },
+  })
+  t.after(() => { Reflect.deleteProperty(globalThis, 'electron') })
+}
+
+const field = (tag: 'input' | 'textarea', index = 0) => document.body.getElementsByTagName(tag)[index] as HTMLTextAreaElement
+const images = () => Array.from(document.body.getElementsByTagName('img') as ArrayLike<Element>)
+const dialogs = () => Array.from(document.body.getElementsByTagName('div') as ArrayLike<Element>)
+  .filter((element) => element.getAttribute('role') === 'dialog')
+
+async function pasteImage(): Promise<void> {
+  const file = { type: 'image/png', size: 3, arrayBuffer: async () => new ArrayBuffer(3) }
+  field('textarea').dispatchEvent(Object.assign(new Event('paste', { bubbles: true }), {
+    clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }], files: [] },
+  }))
+  await flushReact()
+}
+
+async function fillNewWork(objective: string): Promise<void> {
+  await clickButton('New work')
+  await typeIn(field('input'), 'Signup')
+  await typeIn(field('textarea'), objective)
+  await clickButton('Choose workspaces')
+  await clickOption('legacy')
+}
+
+const sent = (calls: unknown[][], name: string) => (
+  calls.find(([call]) => call === name)!.at(-1) as Record<string, unknown>
+)
+
+test('sends the images pasted in the objective of a new work', async (t) => {
+  useImageSaves(t)
+  const { api, calls } = fakeApi(snapshot, undefined, { createWork: work })
+  const view = await mount(api)
+  await fillNewWork('Match this')
+  await pasteImage()
+  await pasteImage()
+
+  assert.equal(field('textarea').value, 'Match this [Image #1] [Image #2] ')
+  assert.equal(images().length, 2)
+  await fire('aria-label', 'Remove image 1', 'click')
+  assert.equal(field('textarea').value, 'Match this [Image #2]')
+  assert.equal(images().length, 1)
+
+  await clickButton('Save')
+  const input = sent(calls, 'createWork')
+  assert.equal(input.objective, 'Match this [Image #2]')
+  assert.deepEqual(input.images, [{ number: 2, path: 'tmp/image-2.png' }])
+  await view.unmount()
+})
+
+test('does not send images when none was attached, or when its citation does not fit', async (t) => {
+  useImageSaves(t)
+  const { api, calls } = fakeApi(snapshot, undefined, { createWork: work })
+  const view = await mount(api)
+  const full = 'a'.repeat(WORK_LIMITS.text - 2)
+  await fillNewWork(full)
+  await pasteImage()
+
+  assert.equal(field('textarea').value, full)
+  assert.equal(images().length, 0)
+  assert.match(view.text(), /Could not attach image\./)
+  await clickButton('Save')
+  assert.equal('images' in sent(calls, 'createWork'), false)
+  await view.unmount()
+})
+
+test('cannot save while an image is being saved', async (t) => {
+  Object.assign(globalThis, { electron: { agents: { savePromptImage: () => new Promise(() => undefined) } } })
+  t.after(() => { Reflect.deleteProperty(globalThis, 'electron') })
+  const view = await mount(fakeApi(snapshot).api)
+  await fillNewWork('Match this')
+  assert.equal(view.buttons('Save')[0].hasAttribute('disabled'), false)
+  await pasteImage()
+
+  assert.equal(view.buttons('Save')[0].hasAttribute('disabled'), true)
+  assert.equal(view.buttons('Start')[0].hasAttribute('disabled'), true)
+  await view.unmount()
+})
+
+const withImage: Work = {
+  ...work,
+  phase: 'define',
+  objective: 'Like [Image #2], not [Image #4]',
+  images: [{ number: 2, path: 'work/image-2.png' }],
+}
+
+test('keeps the images of a work being defined and numbers the next one after them', async (t) => {
+  useImageSaves(t)
+  const { api, calls } = fakeApi({ ...EMPTY_WORK_SNAPSHOT, works: [withImage] }, undefined, { readImage: DATA_URL })
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.deepEqual(images().map((image) => image.getAttribute('src')), [DATA_URL])
+  await pasteImage()
+  assert.match(field('textarea').value, /\[Image #4\] \[Image #5\] $/)
+
+  await clickButton('Save')
+  assert.deepEqual(sent(calls, 'updateWork').images, [
+    { number: 2, path: 'work/image-2.png' },
+    { number: 5, path: 'tmp/image-1.png' },
+  ])
+  await view.unmount()
+})
+
+test('removes the last image of a work, also when it has no preview', async () => {
+  const { api, calls } = fakeApi({ ...EMPTY_WORK_SNAPSHOT, works: [withImage] })
+  Object.assign(api, { readImage: async () => { throw new Error('missing file') } })
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.equal(images().length, 0)
+
+  await fire('aria-label', 'Remove image 2', 'click')
+  await clickButton('Save')
+  const patch = sent(calls, 'updateWork')
+  assert.deepEqual(patch.images, [])
+  assert.equal(patch.objective, 'Like , not [Image #4]')
+  await view.unmount()
+})
+
+test('reads the images of a work once shown and opens one large', async () => {
+  const { api, calls } = fakeApi(
+    { ...EMPTY_WORK_SNAPSHOT, works: [{ ...withImage, phase: 'tasks' }] },
+    undefined,
+    { readImage: DATA_URL },
+  )
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.deepEqual(calls, [])
+
+  const details = document.body.getElementsByTagName('details')[0] as HTMLDetailsElement
+  Object.assign(details, { open: true })
+  details.dispatchEvent(new Event('toggle', { bubbles: true }))
+  await flushReact()
+  assert.deepEqual(calls, [['readImage', 'w', 2]])
+
+  await fire('aria-label', 'Open image 2', 'click')
+  assert.equal(dialogs().length, 1)
+  await pressKey('Escape')
+  assert.equal(dialogs().length, 0)
+  await fire('aria-label', 'Open image 2', 'click')
+  await fire('aria-label', 'Close image', 'click')
+  assert.equal(dialogs().length, 0)
+  await view.unmount()
+})
+
+test('shows the images of the objective while reviewing the design', async () => {
+  const { api } = fakeApi(
+    { ...EMPTY_WORK_SNAPSHOT, works: [{ ...withImage, flow: 'full', phase: 'design' }] },
+    undefined,
+    { readImage: DATA_URL },
+  )
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.deepEqual(images().map((image) => image.getAttribute('alt')), ['Attached image 2'])
   await view.unmount()
 })

@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 import { composeProjectName, environmentsForWorkspaces, type Environment } from '@shared/environments'
 import type { SupportedLanguage } from '@shared/language'
@@ -127,6 +127,9 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
     } else {
       ({ workspaceId, addDirectories } = await designFolders(work, workspaces))
     }
+    // The images are outside the workspaces: without their folder the agent would ask before reading them.
+    const image = work.images?.[0]
+    if (image) addDirectories.push(dirname(image.path))
 
     // A task that is already implemented is checked where its changes are.
     const checked = task && (stage === 'test' || stage === 'review') ? await implementationRoot(work, task) : undefined
