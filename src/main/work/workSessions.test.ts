@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { getAgentPromptIssue } from '@shared/agentPrompt'
+import type { Environment } from '@shared/environments'
 import type { AgentActiveSession } from '@shared/types'
 import type { Work, WorkSnapshot, WorkTask, WorkTaskStage } from '@shared/work'
 
@@ -42,6 +43,16 @@ function task(stage: WorkTaskStage): WorkTask {
   }
 }
 
+const environments: Environment[] = ['Client Número 1', 'Client two', 'Elsewhere'].map((name, index) => ({
+  id: `env-${index + 1}`,
+  name,
+  connectionId: `conn-${index + 1}`,
+  connectionName: name,
+  workspaceIds: [name === 'Elsewhere' ? 'ws-api' : 'ws-web'],
+  variablesFile: '',
+  variablesMode: 'compose',
+}))
+
 function setup(options: { work?: Partial<Work>; task?: WorkTaskStage; language?: 'en' | 'es'; fail?: boolean } = {}) {
   const snapshot: WorkSnapshot = {
     works: [work(options.task ? { phase: 'tasks', ...options.work } : options.work)],
@@ -65,7 +76,15 @@ function setup(options: { work?: Partial<Work>; task?: WorkTaskStage; language?:
     },
     getLauncher: () => async (input: any, launchOptions = {}) => {
       launches.push({ input, options: launchOptions })
-      const target = { workspaceId: input.workspaceId, tileId: `agent-${launches.length}`, provider: input.provider ?? 'claude' }
+      const worktreeRoot = launchOptions.copyWorktree
+        ? `/worktrees/${launchOptions.copyWorktree.name}`
+        : input.existingWorktreePath ?? (input.worktree ? '/worktrees/implement' : undefined)
+      const target = {
+        workspaceId: input.workspaceId,
+        tileId: `agent-${launches.length}`,
+        provider: input.provider ?? 'claude',
+        ...(worktreeRoot ? { worktreeRoot } : {}),
+      }
       launchOptions.beforeLaunch?.(target)
       if (options.fail) {
         launchOptions.onLaunchFailed?.(target)
@@ -77,6 +96,7 @@ function setup(options: { work?: Partial<Work>; task?: WorkTaskStage; language?:
     getActiveSessions: () => active,
     getWorkspaces: async () => workspaces,
     getLanguage: () => options.language ?? 'en',
+    getEnvironments: () => environments,
     directoryExists: async (path) => path !== '/repos/gone',
   }
   return { open: createWorkSessionOpener(dependencies), launches, registered, removed, active, snapshot }
@@ -156,4 +176,96 @@ test('forgets the session when the launch fails, and allows trying again', async
   await assert.rejects(open({ workId: 'work-1' }), /launch failed/)
   assert.deepEqual(removed, ['ws-api/agent-1'])
   await assert.rejects(open({ workId: 'work-1' }), /launch failed/)
+})
+
+const trial = { workId: 'work-1', taskId: 'CLI-1' }
+
+test('design and implement can query the environments of the work', async () => {
+  const design = setup({ work: { environmentIds: ['env-1', 'env-3'] } })
+  await design.open({ workId: 'work-1' })
+  assert.deepEqual(design.launches[0].options.environments, { ids: ['env-1', 'env-3'] })
+
+  const implement = setup({ task: 'implement', work: { environmentIds: ['env-1'] } })
+  await implement.open({ ...trial, worktree: true })
+  assert.deepEqual(implement.launches[0].options.environments, { ids: ['env-1'] })
+  assert.equal(implement.registered[0].worktreeRoot, '/worktrees/implement')
+
+  const review = setup({ task: 'review', work: { environmentIds: ['env-1'] } })
+  await review.open(trial)
+  assert.equal(review.launches[0].options.environments, undefined)
+})
+
+test('a trial runs alone in one environment, in a copy of the implementation', async () => {
+  const { open, launches, registered, snapshot } = setup({ task: 'implement' })
+  await open({ ...trial, worktree: true })
+  snapshot.tasks[0].stage = 'test'
+
+  // The environment does not have to be one of the work.
+  await open({ ...trial, environmentId: 'env-1' })
+
+  const { input, options } = launches[1]
+  assert.equal(input.prompt.split('\n')[0], 'CLI-1 [Client Número 1]: List clients (work: Clients and "more"; stage: test)')
+  assert.equal(input.existingWorktreePath, undefined)
+  assert.deepEqual(options.environments, { ids: ['env-1'], requireVariables: true })
+  assert.deepEqual(options.copyWorktree, { sourceRoot: '/worktrees/implement', name: 'cli-1-client-numero-1' })
+  assert.equal(options.readOnly, 'edit-tools')
+  assert.equal(registered[1].environmentId, 'env-1')
+  assert.equal(registered[1].worktreeRoot, '/worktrees/cli-1-client-numero-1')
+})
+
+test('a trial of a task implemented in the workspace folder copies that folder', async () => {
+  const { open, launches, snapshot } = setup({ task: 'implement' })
+  await open({ ...trial, worktree: true })
+  snapshot.sessions.push({ ...snapshot.sessions[0], tileId: 'later', worktreeRoot: undefined })
+  snapshot.tasks[0].stage = 'test'
+
+  await open({ ...trial, environmentId: 'env-2' })
+  assert.deepEqual(launches[1].options.copyWorktree, { name: 'cli-1-client-two' })
+})
+
+test('test without environment and review open in the worktree of the implementation', async () => {
+  for (const stage of ['test', 'review'] as const) {
+    const { open, launches, registered, snapshot } = setup({ task: 'implement' })
+    await open({ ...trial, worktree: true })
+    snapshot.tasks[0].stage = stage
+    await open(trial)
+    assert.equal(launches[1].input.existingWorktreePath, '/worktrees/implement')
+    assert.equal(launches[1].options.optionalWorktree, true)
+    assert.equal(launches[1].options.readOnly, true)
+    assert.equal(registered[1].worktreeRoot, '/worktrees/implement')
+  }
+})
+
+test('only a task in test takes an environment its workspace offers', async () => {
+  await assert.rejects(setup().open({ workId: 'work-1', environmentId: 'env-1' }), /Only a task in test/)
+  await assert.rejects(setup({ task: 'review' }).open({ ...trial, environmentId: 'env-1' }), /Only a task in test/)
+  const { open, launches } = setup({ task: 'test' })
+  await assert.rejects(open({ ...trial, environmentId: 'gone' }), { name: 'WorkError', message: /no longer exists/ })
+  await assert.rejects(open({ ...trial, environmentId: 'env-3' }), { name: 'WorkError', message: /not available/ })
+  assert.equal(launches.length, 0)
+})
+
+test('several environments can be tried at once, each one until it reports or a round is recorded', async () => {
+  const { open, snapshot } = setup({ task: 'test' })
+  const first = { ...trial, environmentId: 'env-1' }
+  const both = await Promise.allSettled([open(first), open({ ...trial, environmentId: 'env-2' }), open(first)])
+  assert.deepEqual(both.map((result) => result.status), ['fulfilled', 'fulfilled', 'rejected'])
+  await assert.rejects(open(first), /already being tried in Client Número 1/)
+  // A session without an environment does not count for one, nor the other way round.
+  await open(trial)
+
+  const task = snapshot.tasks[0]
+  task.trials = [{ environmentId: 'env-1', environmentName: 'one', outcome: 'failed', detail: 'd', at }]
+  await open(first)
+
+  snapshot.sessions.forEach((session) => { session.openedAt = '2026-12-31T01:00:00.000Z' })
+  await assert.rejects(open(first), /already being tried/)
+  task.rounds = [{ stage: 'test', passed: false, note: 'n', at: '2026-12-31T02:00:00.000Z' }]
+  await open(first)
+})
+
+test('a trial that cannot launch is not recorded', async () => {
+  const { open, removed } = setup({ task: 'test', fail: true })
+  await assert.rejects(open({ ...trial, environmentId: 'env-1' }), /launch failed/)
+  assert.deepEqual(removed, ['ws-web/agent-1'])
 })

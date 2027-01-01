@@ -108,9 +108,11 @@ export function taskStatus(
   if (questions.length > 0) return { key: 'waitingAnswers', tone: 'warning', count: questions.length }
   const dependencies = task.stage === 'implement' ? pendingDependencies(task, snapshot.tasks) : []
   if (dependencies.length > 0) return { key: 'waitingTasks', tone: 'muted', tasks: dependencies.join(', ') }
-  const current = liveWorkSessions(snapshot, sessions, task.workId, task.id)
-    .find(({ record }) => record.stage === task.stage)
-  if (current?.live.status === 'working') return { key: 'agentWorking', tone: 'accent' }
+  // A test can have one session per environment.
+  const ofStage = liveWorkSessions(snapshot, sessions, task.workId, task.id)
+    .filter(({ record }) => record.stage === task.stage)
+  if (ofStage.some(({ live }) => live.status === 'working')) return { key: 'agentWorking', tone: 'accent' }
+  const current = ofStage[0]
   if (task.stage === 'test') return { key: 'checkTest', tone: 'warning' }
   if (task.stage === 'review') return { key: 'checkReview', tone: 'warning' }
   if (current?.live.status === 'needs-input') return { key: 'agentWaiting', tone: 'warning' }

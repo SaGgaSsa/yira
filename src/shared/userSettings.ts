@@ -1,4 +1,5 @@
 import { normalizeAppThemeId } from './appThemes'
+import { normalizeEnvironments } from './environments'
 import type { ConfigurableTileCreationType, UserSettings } from './types'
 import { DEFAULT_USER_SETTINGS } from './types'
 import { normalizeTerminalThemeId } from './terminalThemes'
@@ -91,6 +92,7 @@ export function normalizeUserSettings(raw: RawUserSettings = {}): UserSettings {
       defaultProvider: work?.defaultProvider === 'claude' || work?.defaultProvider === 'codex' ? work.defaultProvider : null,
       worktree: work?.worktree === true,
     },
+    environments: normalizeEnvironments(raw.environments),
     agents: {
       claude: { enabled: raw.agents?.claude?.enabled !== false },
       codex: { enabled: raw.agents?.codex?.enabled !== false },

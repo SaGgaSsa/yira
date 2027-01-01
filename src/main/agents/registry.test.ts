@@ -231,3 +231,46 @@ test('updates the live terminal title only when its text changes', () => {
   registry.markExited('workspace-1', 'tile-1')
   assert.equal(registry.updateLiveTitle('workspace-1', 'tile-1', 'Renamed'), false)
 })
+
+test('keeps the environments of a session in copies of its own', () => {
+  const registry = new AgentSessionRegistry()
+  const environmentIds = ['env-1', 'env-2']
+  registry.register({ sessionId: 's', tileId: 't', workspaceId: 'w', provider: 'claude', environmentIds })
+  environmentIds.push('env-3')
+  registry.snapshot().sessions[0].environmentIds?.push('env-4')
+  assert.deepEqual(registry.get('w', 't')?.environmentIds, ['env-1', 'env-2'])
+  assert.throws(() => registry.register({
+    sessionId: 's', tileId: 'other', workspaceId: 'w', provider: 'claude', environmentIds: ['a', 'a'],
+  }), /Invalid agent environments/)
+})
+
+test('a restarted agent loses the turn status and keeps its title', () => {
+  const registry = new AgentSessionRegistry()
+  const session = { sessionId: 's', tileId: 't', workspaceId: 'w', provider: 'claude' as const }
+  registry.register(session)
+  registry.applyAgentState('w', 't', 'claude', 'working')
+  registry.updateLiveTitle('w', 't', 'Fix the bug')
+  const liveTitle = registry.get('w', 't')?.liveTitle
+  const restarted = registry.register({ ...session, restarted: true })
+  assert.equal(restarted.status, 'done')
+  assert.equal(restarted.liveTitle, liveTitle)
+})
+
+test('remembers whether the running agent has worked', () => {
+  const registry = new AgentSessionRegistry()
+  const session = { sessionId: 's', tileId: 't', workspaceId: 'w', provider: 'codex' as const }
+  registry.register(session)
+  assert.equal(registry.turnState('w', 't'), 'unknown')
+  registry.applyAgentState('w', 't', 'codex', 'done')
+  assert.equal(registry.turnState('w', 't'), 'idle')
+  registry.applyAgentState('w', 't', 'codex', 'working')
+  registry.applyAgentState('w', 't', 'codex', 'done')
+  registry.register(session)
+  assert.equal(registry.turnState('w', 't'), 'worked')
+  registry.register({ ...session, restarted: true })
+  assert.equal(registry.turnState('w', 't'), 'unknown')
+  registry.register({ ...session, tileId: 'prompted', initialStatus: 'working' })
+  assert.equal(registry.turnState('w', 'prompted'), 'worked')
+  registry.remove('w', 'prompted')
+  assert.equal(registry.turnState('w', 'prompted'), 'unknown')
+})

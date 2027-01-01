@@ -1,6 +1,6 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Work } from '@shared/work'
+import type { Work, WorkTaskData } from '@shared/work'
 import { approvalBlocker, liveWorkSessions } from '@/utils/workView'
 import { CreateWorkButton, DecisionActions, IncludedEntries } from './entries'
 import {
@@ -16,6 +16,37 @@ import {
   workButtonClass,
   type WorkViewContext,
 } from './shared'
+import { WorkEnvironments, environmentName } from './WorkEnvironments'
+
+/** What the design found for a task in each environment of the work. */
+function TaskData({ context, work, data }: {
+  context: WorkViewContext
+  work: Work
+  data: readonly WorkTaskData[]
+}): React.ReactElement | null {
+  const { t } = useTranslation()
+  // The work may have dropped one since the design reported on it.
+  const ids = [...new Set([...(work.environmentIds ?? []), ...data.map((entry) => entry.environmentId)])]
+  if (ids.length === 0) return null
+
+  return (
+    <ul className="mt-1.5 flex flex-col gap-1">
+      {ids.map((id) => {
+        const found = data.find((entry) => entry.environmentId === id)
+        const state = found ? (found.found ? 'hasData' : 'noData') : 'notReported'
+        return (
+          <li key={id} className="flex flex-wrap items-baseline gap-x-3 text-base" data-work-data={id}>
+            <span className="w-28 shrink-0 break-words text-sm text-text-secondary">{environmentName(context, id, t('work.environments.removed'))}</span>
+            <p className={`min-w-0 flex-[1_1_240px] break-words ${found?.found ? 'text-text-primary' : 'text-text-secondary'}`}>
+              <span className="font-semibold">{t(`work.environments.${state}`)}</span>
+              {found && `: ${found.detail}`}
+            </p>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
 
 export function WorkDesignReview({ context, work }: {
   context: WorkViewContext
@@ -95,6 +126,7 @@ export function WorkDesignReview({ context, work }: {
         </section>
       )}
       <UndeliveredMessages context={context} workId={work.id} />
+      <WorkEnvironments context={context} work={work} />
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <SectionLabel>{t('work.design.asked')}</SectionLabel>
         <p className="whitespace-pre-wrap break-words text-base text-text-primary">{work.objective}</p>
@@ -200,6 +232,7 @@ export function WorkDesignReview({ context, work }: {
                       : t('work.status.waitingTasks', { tasks: task.dependsOn.map((number) => `${work.key}-${number}`).join(', ') })}
                   </span>
                 </div>
+                <TaskData context={context} work={work} data={task.data ?? []} />
                 <details className="mt-1 text-base text-text-secondary">
                   <summary className="cursor-pointer">{t('work.task.criteria')}</summary>
                   <p className="mt-1 whitespace-pre-wrap break-words">{task.description}</p>

@@ -1,3 +1,4 @@
+import { ENVIRONMENT_LIMITS, normalizeEnvironmentIds } from '@shared/environments'
 import {
   isTaskStopped,
   pendingDependencies,
@@ -12,6 +13,7 @@ import {
   type WorkEvidence,
   type WorkStage,
   type WorkTask,
+  type WorkTaskData,
 } from '@shared/work'
 import { WorkError } from './workStoreContract'
 
@@ -75,6 +77,14 @@ export function workspaceList(value: unknown): string[] {
   return ids
 }
 
+export function environmentList(value: unknown): string[] {
+  const ids = normalizeEnvironmentIds(value)
+  if (!ids) {
+    throw new WorkError(`environmentIds must list at most ${ENVIRONMENT_LIMITS.perSession} different environment ids.`)
+  }
+  return ids
+}
+
 export function criteriaList(value: unknown): string[] {
   const criteria = textList(value, 'criteria')
   if (criteria.length === 0) throw new WorkError('Add at least one acceptance criterion.')
@@ -110,7 +120,28 @@ function findCycle(tasks: readonly WorkDesignTask[]): boolean {
   return tasks.some((task) => visit(task.number))
 }
 
-export function designTasks(value: unknown, allowedWorkspaces: ReadonlySet<string>): WorkDesignTask[] {
+function taskData(value: unknown, label: string, environmentIds: ReadonlySet<string>): WorkTaskData[] {
+  if (value === undefined) return []
+  const data = list(value, `${label}: data`, ENVIRONMENT_LIMITS.perSession).map((item): WorkTaskData => {
+    const fields = record(item, `${label}: each data entry`)
+    const environmentId = requiredText(fields.environmentId, `${label}: data environmentId`)
+    if (!environmentIds.has(environmentId)) {
+      throw new WorkError(`${label}: the environment ${environmentId} is not one of the work.`)
+    }
+    if (typeof fields.found !== 'boolean') throw new WorkError(`${label}: data found must be true or false.`)
+    return { environmentId, found: fields.found, detail: requiredText(fields.detail, `${label}: data detail`) }
+  })
+  if (new Set(data.map((entry) => entry.environmentId)).size !== data.length) {
+    throw new WorkError(`${label}: data lists an environment twice.`)
+  }
+  return data
+}
+
+export function designTasks(
+  value: unknown,
+  allowedWorkspaces: ReadonlySet<string>,
+  environmentIds: ReadonlySet<string>,
+): WorkDesignTask[] {
   const items = list(value, 'tasks', WORK_LIMITS.tasksPerDesign)
   if (items.length === 0) throw new WorkError('The design needs at least one task.')
   const tasks = items.map((item): WorkDesignTask => {
@@ -129,6 +160,7 @@ export function designTasks(value: unknown, allowedWorkspaces: ReadonlySet<strin
     const criteria = textList(task.criteria, `${label}: criteria`)
     if (criteria.length === 0) throw new WorkError(`${label} needs at least one criterion.`)
     const dependsOn = list(task.dependsOn, `${label}: dependsOn`, WORK_LIMITS.tasksPerDesign)
+    const data = taskData(task.data, label, environmentIds)
     return {
       number,
       workspaceId,
@@ -136,6 +168,7 @@ export function designTasks(value: unknown, allowedWorkspaces: ReadonlySet<strin
       description: optionalText(task.description, `${label}: description`, WORK_LIMITS.longText),
       criteria,
       dependsOn: [...new Set(dependsOn as number[])],
+      ...(data.length > 0 ? { data } : {}),
     }
   }).sort((a, b) => a.number - b.number)
 

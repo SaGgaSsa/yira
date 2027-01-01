@@ -11,6 +11,7 @@ import { useSettingsStore } from '@/store/settingsStore'
 import { isAgentListFocused, isAgentRowFocusedForTile } from '@/utils/agentListFocus'
 import { isTerminalInputAttended } from '@/utils/terminalAttention'
 import { buildTerminalStartupCommand } from '@/utils/terminalLaunch'
+import { registerAgentTerminal } from '@/utils/agentTerminalControls'
 import { getTerminalContainerBackground } from '@/utils/terminalTheme'
 import { buildTerminalContextMenuItems } from '@/utils/terminalContextMenu'
 import { readTerminalPasteData } from '@/utils/terminalClipboard'
@@ -379,6 +380,8 @@ export function TerminalTileWrapper({
   const onDeleteRef = useRef(onDelete)
   onDeleteRef.current = onDelete
   const isAgentsViewSession = tile.agent?.surface === 'agents-view'
+  // A restart someone is waiting for. `launching` once the next acquire is the one that answers it.
+  const pendingRestartRef = useRef<{ launching: boolean; done: () => void; fail: (error: unknown) => void } | null>(null)
   const restartAgentTerminal = useCallback(async () => {
     setAcquirePending(true)
     setAcquireError(null)
@@ -387,13 +390,41 @@ export function TerminalTileWrapper({
 
     try {
       await destroyTerminalRuntime(registry, target, true, window.electron.terminal.destroyCurrent)
+      if (pendingRestartRef.current) pendingRestartRef.current.launching = true
       setAcquireGeneration((generation) => generation + 1)
     } catch (error) {
       console.error('[TerminalTile] Failed to restart agent terminal:', error)
       setAcquirePending(false)
       setAcquireError(getErrorMessage(error))
+      pendingRestartRef.current?.fail(error)
+      pendingRestartRef.current = null
     }
   }, [registry, target])
+  const isAgentTile = Boolean(tile.agent)
+  useEffect(() => {
+    if (!isAgentTile) return
+    const unregister = registerAgentTerminal(target, {
+      restart: () => new Promise<void>((done, fail) => {
+        pendingRestartRef.current = { launching: false, done, fail }
+        void restartAgentTerminal()
+      }),
+      reconnect: async () => {
+        setAcquirePending(true)
+        setAcquireError(null)
+        setAcquireExitEvent(null)
+        setRuntime(null)
+        // Only the view lets go: the new agent keeps running.
+        await registry.destroy(target, false)
+        setAcquireGeneration((generation) => generation + 1)
+      },
+    })
+    return () => {
+      unregister()
+      // A terminal that leaves the screen cannot tell how the launch goes.
+      pendingRestartRef.current?.done()
+      pendingRestartRef.current = null
+    }
+  }, [isAgentTile, registry, restartAgentTerminal, target])
   useEffect(() => {
     if (!closeOnAgentExit) return
     // Parked tiles of another workspace close once their workspace is active again.
@@ -580,8 +611,12 @@ export function TerminalTileWrapper({
       return createRuntime(request)
     }
 
+    const restart = pendingRestartRef.current?.launching ? pendingRestartRef.current : null
+    if (restart) pendingRestartRef.current = null
+
     registry.acquire(target, create).then(
       (nextRuntime) => {
+        restart?.done()
         releasePreparationProgress()
         if (!active) return
         syncAgentSessionId(nextRuntime.agentSessionId)
@@ -593,6 +628,7 @@ export function TerminalTileWrapper({
         setPreparationStatus(null)
       },
       (error: unknown) => {
+        restart?.fail(error)
         releasePreparationProgress()
         if (!active) return
         const message = getErrorMessage(error)

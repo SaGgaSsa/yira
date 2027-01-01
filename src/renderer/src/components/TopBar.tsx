@@ -38,6 +38,8 @@ interface TopBarProps {
   workspacePanelOpen: boolean
   onToggleWorkspacePanel: () => void
   tileLauncher: TileLauncherProps
+  /** Controls of the tile on screen in Focus, which has no header of its own. */
+  focusedTileControls?: React.ReactNode
   workspaceSwitcher: WorkspaceSwitcherProps
   onSetViewMode: (mode: ViewMode) => void
   onFitToContent: () => void
@@ -103,6 +105,7 @@ export function TopBar({
   workspacePanelOpen,
   onToggleWorkspacePanel,
   tileLauncher,
+  focusedTileControls,
   workspaceSwitcher,
   onSetViewMode,
   onFitToContent,
@@ -232,6 +235,7 @@ export function TopBar({
           </div>
 
           <div className="ml-auto flex items-center justify-end gap-1">
+            {focusActive && focusedTileControls && <div className="flex min-w-0 max-w-48">{focusedTileControls}</div>}
             <ZenTimerControl
               workspaceId={workspaceId ?? null}
               onOpenWorkspace={onOpenZenWorkspace ?? (() => {})}

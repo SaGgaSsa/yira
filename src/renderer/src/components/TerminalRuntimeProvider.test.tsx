@@ -881,3 +881,82 @@ test('destroyed runtimes are pruned from recent output counts immediately', asyn
     }
   }
 })
+
+test('restarts a saved agent tile and reconnects a replaced session', async () => {
+  const { TerminalTileWrapper } = loadModule<typeof import('./TerminalTile')>('./TerminalTile.tsx')
+  const { getAgentTerminal } = loadModule<typeof import('../utils/agentTerminalControls')>('../utils/agentTerminalControls.ts')
+  const registry = new TerminalRuntimeRegistry<any>()
+  const calls: string[] = []
+  let createFailure: Error | null = null
+  let generation = 0
+  const bridge = {
+    ...createTerminalBridge(),
+    create: async (requestedTarget: TerminalSessionTarget, options: TerminalCreateOptions) => {
+      calls.push(`create ${options.agent?.environmentIds?.join(',')}`)
+      if (createFailure) throw createFailure
+      generation += 1
+      return { cols: 80, rows: 24, buffer: '', identity: { ...requestedTarget, generation } }
+    },
+    detach: async () => { calls.push('detach') },
+    destroy: async () => { calls.push('destroy') },
+    destroyCurrent: async () => {},
+    onPreparationProgress: () => () => {},
+  }
+  const previousElectron = (globalThis as AnyRecord).window.electron
+  ;(globalThis as AnyRecord).window.electron = {
+    terminal: bridge,
+    shell: { openExternal: async () => {} },
+    clipboard: { writeText: async () => {} },
+  }
+  useCanvasStore.getState().setWorkspace(target.workspaceId, 'Hidden')
+  // What the tile reads to follow the light or dark appearance.
+  ;(document.documentElement as AnyRecord).classList = { contains: () => false }
+  ;(globalThis as AnyRecord).MutationObserver = class { observe(): void {} disconnect(): void {} }
+
+  const agentElement = (environmentIds: string[]) => React.createElement(TerminalRuntimeProvider, {
+    registry,
+    children: React.createElement(TerminalTileWrapper, {
+      tile: {
+        id: target.tileId,
+        type: 'terminal',
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 300,
+        zIndex: 1,
+        agent: { provider: 'claude', sessionId: 'session-1', environmentIds },
+      },
+      workspaceId: target.workspaceId,
+      workspaceConfig: { agentProviders: { claude: { enabled: true, args: [] } } } as any,
+      isFocused: false,
+      isVisible: false,
+      onFocus: () => {},
+      onUpdate: () => {},
+    }),
+  })
+  const root = ReactDOM.createRoot(document.createElement('div') as unknown as HTMLElement)
+  try {
+    root.render(agentElement(['client-a']))
+    await flushReact()
+    assert.deepEqual(calls, ['create client-a'])
+
+    calls.length = 0
+    root.render(agentElement(['client-b']))
+    await flushReact()
+    await getAgentTerminal(target)!.restart()
+    assert.deepEqual(calls, ['destroy', 'create client-b'])
+
+    calls.length = 0
+    await getAgentTerminal(target)!.reconnect()
+    await flushReact()
+    assert.deepEqual(calls, ['detach', 'create client-b'])
+
+    createFailure = new Error('DBX is not set up')
+    await assert.rejects(getAgentTerminal(target)!.restart(), /DBX is not set up/)
+  } finally {
+    root.unmount()
+    await flushReact()
+    assert.equal(getAgentTerminal(target), undefined)
+    ;(globalThis as AnyRecord).window.electron = previousElectron
+  }
+})

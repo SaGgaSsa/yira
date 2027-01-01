@@ -14,6 +14,7 @@ import type {
   TerminalDaemonSnapshot,
   TerminalDaemonSpawn,
 } from '@shared/terminalDaemonProtocol'
+import { normalizeEnvironmentIds } from '@shared/environments'
 import { TERMINAL_DAEMON_MAX_FRAME_BYTES, TERMINAL_DAEMON_PROTOCOL_VERSION } from '@shared/terminalDaemonProtocol'
 import {
   terminalSessionLookupKey,
@@ -311,6 +312,12 @@ function normalizeAgent(value: unknown): TerminalDaemonAgent | undefined {
       return { path, baseSha }
     })
   }
+  let environmentIds: string[] | undefined
+  if (value.environmentIds !== undefined) {
+    const ids = normalizeEnvironmentIds(value.environmentIds)
+    if (!ids) throw new Error('Invalid terminal agent environmentIds')
+    if (ids.length > 0) environmentIds = ids
+  }
   return {
     provider,
     sessionId: normalizeString(value.sessionId, 'terminal agent session id', MAX_ID_LENGTH),
@@ -322,6 +329,7 @@ function normalizeAgent(value: unknown): TerminalDaemonAgent | undefined {
     ...(worktreeBranch !== undefined ? { worktreeBranch } : {}),
     ...(worktrees !== undefined ? { worktrees } : {}),
     ...(botId !== undefined ? { botId } : {}),
+    ...(environmentIds !== undefined ? { environmentIds } : {}),
     ...(startsWithPrompt === true ? { startsWithPrompt: true } : {}),
   }
 }

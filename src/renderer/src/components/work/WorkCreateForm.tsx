@@ -1,11 +1,12 @@
 import React, { useState } from 'react'
-import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { ENVIRONMENT_LIMITS, environmentsForWorkspaces } from '@shared/environments'
 import { WORK_LIMITS, WORK_STAGES, type Work, type WorkFlow, type WorkStage } from '@shared/work'
 import { changedAndLeftOut, filterPending, includeOf, splitLines, startBlocker } from '@/utils/workView'
 import { MultiSelectMenu } from '../SelectMenu'
 import {
   DiscardWorkButton,
+  RemovableChip,
   WorkPageHeader,
   WorkPageLayout,
   workButtonClass,
@@ -35,6 +36,7 @@ export function WorkCreateForm({ context, work, initial }: {
   const [objective, setObjective] = useState(work?.objective ?? initial?.objective ?? '')
   const [criteriaText, setCriteriaText] = useState(work?.criteria.join('\n') ?? t('work.create.defaultCriteria'))
   const [workspaceIds, setWorkspaceIds] = useState<string[]>(work?.workspaceIds ?? initial?.workspaceIds ?? [])
+  const [environmentIds, setEnvironmentIds] = useState<string[]>(work?.environmentIds ?? [])
   const [flow, setFlow] = useState<WorkFlow>(work?.flow ?? context.defaults.defaultFlow)
   const [saving, setSaving] = useState(false)
   const [marked, setMarked] = useState<readonly string[]>(() => work
@@ -51,13 +53,31 @@ export function WorkCreateForm({ context, work, initial }: {
     .sort((left, right) => Number(first.has(right.entry.id)) - Number(first.has(left.entry.id)))
   // What left the chosen workspaces stays marked, but is not sent.
   const pending = offered.map(({ entry }) => entry.id).filter((id) => marked.includes(id))
+  const environments = environmentsForWorkspaces(context.environments, workspaceIds)
+  const chosenEnvironments = environments.filter((environment) => environmentIds.includes(environment.id))
   const criteria = splitLines(criteriaText)
   const blocker = startBlocker({ title, objective, criteria, workspaceIds })
   // Criteria are only needed to start.
   const savable = Boolean(title.trim() && objective.trim()) && workspaceIds.length > 0
 
+  const changeWorkspaces = (next: string[]) => {
+    const kept = environmentsForWorkspaces(context.environments, next).map(({ id }) => id)
+    setWorkspaceIds(next)
+    setEnvironmentIds((current) => current.filter((id) => kept.includes(id)))
+  }
+
   const submit = async (start: boolean) => {
-    const fields = { title: title.trim(), objective: objective.trim(), criteria, workspaceIds, pending }
+    const fields = {
+      title: title.trim(),
+      objective: objective.trim(),
+      criteria,
+      workspaceIds,
+      pending,
+      // An empty list is only sent to clear the ones the work had.
+      ...(environments.length > 0 || work?.environmentIds?.length
+        ? { environmentIds: chosenEnvironments.map(({ id }) => id) }
+        : {}),
+    }
     let workId = work?.id
     setSaving(true)
     const saved = await context.run(async () => {
@@ -148,28 +168,57 @@ export function WorkCreateForm({ context, work, initial }: {
               options={context.workspaces.map(({ id, name }) => ({ value: id, label: name }))}
               text={t('work.create.chooseWorkspaces')}
               ariaLabel={t('work.create.workspaces')}
-              onChange={setWorkspaceIds}
+              onChange={changeWorkspaces}
             />
             {workspaceIds.map((id) => {
               const name = context.workspaceName(id)
               return (
-                <span key={id} className="inline-flex min-w-0 max-w-60 items-center gap-1 rounded-full border border-border-visible bg-bg-tertiary py-1 pl-3 pr-1.5 text-base text-text-primary">
-                  <span className="min-w-0 truncate" title={name}>{name}</span>
-                  <button
-                    type="button"
-                    aria-label={t('work.create.removeWorkspace', { workspace: name })}
-                    className="shrink-0 rounded-full p-0.5 text-text-secondary hover:text-text-display focus-visible:outline-2 focus-visible:outline-accent"
-                    onClick={() => setWorkspaceIds((current) => current.filter((candidate) => candidate !== id))}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </span>
+                <RemovableChip
+                  key={id}
+                  name={name}
+                  removeLabel={t('work.create.removeWorkspace', { workspace: name })}
+                  onRemove={() => changeWorkspaces(workspaceIds.filter((candidate) => candidate !== id))}
+                />
               )
             })}
           </div>
         )}
         <p className="text-sm text-text-secondary">{t('work.create.workspacesHint')}</p>
       </fieldset>
+
+      {environments.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-base font-semibold text-text-display">{t('work.environments.title')}</legend>
+          <p className="text-sm text-text-secondary">{t('work.environments.hint')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <MultiSelectMenu
+              values={chosenEnvironments.map(({ id }) => id)}
+              options={environments.map(({ id, name, connectionName }) => ({
+                value: id,
+                label: t('work.environments.option', { environment: name, connection: connectionName }),
+              }))}
+              text={t('work.environments.choose')}
+              ariaLabel={t('work.environments.title')}
+              onChange={(next) => {
+                if (next.length <= ENVIRONMENT_LIMITS.perSession) setEnvironmentIds(next)
+              }}
+            />
+            {chosenEnvironments.map(({ id, name }) => (
+              <RemovableChip
+                key={id}
+                name={name}
+                removeLabel={t('work.environments.remove', { environment: name })}
+                onRemove={() => setEnvironmentIds((current) => current.filter((candidate) => candidate !== id))}
+              />
+            ))}
+          </div>
+          {chosenEnvironments.length >= ENVIRONMENT_LIMITS.perSession && (
+            <p className="text-sm text-text-secondary">
+              {t('work.environments.limit', { max: ENVIRONMENT_LIMITS.perSession })}
+            </p>
+          )}
+        </fieldset>
+      )}
 
       <WorkPendingTable
         context={context}

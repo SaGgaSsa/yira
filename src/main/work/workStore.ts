@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isEnvironmentId } from '@shared/environments'
 import { AGENT_PROVIDERS } from '@shared/types'
 import {
   decisionFollowUp,
@@ -20,12 +21,13 @@ import {
   type WorkTask,
 } from '@shared/work'
 import { earlierEntries } from '@shared/workEarlier'
-import { SHORT_ID_LENGTH, WorkError, type WorkStore } from './workStoreContract'
+import { SHORT_ID_LENGTH, TRIAL_OUTCOMES, trialLine, WorkError, type WorkStore } from './workStoreContract'
 import {
   areaList,
   criteriaList,
   decisionFields,
   designTasks,
+  environmentList,
   evidenceList,
   isActive,
   keyBase,
@@ -84,11 +86,18 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
   function queueFailure(task: WorkTask): void {
     const round = [...task.rounds].reverse().find((candidate) => !candidate.passed)
     if (!round) return
-    queueMessage(
-      task.workId,
-      read.lastTaskSession(task.id, 'implement'),
-      `Yira: ${task.id} did not pass the ${round.stage}.\n\n${round.note}\n\nFix it and submit the task again with task_submit.`,
-    )
+    const trials = round.trials ?? []
+    const parts = [
+      `Yira: ${task.id} did not pass the ${round.stage}.`,
+      ...(round.note ? [round.note] : []),
+      ...(trials.length > 0
+        ? [`Results by environment:\n${trials.map((trial) => `- ${trialLine(trial)}`).join('\n')}`]
+        : []),
+      trials.length > 0
+        ? 'Make one fix that works for all these environments and submit the task again with task_submit.'
+        : 'Fix it and submit the task again with task_submit.',
+    ]
+    queueMessage(task.workId, read.lastTaskSession(task.id, 'implement'), parts.join('\n\n'))
   }
 
   /** Work and task behind an agent session, checked against the current state. */
@@ -296,6 +305,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       const objective = requiredText(input.objective, 'objective')
       const criteria = textList(input.criteria, 'criteria')
       const workspaceIds = workspaceList(input.workspaceIds)
+      const environmentIds = input.environmentIds === undefined ? [] : environmentList(input.environmentIds)
       if (input.flow !== 'full' && input.flow !== 'short') throw new WorkError("flow must be 'full' or 'short'.")
 
       const base = keyBase(title)
@@ -308,9 +318,10 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       const at = timestamp()
       const design: WorkDesign = { status: 'pending', summary: '', contract: '', tasks: [], missingWorkspaces: [] }
       run(
-        `INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'define', ?, ?, ?)`,
-        id, key, title, objective, JSON.stringify(criteria), input.flow, JSON.stringify(design), at, at,
+        `INSERT INTO works (id, work_key, title, objective, criteria, environments, flow, phase, design, created_at,
+         updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'define', ?, ?, ?)`,
+        id, key, title, objective, JSON.stringify(criteria), JSON.stringify(environmentIds), input.flow,
+        JSON.stringify(design), at, at,
       )
       saveWorkspaces(id, workspaceIds)
       addEvent(id, 'work-created', 'user', `${key} ${title}`)
@@ -341,6 +352,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         }
         work.workspaceIds = workspaceIds
       }
+      if (patch.environmentIds !== undefined) work.environmentIds = environmentList(patch.environmentIds)
       if (patch.pending !== undefined) {
         if (work.phase !== 'define') {
           throw new WorkError('Pending items can only be replaced while defining the work. Use includePending to add more.')
@@ -420,6 +432,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
           description: task.description,
           criteria: task.criteria,
           dependsOn: task.dependsOn.map((number) => `${work.key}-${first + number - 1}`),
+          ...(task.data ? { data: task.data } : {}),
         })
       }
       work.phase = 'tasks'
@@ -479,8 +492,12 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         throw new WorkError(`The task ${task.id} is in ${stage}, not waiting for a test or review.`)
       }
       if (typeof result?.passed !== 'boolean') throw new WorkError('passed must be true or false.')
-      const note = result.passed ? optionalText(result.note, 'note') : requiredText(result.note, 'note')
-      task.rounds.push({ stage, passed: result.passed, note, at: timestamp() })
+      const trials = stage === 'test' ? task.trials : undefined
+      // A failed trial already says why the task goes back.
+      const explained = result.passed || trials?.some((trial) => trial.outcome === 'failed')
+      const note = explained ? optionalText(result.note, 'note') : requiredText(result.note, 'note')
+      task.rounds.push({ stage, passed: result.passed, note, at: timestamp(), ...(trials ? { trials } : {}) })
+      delete task.trials
       if (result.passed) {
         task.stage = nextTaskStage(stage, work.flow)
         task.failedRounds = 0
@@ -664,14 +681,21 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
 
       const task = taskId === undefined ? undefined : read.requireTask(taskId)
       requireSessionStage(work, stage, workspaceId, task, read.tasksOf(work.id))
+      const { environmentId } = input
+      if (environmentId !== undefined) {
+        if (stage !== 'test') throw new WorkError('Only a test session has an environment.')
+        if (!isEnvironmentId(environmentId)) throw new WorkError(`Invalid environment id: ${environmentId}`)
+      }
+      const worktreeRoot = optionalText(input.worktreeRoot, 'worktreeRoot')
 
       run('DELETE FROM sessions WHERE workspace_id = ? AND tile_id = ?', workspaceId, tileId)
       run(
-        `INSERT INTO sessions (workspace_id, tile_id, provider, work_id, task_id, stage, opened_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        workspaceId, tileId, input.provider, work.id, taskId ?? null, stage, timestamp(),
+        `INSERT INTO sessions (workspace_id, tile_id, provider, work_id, task_id, stage, environment_id, worktree_root,
+         opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        workspaceId, tileId, input.provider, work.id, taskId ?? null, stage, environmentId ?? null,
+        worktreeRoot || null, timestamp(),
       )
-      moveMessages({ workspaceId, tileId, taskId, stage }, work.id)
+      moveMessages({ workspaceId, tileId, taskId, stage, environmentId }, work.id)
       addEvent(work.id, 'session-opened', 'user', stage, taskId)
       return read.session(workspaceId, tileId)!
     }),
@@ -782,12 +806,37 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         status: 'submitted',
         summary,
         contract,
-        tasks: designTasks(input.tasks, new Set([...work.workspaceIds, ...missingIds])),
+        tasks: designTasks(input.tasks, new Set([...work.workspaceIds, ...missingIds]), new Set(work.environmentIds)),
         missingWorkspaces,
         submittedAt: timestamp(),
       }
       addEvent(work.id, 'design-submitted', 'agent', `${work.design.tasks.length} tasks`)
       return saveWork(work)
+    }),
+
+    submitTrial: (session, input) => mutate(() => {
+      const { work, task } = sessionContext(session)
+      const { environmentId } = session
+      if (session.stage !== 'test' || !task || environmentId === undefined) {
+        throw new WorkError('Only a test session with an environment can report a result.')
+      }
+      if (task.stage !== 'test') throw new WorkError(`The task ${task.id} is in ${task.stage}, not in test.`)
+      // A round recorded since it opened means its copy of the code is from an earlier submission.
+      if (task.rounds.some((round) => round.at > session.openedAt)) {
+        throw new WorkError(`This session tested an earlier version of ${task.id}. Ask the user to open a new test.`)
+      }
+      const { outcome } = input
+      if (!TRIAL_OUTCOMES.includes(outcome)) {
+        throw new WorkError(`outcome must be one of: ${TRIAL_OUTCOMES.join(', ')}.`)
+      }
+      const environmentName = requiredText(input.environmentName, 'environmentName', WORK_LIMITS.title)
+      const detail = requiredText(input.detail, 'detail')
+      task.trials = [
+        ...(task.trials ?? []).filter((trial) => trial.environmentId !== environmentId),
+        { environmentId, environmentName, outcome, detail, at: timestamp() },
+      ]
+      addEvent(work.id, 'task-tried', 'agent', `${task.id} ${environmentName}: ${outcome}`, task.id)
+      return saveTask(task)
     }),
 
     submitTask: (session, input) => mutate(() => {
@@ -828,6 +877,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       }
       task.evidence = evidence
       task.howToTry = optionalText(input.howToTry, 'howToTry') || undefined
+      delete task.trials
       task.stage = nextTaskStage(task.stage, work.flow)
       addEvent(work.id, 'task-submitted', 'agent', task.id, task.id)
       return saveTask(task)

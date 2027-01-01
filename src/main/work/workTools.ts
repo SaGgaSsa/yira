@@ -1,3 +1,4 @@
+import { ENVIRONMENT_LIMITS, sameEnvironmentName, type Environment } from '@shared/environments'
 import {
   WORK_AREAS,
   WORK_LIMITS,
@@ -12,11 +13,12 @@ import {
   type WorkSession,
   type WorkSnapshot,
   type WorkTask,
+  type WorkTaskData,
 } from '@shared/work'
 import { earlierEntries, searchText } from '@shared/workEarlier'
 
 import type { McpToolDefinition, SessionToolProvider } from '../bots/botBridge'
-import { SHORT_ID_LENGTH, WorkError, type WorkStore } from './workStoreContract'
+import { SHORT_ID_LENGTH, TRIAL_OUTCOMES, trialLine, WorkError, type WorkStore } from './workStoreContract'
 import { areaList } from './workStoreInput'
 
 export interface WorkToolDependencies {
@@ -32,8 +34,11 @@ export interface WorkToolDependencies {
     | 'addNotDone'
     | 'submitDesign'
     | 'submitTask'
+    | 'submitTrial'
   >
   getWorkspaces: () => Promise<WorkToolWorkspace[]>
+  /** The ones configured on this computer. */
+  getEnvironments?: () => readonly Environment[]
 }
 
 export interface WorkToolWorkspace {
@@ -146,7 +151,13 @@ const NOT_DONE_RECORD: McpToolDefinition = {
   }, ['what', 'reason', 'resume_when']),
 }
 
-const DESIGN_SUBMIT: McpToolDefinition = {
+const TASK_DATA = listSchema(objectSchema({
+  environment: textSchema(WORK_LIMITS.title, 'Environment name or id.'),
+  found: { type: 'boolean', description: 'false if there is no case there.' },
+  detail: textSchema(WORK_LIMITS.text, 'The case to try with, or what would have to be created.'),
+}, ['environment', 'found', 'detail']), ENVIRONMENT_LIMITS.perSession, 'What each environment has to try the task with.')
+
+const designSubmit = (withData: boolean): McpToolDefinition => ({
   name: 'design_submit',
   description: 'Send the design of this work to the user for approval.',
   inputSchema: objectSchema({
@@ -158,12 +169,22 @@ const DESIGN_SUBMIT: McpToolDefinition = {
       description: textSchema(WORK_LIMITS.text, 'What to do, with the context a new session needs.'),
       criteria: listSchema({ type: 'string', maxLength: WORK_LIMITS.text }, WORK_LIMITS.listItems, 'Acceptance criteria.'),
       depends_on: listSchema({ type: 'integer', minimum: 1 }, WORK_LIMITS.tasksPerDesign, 'Positions (from 1) of the tasks in this list that must be done first.'),
+      ...(withData ? { data: TASK_DATA } : {}),
     }, ['workspace', 'title', 'description', 'criteria']), WORK_LIMITS.tasksPerDesign, 'Tasks, each in one workspace.'),
     missing_workspaces: listSchema(objectSchema({
       workspace: textSchema(WORK_LIMITS.title, 'Workspace name or id.'),
       reason: textSchema(WORK_LIMITS.text, 'Why the work needs it.'),
     }, ['workspace', 'reason']), WORK_LIMITS.workspaces, 'Workspaces the work needs and does not include.'),
   }, ['summary', 'contract', 'tasks']),
+})
+
+const TEST_SUBMIT: McpToolDefinition = {
+  name: 'test_submit',
+  description: 'Report the result of your test in this environment. The user decides if the task passes.',
+  inputSchema: objectSchema({
+    outcome: { type: 'string', enum: [...TRIAL_OUTCOMES] },
+    detail: textSchema(WORK_LIMITS.text, 'Data used, steps and result, in a few lines.'),
+  }, ['outcome', 'detail']),
 }
 
 const TASK_SUBMIT: McpToolDefinition = {
@@ -181,16 +202,23 @@ const TASK_SUBMIT: McpToolDefinition = {
   }, ['evidence', 'decisions']),
 }
 
-function definitionsFor(session: WorkSession): McpToolDefinition[] {
+/** `withData`: the work has environments, so the design says what each one has. */
+function definitionsFor(session: WorkSession, withData = false): McpToolDefinition[] {
   return [
     WORK_CONTEXT,
     DECISIONS_SEARCH,
     DECISION_RECORD,
     ASK_USER,
     NOT_DONE_RECORD,
-    ...(session.stage === 'design' ? [DESIGN_SUBMIT] : []),
+    ...(session.stage === 'design' ? [designSubmit(withData)] : []),
     ...(session.stage === 'implement' ? [TASK_SUBMIT] : []),
+    ...(isTrial(session) ? [TEST_SUBMIT] : []),
   ]
+}
+
+/** A test session of one environment. */
+function isTrial(session: WorkSession): boolean {
+  return session.stage === 'test' && session.environmentId !== undefined
 }
 
 // Claude Code cuts server instructions at 2 KB, so they stay short.
@@ -212,6 +240,8 @@ const STAGE_INSTRUCTIONS: Partial<Record<WorkSession['stage'], string>> = {
   test: '- Test the task in this workspace without modifying files. Reply with your result; the user records it.',
   review: '- Review the task in this workspace without modifying files. Reply with your findings; the user records them.',
 }
+
+const TRIAL_INSTRUCTIONS = '- Test the task in your own copy of the code, against your environment only, without modifying files. Finish with test_submit.'
 
 // Argument validation
 
@@ -285,7 +315,37 @@ function readSearchAreas(args: Args): SearchArea[] | undefined {
   return [...(areaList(others) ?? []), GENERAL_AREA]
 }
 
+function resolveEnvironmentId(
+  reference: string,
+  environmentIds: readonly string[],
+  environments: readonly Environment[],
+): string {
+  if (environmentIds.includes(reference)) return reference
+  const named = environments.find((environment) => (
+    environmentIds.includes(environment.id) && sameEnvironmentName(environment.name, reference)
+  ))
+  if (named) return named.id
+  if (environmentIds.length === 0) throw new WorkError('This work has no environments: leave out "data".')
+  const known = environmentIds.map((id) => `${environmentName(environments, id)} (id ${id})`).join(', ')
+  throw new WorkError(`No environment of this work is named "${reference}". Environments: ${known}.`)
+}
+
 // work_context
+
+function environmentName(environments: readonly Environment[], id: string): string {
+  return environments.find((environment) => environment.id === id)?.name ?? `${id} (removed environment)`
+}
+
+function describeEnvironment(environments: readonly Environment[], id: string): string {
+  const environment = environments.find((candidate) => candidate.id === id)
+  return environment
+    ? `${environment.name}: DBX connection "${environment.connectionName}"`
+    : `${id}: this environment no longer exists.`
+}
+
+function dataText({ found, detail }: WorkTaskData): string {
+  return `${found ? 'There is a case' : 'No case'}. ${detail}`
+}
 
 function section(title: string, lines: string[]): string[] {
   return lines.length > 0 ? [`## ${title}\n${lines.join('\n')}`] : []
@@ -304,6 +364,38 @@ function decisionLine(decision: WorkDecision): string {
 const PENDING_INSTRUCTIONS: Partial<Record<WorkSession['stage'], string>> = {
   design: 'Cover each of these with a task and quote its id in the task description.',
   implement: 'If your task does any of these, pass its id in pending_done when you submit it.',
+}
+
+/** What the session may query: the design and the implementation, every one of the work; a test, its own. */
+function environmentSection(
+  work: Work,
+  session: WorkSession,
+  task: WorkTask | undefined,
+  environments: readonly Environment[],
+): string[] {
+  if (session.stage === 'design' || session.stage === 'implement') {
+    const ids = work.environmentIds ?? []
+    if (ids.length === 0) return []
+    return section('Environments', [
+      ...bullets(ids.map((id) => describeEnvironment(environments, id))),
+      'Query them with the DBX tools and always say which environment each piece of data comes from. Do not start the application against them in this session: each test does it later, in one environment.',
+      ...(session.stage === 'design'
+        ? ['For each task that depends on data, look for a real case in every environment and declare it in the data of the task. Declare an environment without one too, with found false and what would have to be created.', 'Do not write in the tasks that the application cannot be started against an environment: that is only for this session.']
+        : []),
+    ])
+  }
+  const { environmentId } = session
+  if (!isTrial(session) || environmentId === undefined) return []
+  const found = task?.data?.find((entry) => entry.environmentId === environmentId)
+  const hasVariables = Boolean(environments.find((environment) => environment.id === environmentId)?.variablesFile)
+  return section('Environment of this test', [
+    describeEnvironment(environments, environmentId),
+    'The DBX tools only show this one. The code is your own copy: do not modify it.',
+    `Start the application against this environment${hasVariables ? ', with the variables this session already has' : ''}, and stop it when you finish. This test is meant for that, even if the task says not to: that limit was for the design and the implementation. Do not test against a copy of the database.`,
+    'If there is no case to try with, create one in this environment using the application itself (its screens or its API), not by writing to the database. If you cannot, report not-tried with the reason. Do not look for one in another environment.',
+    'Finish with test_submit.',
+    ...(found ? [`What the design found here: ${dataText(found)}`] : []),
+  ])
 }
 
 /** Changed decisions and things left undone, possibly from other works, that this one has to do. */
@@ -369,13 +461,22 @@ function openQuestionLine(question: WorkQuestion, taskId: string | undefined): s
   return `${question.id}: ${question.text} Context: ${question.context}${options}${recommended}${blocks}`
 }
 
-function taskSections(snapshot: WorkSnapshot, task: WorkTask, objective: string): string[] {
+function taskSections(
+  snapshot: WorkSnapshot,
+  task: WorkTask,
+  objective: string,
+  data: string[],
+): string[] {
   const failed = task.rounds.filter((round) => !round.passed)
   return [
     // The heading stays when the objective already says what the task is.
     `## Task ${task.id}: ${task.title}${task.description === objective ? '' : `\n${task.description}`}`,
     ...section('Acceptance criteria', bullets(task.criteria)),
-    ...section('Failed rounds', bullets(failed.map((round) => `${round.stage}: ${round.note}`))),
+    ...section('What the design found per environment', bullets(data)),
+    ...section('Failed rounds', bullets(failed.map((round) => [
+      `${round.stage}: ${round.note}`.trimEnd(),
+      ...(round.trials ?? []).map(trialLine),
+    ].join('\n')))),
     ...section('How to try it', task.howToTry ? [task.howToTry] : []),
     ...section('Evidence submitted', bullets(task.evidence.map((entry) => (
       `${entry.criterion}: ${entry.needsUser ? 'Only the user can judge it. ' : ''}${entry.evidence}`
@@ -391,11 +492,18 @@ function taskSections(snapshot: WorkSnapshot, task: WorkTask, objective: string)
   ]
 }
 
-function previousDesignSections(work: Work, workspaceName: (id: string) => string): string[] {
+function previousDesignSections(
+  work: Work,
+  workspaceName: (id: string) => string,
+  environments: readonly Environment[],
+): string[] {
   const { design } = work
   const tasks = design.tasks.map((task) => (
     `${task.number}. [${workspaceName(task.workspaceId)}] ${task.title}: ${task.description}`
     + (task.dependsOn.length > 0 ? ` (depends on ${task.dependsOn.join(', ')})` : '')
+    + (task.data ?? []).map((entry) => (
+      `\n   - ${environmentName(environments, entry.environmentId)}: ${dataText(entry).replace(/\n/g, '\n     ')}`
+    )).join('')
   ))
   return [
     ...section('Previous design: contract', design.contract ? [design.contract] : []),
@@ -413,6 +521,7 @@ export function formatWorkContext(
   snapshot: WorkSnapshot,
   session: WorkSession,
   workspaces: WorkToolWorkspace[],
+  environments: readonly Environment[] = [],
 ): string {
   const work = snapshot.works.find((candidate) => candidate.id === session.workId)
   if (!work) throw new WorkError(NO_SESSION_MESSAGE)
@@ -455,12 +564,15 @@ export function formatWorkContext(
     ...pendingSection(snapshot, work.id, session.stage),
     ...section('Work criteria', sameCriteria ? [] : bullets(work.criteria)),
     ...section('Workspaces of this work', bullets(work.workspaceIds.map(describeWorkspace))),
+    ...environmentSection(work, session, task, environments),
     ...earlierSection(snapshot, work),
     ...(designing ? section('Changes the user asked for', work.design.feedback ? [work.design.feedback] : []) : []),
     ...(designing ? section('Other workspaces in Yira (ask for one with missing_workspaces)', bullets(
       workspaces.filter(({ id }) => !work.workspaceIds.includes(id)).map(({ id }) => describeWorkspace(id)),
     )) : []),
-    ...(task ? taskSections(snapshot, task, work.objective) : []),
+    ...(task ? taskSections(snapshot, task, work.objective, session.stage === 'implement'
+      ? (task.data ?? []).map((entry) => `${environmentName(environments, entry.environmentId)}: ${dataText(entry)}`)
+      : []) : []),
     ...section('Open questions', bullets(questions
       .filter((question) => question.answer === undefined)
       .map((question) => openQuestionLine(question, session.taskId)))),
@@ -478,7 +590,7 @@ export function formatWorkContext(
         : `Resume when: ${entry.resumeWhen}`) + elsewhere(entry.id))),
       ...omittedNote(notDone.length - notDoneShown.length),
     ]),
-    ...(designing ? previousDesignSections(work, workspaceName) : []),
+    ...(designing ? previousDesignSections(work, workspaceName, environments) : []),
     // The summary is what the design session told the user; the tasks already carry what to do.
     ...section('Approved design: contract', !designing && work.design.status === 'approved' && work.design.contract
       ? [work.design.contract]
@@ -618,6 +730,21 @@ async function submitDesign(deps: WorkToolDependencies, session: WorkSession, ar
     resolveWorkspaceId(readText(entry, 'workspace', WORK_LIMITS.title, `${label}.workspace`), workspaces)
   )
 
+  const environments = deps.getEnvironments?.() ?? []
+  const environmentIds = deps.store.snapshot().works.find((work) => work.id === session.workId)?.environmentIds ?? []
+  const dataOf = (task: Args, label: string): WorkTaskData[] => (
+    readObjectList(task, 'data', ENVIRONMENT_LIMITS.perSession).map((entry, index) => {
+      const path = `${label}.data[${index}]`
+      const reference = readText(entry, 'environment', WORK_LIMITS.title, `${path}.environment`)
+      if (typeof entry.found !== 'boolean') throw new WorkError(`"${path}.found" must be true or false.`)
+      return {
+        environmentId: resolveEnvironmentId(reference, environmentIds, environments),
+        found: entry.found,
+        detail: readText(entry, 'detail', WORK_LIMITS.text, `${path}.detail`),
+      }
+    })
+  )
+
   const tasks = readObjectList(args, 'tasks', WORK_LIMITS.tasksPerDesign).map((task, index): WorkDesignTask => {
     const label = `tasks[${index}]`
     const dependsOn = task.depends_on === undefined
@@ -633,6 +760,7 @@ async function submitDesign(deps: WorkToolDependencies, session: WorkSession, ar
       description: readText(task, 'description', WORK_LIMITS.text, `${label}.description`),
       criteria: readTextList(task, 'criteria', WORK_LIMITS.listItems, `${label}.criteria`),
       dependsOn: dependsOn as number[],
+      ...(task.data === undefined ? {} : { data: dataOf(task, label) }),
     }
   })
   const missingWorkspaces = args.missing_workspaces === undefined
@@ -654,7 +782,9 @@ async function runTool(
 ): Promise<string> {
   switch (name) {
     case 'work_context':
-      return formatWorkContext(deps.store.snapshot(), session, await deps.getWorkspaces())
+      return formatWorkContext(
+        deps.store.snapshot(), session, await deps.getWorkspaces(), deps.getEnvironments?.() ?? [],
+      )
     case 'decisions_search': {
       const areas = readSearchAreas(args)
       const query = args.query === undefined ? undefined : readText(args, 'query', WORK_LIMITS.text)
@@ -720,6 +850,16 @@ async function runTool(
       })
       return `Task ${task.id} submitted. The user decides if it passes; do not close it.`
     }
+    case 'test_submit': {
+      const outcome = TRIAL_OUTCOMES.find((candidate) => candidate === args.outcome)
+      if (!outcome) throw new WorkError('"outcome" must be "passed", "failed" or "not-tried".')
+      const detail = readText(args, 'detail', WORK_LIMITS.text)
+      const environmentId = session.environmentId!
+      const name = deps.getEnvironments?.().find((environment) => environment.id === environmentId)?.name
+        ?? environmentId
+      const task = deps.store.submitTrial(session, { environmentName: name, outcome, detail })
+      return `Result of ${task.id} in ${name} recorded. The user decides if it passes; do not close it.`
+    }
     default:
       throw new WorkError('Unknown tool')
   }
@@ -741,12 +881,16 @@ export function createWorkToolProvider(deps: WorkToolDependencies): SessionToolP
     isAvailable: (scope) => deps.store.getSession(scope.workspaceId, scope.tileId) !== null,
     definitions(scope) {
       const session = deps.store.getSession(scope.workspaceId, scope.tileId)
-      return session ? definitionsFor(session) : []
+      if (!session) return []
+      const withData = session.stage === 'design'
+        && deps.store.snapshot().works.some((work) => work.id === session.workId && work.environmentIds !== undefined)
+      return definitionsFor(session, withData)
     },
     instructions(scope) {
       const session = deps.store.getSession(scope.workspaceId, scope.tileId)
       if (!session) return ''
-      return [...COMMON_INSTRUCTIONS, STAGE_INSTRUCTIONS[session.stage] ?? ''].join('\n').trim()
+      const stage = isTrial(session) ? TRIAL_INSTRUCTIONS : STAGE_INSTRUCTIONS[session.stage] ?? ''
+      return [...COMMON_INSTRUCTIONS, stage].join('\n').trim()
     },
     async call(name, args, scope) {
       const session = deps.store.getSession(scope.workspaceId, scope.tileId)

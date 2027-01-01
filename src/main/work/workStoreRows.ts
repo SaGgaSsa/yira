@@ -28,6 +28,7 @@ const text = (value: SQLOutputValue | undefined): string => String(value)
 const json = <T>(value: SQLOutputValue | undefined): T => JSON.parse(String(value)) as T
 
 function toWork(row: Row, workspaceIds: string[]): Work {
+  const environmentIds = json<string[]>(row.environments)
   return {
     id: text(row.id),
     key: text(row.work_key),
@@ -35,6 +36,7 @@ function toWork(row: Row, workspaceIds: string[]): Work {
     objective: text(row.objective),
     criteria: json<string[]>(row.criteria),
     workspaceIds,
+    ...(environmentIds.length > 0 ? { environmentIds } : {}),
     flow: text(row.flow) as WorkFlow,
     phase: text(row.phase) as WorkPhase,
     design: json<Work['design']>(row.design),
@@ -56,6 +58,8 @@ function toTask(row: Row): WorkTask {
     stage: text(row.stage) as WorkTaskStage,
     evidence: json<WorkTask['evidence']>(row.evidence),
     ...(row.how_to_try === null ? {} : { howToTry: text(row.how_to_try) }),
+    ...(row.data === null ? {} : { data: json<WorkTask['data']>(row.data) }),
+    ...(row.trials === null ? {} : { trials: json<WorkTask['trials']>(row.trials) }),
     rounds: json<WorkTask['rounds']>(row.rounds),
     failedRounds: Number(row.failed_rounds),
     createdAt: text(row.created_at),
@@ -133,6 +137,8 @@ function toSession(row: Row): WorkSession {
     workId: text(row.work_id),
     ...(row.task_id === null ? {} : { taskId: text(row.task_id) }),
     stage: text(row.stage) as WorkStage,
+    ...(row.environment_id === null ? {} : { environmentId: text(row.environment_id) }),
+    ...(row.worktree_root === null ? {} : { worktreeRoot: text(row.worktree_root) }),
     openedAt: text(row.opened_at),
   }
 }
@@ -252,10 +258,15 @@ export function createWorkReader(database: DatabaseSync) {
       return row ? toSession(row) : null
     },
 
-    /** Most recently registered session of a task, optionally of one stage. */
-    lastTaskSession(taskId: string, stage?: WorkStage): WorkSession | null {
+    /**
+     * Most recently registered session of a task, optionally of one stage. With a stage it is one of that environment,
+     * or one without environment when none is given.
+     */
+    lastTaskSession(taskId: string, stage?: WorkStage, environmentId?: string): WorkSession | null {
       const row = stage
-        ? one('SELECT * FROM sessions WHERE task_id = ? AND stage = ? ORDER BY seq DESC LIMIT 1', taskId, stage)
+        ? database.prepare(
+          'SELECT * FROM sessions WHERE task_id = ? AND stage = ? AND environment_id IS ? ORDER BY seq DESC LIMIT 1',
+        ).get(taskId, stage, environmentId ?? null)
         : one('SELECT * FROM sessions WHERE task_id = ? ORDER BY seq DESC LIMIT 1', taskId)
       return row ? toSession(row) : null
     },
@@ -298,8 +309,8 @@ export function createWorkReader(database: DatabaseSync) {
     },
 
     /**
-     * One target per session that waits for a question: the latest session of the asker's task and stage, or
-     * of the design. The asker itself stands in when none is registered.
+     * One target per session that waits for a question: the latest session of the asker's task, stage and
+     * environment, or of the design. The asker itself stands in when none is registered.
      */
     answerTargets(workId: string, questionNumber: number): MessageTarget[] {
       const targets = new Map<string, MessageTarget>()
@@ -309,10 +320,11 @@ export function createWorkReader(database: DatabaseSync) {
           tileId: text(row.tile_id),
           ...(row.task_id === null ? {} : { taskId: text(row.task_id) }),
           stage: text(row.stage) as WorkStage,
+          ...(row.environment_id === null ? {} : { environmentId: text(row.environment_id) }),
         }
         if (asker.taskId !== undefined && reader.requireTask(asker.taskId).stage === 'discarded') continue
         const latest = asker.taskId !== undefined
-          ? reader.lastTaskSession(asker.taskId, asker.stage)
+          ? reader.lastTaskSession(asker.taskId, asker.stage, asker.environmentId)
           : asker.stage === 'design' ? reader.lastDesignSession(workId) : null
         const target = latest ?? asker
         targets.set(JSON.stringify([target.workspaceId, target.tileId]), target)
@@ -323,7 +335,7 @@ export function createWorkReader(database: DatabaseSync) {
   return reader
 }
 
-export type MessageTarget = Pick<WorkSession, 'workspaceId' | 'tileId' | 'taskId' | 'stage'>
+export type MessageTarget = Pick<WorkSession, 'workspaceId' | 'tileId' | 'taskId' | 'stage' | 'environmentId'>
 
 /** Write side of the store. Callers own the transaction. */
 export function createWorkWriter(
@@ -351,10 +363,10 @@ export function createWorkWriter(
 
   function saveWork(work: Work): Work {
     run(
-      `UPDATE works SET title = ?, objective = ?, criteria = ?, phase = ?, design = ?, discard_reason = ?,
-       updated_at = ? WHERE id = ?`,
-      work.title, work.objective, JSON.stringify(work.criteria), work.phase, JSON.stringify(work.design),
-      work.discardReason ?? null, timestamp(), work.id,
+      `UPDATE works SET title = ?, objective = ?, criteria = ?, environments = ?, phase = ?, design = ?,
+       discard_reason = ?, updated_at = ? WHERE id = ?`,
+      work.title, work.objective, JSON.stringify(work.criteria), JSON.stringify(work.environmentIds ?? []), work.phase,
+      JSON.stringify(work.design), work.discardReason ?? null, timestamp(), work.id,
     )
     saveWorkspaces(work.id, work.workspaceIds)
     return read.requireWork(work.id)
@@ -362,8 +374,10 @@ export function createWorkWriter(
 
   function saveTask(task: WorkTask): WorkTask {
     run(
-      'UPDATE tasks SET stage = ?, evidence = ?, how_to_try = ?, rounds = ?, failed_rounds = ?, updated_at = ? WHERE id = ?',
-      task.stage, JSON.stringify(task.evidence), task.howToTry ?? null, JSON.stringify(task.rounds), task.failedRounds,
+      `UPDATE tasks SET stage = ?, evidence = ?, how_to_try = ?, trials = ?, rounds = ?, failed_rounds = ?, updated_at = ?
+       WHERE id = ?`,
+      task.stage, JSON.stringify(task.evidence), task.howToTry ?? null,
+      task.trials?.length ? JSON.stringify(task.trials) : null, JSON.stringify(task.rounds), task.failedRounds,
       timestamp(), task.id,
     )
     return read.requireTask(task.id)
@@ -371,7 +385,7 @@ export function createWorkWriter(
 
   function insertTask(
     work: Work,
-    fields: Pick<WorkTask, 'workspaceId' | 'title' | 'description' | 'criteria' | 'dependsOn'>,
+    fields: Pick<WorkTask, 'workspaceId' | 'title' | 'description' | 'criteria' | 'dependsOn' | 'data'>,
     author: WorkAuthor = 'user',
   ): WorkTask {
     const number = read.nextTaskNumber(work.id)
@@ -380,10 +394,11 @@ export function createWorkWriter(
     run('UPDATE works SET next_task_number = ? WHERE id = ?', number + 1, work.id)
     run(
       `INSERT INTO tasks (id, work_id, number, workspace_id, title, description, criteria, depends_on, stage,
-       evidence, rounds, failed_rounds, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'implement', '[]', '[]', 0, ?, ?)`,
+       evidence, rounds, failed_rounds, data, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'implement', '[]', '[]', 0, ?, ?, ?)`,
       id, work.id, number, fields.workspaceId, fields.title, fields.description,
-      JSON.stringify(fields.criteria), JSON.stringify(fields.dependsOn), at, at,
+      JSON.stringify(fields.criteria), JSON.stringify(fields.dependsOn),
+      fields.data?.length ? JSON.stringify(fields.data) : null, at, at,
     )
     addEvent(work.id, 'task-created', author, `${id} ${fields.title}`, id)
     return read.requireTask(id)
@@ -423,10 +438,10 @@ export function createWorkWriter(
   function queueMessage(workId: string, target: MessageTarget | null, text: string, questionNumber?: number): void {
     if (!target) return
     run(
-      `INSERT INTO messages (id, workspace_id, tile_id, work_id, task_id, stage, question_number, text, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, workspace_id, tile_id, work_id, task_id, stage, environment_id, question_number, text,
+       created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       randomUUID(), target.workspaceId, target.tileId, workId, target.taskId ?? null, target.stage,
-      questionNumber ?? null, text, timestamp(),
+      target.environmentId ?? null, questionNumber ?? null, text, timestamp(),
     )
   }
 
@@ -437,10 +452,11 @@ export function createWorkWriter(
     else run(`${sql} AND task_id = ?`, timestamp(), workId, taskId)
   }
 
-  /** Hands what earlier sessions of the same task and stage, or of the design, are still owed to a new one. */
+  /** Hands what earlier sessions of the same task, stage and environment, or of the design, are still owed to a new one. */
   function moveMessages(session: MessageTarget, workId: string): void {
     const pending = 'delivered_at IS NULL AND discarded_at IS NULL AND work_id = ? AND stage = ? AND task_id IS ?'
-    const scope = [workId, session.stage, session.taskId ?? null]
+      + ' AND environment_id IS ?'
+    const scope = [workId, session.stage, session.taskId ?? null, session.environmentId ?? null]
     run(`UPDATE messages SET workspace_id = ?, tile_id = ? WHERE ${pending}`, session.workspaceId, session.tileId, ...scope)
     // Two earlier sessions may have been owed the same answer.
     run(
@@ -453,9 +469,10 @@ export function createWorkWriter(
 
   function rememberAsker(questionNumber: number, session: MessageTarget): void {
     run(
-      `INSERT OR REPLACE INTO question_sessions (question_number, workspace_id, tile_id, task_id, stage)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO question_sessions (question_number, workspace_id, tile_id, task_id, stage, environment_id)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       questionNumber, session.workspaceId, session.tileId, session.taskId ?? null, session.stage,
+      session.environmentId ?? null,
     )
     if (session.taskId !== undefined) {
       run('INSERT OR IGNORE INTO question_tasks (question_number, task_id) VALUES (?, ?)', questionNumber, session.taskId)

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
 import test from 'node:test'
 
 import {
   agentSessionExists,
   buildAgentCommand,
   detectInstalledAgentProviders,
+  listCodexConversations,
   normalizeResumeId,
 } from './providers'
 
@@ -96,4 +99,55 @@ test('finds a provider installed only as a native executable when no platform is
   } finally {
     await fs.rm(root, { recursive: true, force: true })
   }
+})
+
+function rollout(id: string, at: Date, meta: Record<string, unknown> = {}): { path: string[]; name: string; text: string } {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const date = [String(at.getFullYear()), pad(at.getMonth() + 1), pad(at.getDate())]
+  const time = [at.getHours(), at.getMinutes(), at.getSeconds()].map(pad).join('-')
+  const payload = {
+    id, cwd: 'C:\\work', timestamp: at.toISOString(), originator: 'codex-tui', source: 'cli', thread_source: 'user',
+    base_instructions: 'x'.repeat(100_000), ...meta,
+  }
+  return {
+    path: date,
+    name: `rollout-${date.join('-')}T${time}-${id}.jsonl`,
+    text: `${JSON.stringify({ type: 'session_meta', payload })}\n{"type":"event_msg"}\n`,
+  }
+}
+
+test('lists the Codex conversations of the terminal started since a moment, also compressed ones', async (t) => {
+  const home = await fs.mkdtemp(join(tmpdir(), 'yira-codex-'))
+  const previous = process.env.CODEX_HOME
+  process.env.CODEX_HOME = home
+  t.after(async () => {
+    if (previous === undefined) delete process.env.CODEX_HOME
+    else process.env.CODEX_HOME = previous
+    await fs.rm(home, { recursive: true, force: true })
+  })
+  const now = new Date()
+  const since = now.getTime() - 3 * 24 * 60 * 60 * 1000
+  const save = async (file: ReturnType<typeof rollout>, compressed = false): Promise<string> => {
+    const directory = join(home, 'sessions', ...file.path)
+    await fs.mkdir(directory, { recursive: true })
+    const path = join(directory, compressed ? `${file.name}.zst` : file.name)
+    await fs.writeFile(path, compressed ? zstdCompressSync(file.text) : file.text)
+    return path
+  }
+
+  await save(rollout('recent', now))
+  await save(rollout('daemon', new Date(since + 60_000), { source: 'vscode' }), true)
+  await save(rollout('exec', now, { originator: 'codex_exec', source: 'exec' }))
+  await save(rollout('desktop', now, { originator: 'Codex Desktop', source: 'vscode' }))
+  await save(rollout('subagent', now, { source: { subagent: 'review' }, thread_source: 'subagent' }))
+  // Started before: its file is not even read.
+  await save({ ...rollout('older', new Date(since - 60_000)), text: 'not json' })
+
+  const found = await listCodexConversations(since)
+  assert.deepEqual(found.map(({ id }) => id).sort(), ['daemon', 'recent'])
+  assert.deepEqual(found.find(({ id }) => id === 'recent'), { id: 'recent', cwd: 'C:\\work', createdAt: now.getTime() })
+
+  const broken = await save({ ...rollout('broken', now), text: '{"type":' })
+  await assert.rejects(listCodexConversations(since))
+  await fs.rm(broken)
 })

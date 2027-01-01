@@ -991,3 +991,62 @@ test('a failed setOutputPaused request is not retried and does not throw', async
   assert.equal((requests[0].params as { paused: boolean }).paused, true)
   await sessions.shutdown()
 })
+
+const replacedAgent = {
+  provider: 'claude' as const,
+  sessionId: 'session-1',
+  startedAt: '2026-01-01T00:00:00.000Z',
+  surface: 'agents-view' as const,
+}
+
+const replacementSpawn = {
+  target,
+  executable: 'sh',
+  args: [],
+  cwd: '/tmp',
+  env: {},
+  cols: 80,
+  rows: 24,
+  local: true,
+  agent: { ...replacedAgent, startedAt: '2026-06-01T00:00:00.000Z', environmentIds: ['env-1'] },
+}
+
+test('replaces an agent without the registry ever losing or ending the session', async () => {
+  const transport = new FakeTransport()
+  const registry = new AgentSessionRegistry()
+  transport.setHandler('attach', () => snapshot({ agent: replacedAgent }))
+  transport.setHandler('destroyCurrent', () => {
+    // The old PTY may still report while it closes.
+    transport.emitEvent({ event: 'exit', identity, sequence: 9, exitEvent: { exitCode: 1 } })
+    return null
+  })
+  transport.setHandler('create', (params) => snapshot({
+    identity: { ...identity, generation: 8 },
+    agent: (params as typeof replacementSpawn).agent,
+  }))
+  const sessions = createSessions(transport, { registry })
+  await sessions.attach(target)
+  const seen: Array<string | undefined> = []
+  registry.subscribe(({ sessions: list }) => { seen.push(list[0]?.status) })
+
+  const result = await sessions.replace(target, () => replacementSpawn)
+
+  assert.equal(result.identity.generation, 8)
+  assert.ok(seen.every((status) => status === 'done'), String(seen))
+  const session = registry.get(target.workspaceId, target.tileId)
+  assert.deepEqual(session?.environmentIds, ['env-1'])
+  assert.equal(session?.startedAt, replacedAgent.startedAt)
+})
+
+test('keeps the running agent when the replacement cannot be prepared', async () => {
+  const transport = new FakeTransport()
+  transport.setHandler('attach', () => snapshot({ agent: replacedAgent }))
+  const registry = new AgentSessionRegistry()
+  const sessions = createSessions(transport, { registry })
+  await sessions.attach(target)
+
+  await assert.rejects(sessions.replace(target, () => { throw new Error('DBX is not set up') }), /DBX is not set up/)
+
+  assert.equal(transport.requestCount('destroyCurrent'), 0)
+  assert.equal(registry.get(target.workspaceId, target.tileId)?.status, 'done')
+})

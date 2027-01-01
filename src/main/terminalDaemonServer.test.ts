@@ -1676,3 +1676,25 @@ test('requests the bundled ConPTY on Windows', async (t) => {
     assert.equal('useConptyDll' in pty.options, false)
   }
 })
+
+test('keeps the environments of an agent and rejects invalid ones', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'yira-daemon-environments-'))
+  const handle = await startTerminalDaemon({
+    directory, ptyFactory: new FakePtyFactory(), token: 'environments-token', idleMs: 5_000,
+  })
+  t.after(() => handle.close())
+  const client = await connectClient(handle.endpoint.port)
+  const agent = { provider: 'claude', sessionId: 'session-1', startedAt: '2026-01-01T00:00:00.000Z' }
+  const create = (id: number, tileId: string, environmentIds: unknown) => request(
+    client.socket,
+    client.messages,
+    handle.endpoint.token,
+    id,
+    'create',
+    spawnParams({ workspaceId: 'w', tileId }, { agent: { ...agent, environmentIds } }),
+  )
+
+  assert.deepEqual(snapshotResult(await create(1, 'agent-1', ['env-1'])).agent?.environmentIds, ['env-1'])
+  assert.match((await create(2, 'agent-2', ['bad id'])).error ?? '', /invalid terminal agent/i)
+  client.socket.destroy()
+})

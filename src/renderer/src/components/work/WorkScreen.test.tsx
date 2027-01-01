@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import React from 'react'
+import type { Environment } from '@shared/environments'
 import { EMPTY_WORK_SNAPSHOT, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
 import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { WorkApi } from '@shared/workApi'
@@ -29,6 +30,7 @@ await initializeI18n('en')
 const ReactDOM = await import('react-dom/client')
 const { AppDialogHost } = await import('../AppDialogHost')
 const { WorkScreen } = await import('./WorkScreen')
+const { useSettingsStore } = await import('../../store/settingsStore')
 
 const workspaces = [{ id: 'legacy', name: 'legacy' }, { id: 'web', name: 'web' }]
 
@@ -1041,5 +1043,209 @@ test('offers the same choice among the decisions of a work', async () => {
   await clickButton('Change')
   assert.equal(radios().filter((radio) => radio.name === 'earlier-d1').length, 0)
   assert.match(view.text(), /Goes against an earlier decision of yours/)
+  await view.unmount()
+})
+
+const environment = (id: string, workspaceIds: string[]): Environment => ({
+  id, name: id, connectionId: id, connectionName: `${id}-local`, workspaceIds, variablesFile: '', variablesMode: 'compose',
+})
+const clients = [environment('client-a', ['legacy']), environment('client-b', ['legacy']), environment('client-c', ['legacy', 'web'])]
+
+function useEnvironments(t: TestContext, environments: Environment[] = clients): void {
+  useSettingsStore.setState({ environments })
+  t.after(() => { useSettingsStore.setState({ environments: [] }) })
+}
+
+const testing: WorkTask = {
+  ...task, stage: 'test',
+  data: [
+    { environmentId: 'client-a', found: true, detail: 'Invoice 20418' },
+    { environmentId: 'client-b', found: false, detail: 'No invoice has both' },
+  ],
+}
+const withEnvironments = (patch: Partial<WorkTask> = {}): WorkSnapshot => ({
+  ...snapshot, questions: [], works: [{ ...work, environmentIds: ['client-a', 'client-b'] }], tasks: [{ ...testing, ...patch }],
+})
+
+const testSession = (tileId: string, environmentId: string, openedAt = '2027-01-01T10:00:00.000Z') => ({
+  tileId, workspaceId: 'legacy', provider: 'claude' as const, workId: 'w', taskId: 'CLI-1', stage: 'test' as const,
+  environmentId, openedAt,
+})
+const liveSession = (tileId: string, status: 'working' | 'done' = 'done') => ({
+  sessionId: tileId, tileId, workspaceId: 'legacy', provider: 'claude' as const, status, startedAt: '', lastActivityAt: '',
+})
+const trial = (environmentId: string, outcome: 'passed' | 'failed' | 'not-tried', detail: string) => ({
+  environmentId, environmentName: environmentId, outcome, detail, at: '2027-01-01T11:00:00.000Z',
+})
+
+const trialBox = (id: string) => checkbox(`work-trial-CLI-1-${id}`)
+const marked = () => inputs().filter((input) => input.type === 'checkbox' && input.checked)
+  .map((input) => input.getAttribute('id')?.replace('work-trial-CLI-1-', ''))
+
+test('creates a work with the environments of its workspaces and drops the ones of a removed workspace', async (t) => {
+  useEnvironments(t, [environment('client-a', ['legacy']), environment('client-w', ['web'])])
+  const { api, calls } = fakeApi(snapshot)
+  const view = await mount(api)
+  await clickButton('New work')
+  assert.doesNotMatch(view.text(), /Environments/)
+
+  await clickButton('Choose workspaces')
+  await clickOption('legacy')
+  await clickButton('Choose environments')
+  assert.ok(options().some((option) => option.textContent === 'client-a (DBX: client-a-local)'))
+  assert.ok(!options().some((option) => option.textContent?.startsWith('client-w')))
+  await clickOption('client-a (DBX: client-a-local)')
+
+  await typeIn(inputs()[0], 'Signup')
+  await typeIn(textareas()[0], 'Sign up')
+  await clickButton('Save')
+  assert.deepEqual((calls.at(-1)?.[1] as { environmentIds: string[] }).environmentIds, ['client-a'])
+  await view.unmount()
+
+  const other = fakeApi({ ...snapshot, works: [{ ...work, phase: 'define', environmentIds: ['client-a'] }] })
+  const edit = await mount(other.api, { initialWorkId: 'w' })
+  await fire('aria-label', 'Remove legacy', 'click')
+  assert.doesNotMatch(edit.text(), /client-a/)
+  await clickButton('Choose workspaces')
+  await clickOption('web')
+  await clickButton('Save')
+  assert.deepEqual((other.calls.at(-1)?.[2] as { environmentIds: string[] }).environmentIds, [])
+  await edit.unmount()
+})
+
+test('changes the environments of a work in progress', async (t) => {
+  useEnvironments(t)
+  const { api, calls } = fakeApi(withEnvironments())
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.match(view.text(), /Sessions already open keep theirs\./)
+  await fire('aria-label', 'Remove client-a', 'click')
+  assert.deepEqual(calls, [['updateWork', 'w', { environmentIds: ['client-b'] }]])
+  await view.unmount()
+})
+
+test('shows what the design found in each environment of the work', async (t) => {
+  useEnvironments(t)
+  const design: Work = {
+    ...work, flow: 'full', phase: 'design', environmentIds: ['client-a', 'client-b', 'client-c'],
+    design: {
+      status: 'submitted', summary: 'Summary', contract: '', missingWorkspaces: [],
+      tasks: [{
+        number: 1, workspaceId: 'legacy', title: 'Rules', description: '', criteria: [], dependsOn: [], data: testing.data,
+      }],
+    },
+  }
+  const view = await mount(fakeApi({ ...EMPTY_WORK_SNAPSHOT, works: [design] }).api, { initialWorkId: 'w' })
+  assert.match(view.text(), /client-aHas data: Invoice 20418client-bNo data: No invoice has bothclient-cNot reported/)
+  await view.unmount()
+})
+
+test('tests a task in the marked environments, without leaving the work', async (t) => {
+  useEnvironments(t)
+  const { api, calls } = fakeApi(withEnvironments())
+  const opened: string[][] = []
+  const view = await mount(api, { initialWorkId: 'w', onOpenSession: (...args) => opened.push(args) })
+  // Only the one with data starts marked.
+  assert.deepEqual(marked(), ['client-a'])
+  assert.equal(view.buttons('Open agent').length, 0)
+  assert.equal(view.buttons('Test without environment').length, 1)
+
+  // One that the work did not choose.
+  await toggle('work-trial-CLI-1-client-c')
+  await clickButton('Test in 2 environments')
+  const input = { workId: 'w', taskId: 'CLI-1', provider: 'claude' }
+  assert.deepEqual(calls, [
+    ['openSession', { ...input, environmentId: 'client-a' }],
+    ['openSession', { ...input, environmentId: 'client-c' }],
+  ])
+  assert.deepEqual(opened, [])
+  assert.match(view.text(), /Mark at least one environment\./)
+  assert.ok(view.buttons('Test in 0 environments')[0].hasAttribute('disabled'))
+
+  await clickButton('Test without environment')
+  assert.deepEqual(calls.at(-1), ['openSession', input])
+  assert.deepEqual(opened, [['legacy', 'tile-1']])
+  // With a single one it goes to its session.
+  await toggle('work-trial-CLI-1-client-b')
+  await clickButton('Test in 1 environment')
+  assert.deepEqual(calls.at(-1), ['openSession', { ...input, environmentId: 'client-b' }])
+  assert.equal(opened.length, 2)
+  await view.unmount()
+})
+
+test('keeps opening the other environments when one fails, and shows the error in its row', async (t) => {
+  useEnvironments(t)
+  const { api } = fakeApi(withEnvironments())
+  const requested: Array<string | undefined> = []
+  api.openSession = async ({ environmentId }) => {
+    requested.push(environmentId)
+    if (environmentId === 'client-a') throw new Error('The variables file is not there')
+    return { workspaceId: 'legacy', tileId: 'tile-2', provider: 'claude' }
+  }
+  const view = await mount(api, { initialWorkId: 'w' })
+  await toggle('work-trial-CLI-1-client-b')
+  await clickButton('Test in 2 environments')
+  assert.deepEqual(requested, ['client-a', 'client-b'])
+  assert.match(view.text(), /Invoice 20418The variables file is not there/)
+  // The failed one stays marked to try again.
+  assert.deepEqual(marked(), ['client-a'])
+  await view.unmount()
+})
+
+test('shows results and running sessions, and sends a failed task back without a note', async (t) => {
+  useEnvironments(t)
+  const data = withEnvironments({
+    trials: [trial('client-a', 'failed', 'Total is wrong'), { ...trial('gone', 'passed', 'Fine'), environmentName: 'old-client' }],
+  })
+  const { api, calls } = fakeApi({
+    ...data, sessions: [testSession('t-a', 'client-a'), testSession('t-b', 'client-b'), testSession('t-c', 'client-c')],
+  })
+  const opened: string[][] = []
+  const view = await mount(api, {
+    initialWorkId: 'w',
+    sessions: [liveSession('t-a'), liveSession('t-b', 'working'), liveSession('t-c')],
+    onOpenSession: (...args) => opened.push(args),
+  })
+
+  assert.match(view.text(), /client-aFailedTotal is wrong/)
+  assert.match(view.text(), /client-bSession in progress/)
+  assert.match(view.text(), /old-clientPassedFine/)
+  assert.match(view.text(), /2 test sessions are still in progress\./)
+  // The latest session is not working, but another one is.
+  assert.match(view.text(), /Agent working/)
+  assert.equal(view.buttons('Go to session').length, 3)
+  await fire('aria-label', 'Go to session: client-b', 'click')
+  assert.deepEqual(opened, [['legacy', 't-b']])
+  // Nothing with data is left to test, and the ones of the work have a result or a session.
+  assert.deepEqual(marked(), [])
+  await toggle('work-trial-CLI-1-client-a')
+  assert.ok(trialBox('client-a').checked)
+  assert.ok(!inputs().some((input) => input.getAttribute('id') === 'work-trial-CLI-1-gone'))
+
+  await clickButton('Implement again')
+  assert.doesNotMatch(document.body.textContent, /What failed\?/)
+  assert.match(view.text(), /Note \(optional\)/)
+  await clickButton('Send back')
+  assert.deepEqual(calls, [['recordTaskResult', 'CLI-1', { passed: false, note: '' }]])
+  await view.unmount()
+})
+
+test('marks the environments of the work when none has data, and lists the results of past rounds', async (t) => {
+  useEnvironments(t)
+  const view = await mount(fakeApi(withEnvironments({
+    data: undefined,
+    rounds: [{ stage: 'test', passed: false, note: '', at: '2027-01-01T09:00:00.000Z', trials: [trial('client-a', 'failed', 'Crash')] }],
+  })).api, { initialWorkId: 'w' })
+  assert.deepEqual(marked(), ['client-a', 'client-b'])
+  assert.match(view.text(), /Failed in Test\.client-a: Failed\. Crash/)
+  await view.unmount()
+})
+
+test('keeps the test of a task as it was when its workspace has no environment', async (t) => {
+  useEnvironments(t, [environment('client-w', ['web'])])
+  const { api, calls } = fakeApi(withEnvironments({ data: undefined }))
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.doesNotMatch(view.text(), /Environments to test in/)
+  await clickButton('Open agent')
+  assert.deepEqual(calls, [['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'claude' }]])
   await view.unmount()
 })

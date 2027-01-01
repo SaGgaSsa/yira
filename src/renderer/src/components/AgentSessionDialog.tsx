@@ -12,12 +12,15 @@ import type {
 import { getAgentPromptIssue, MAX_AGENT_PROMPT_LENGTH } from '@shared/agentPrompt'
 import { isBotAvailableInWorkspace } from '@shared/bots'
 import type { BotDefinition } from '@shared/bots'
+import { environmentsForWorkspaces } from '@shared/environments'
+import type { Environment } from '@shared/environments'
 import {
   isValidWorktreeName,
   MAX_WORKTREE_NAME_LENGTH,
   normalizeWorktreeName,
   worktreeFolderName,
 } from '@shared/worktreeName'
+import { AgentEnvironmentPicker } from './AgentEnvironmentPicker'
 import { AgentWorktreePicker } from './AgentWorktreePicker'
 import type { AgentWorktreeSelection } from './AgentWorktreePicker'
 import { BotAvatar } from './botVisuals'
@@ -26,6 +29,7 @@ import {
   insertPromptImageReferences,
   removePromptImageReference,
 } from '@/utils/agentPromptImages'
+import { readLastEnvironmentIds, rememberEnvironmentIds } from '@/utils/agentSessionEnvironments'
 
 const MAX_PROMPT_IMAGE_COUNT = 10
 const MAX_PROMPT_IMAGE_SIZE = 10 * 1024 * 1024
@@ -52,6 +56,8 @@ export interface AgentSessionDialogProps {
   agents: UserSettings['agents']
   /** Bots that can be picked to start the session; each one only shows in the workspaces it covers. */
   bots?: BotDefinition[]
+  /** Environments of the settings; each one only shows in its workspaces. */
+  environments?: Environment[]
   focusRequestId: number
   onClose: () => void
   onCreated: (result: AgentSessionCreateResult) => void
@@ -151,6 +157,7 @@ export function AgentSessionDialog({
   initialPrompt = '',
   agents,
   bots = [],
+  environments = [],
   focusRequestId,
   onClose,
   onCreated,
@@ -174,6 +181,8 @@ export function AgentSessionDialog({
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(firstWorkspace?.workspace.id ?? null)
   const [selectedProvider, setSelectedProvider] = useState<AgentProvider | null>(() => getDefaultProvider(firstWorkspace))
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null)
+  // As remembered for the workspace; the ones that cannot be chosen now are left out below.
+  const [environmentIds, setEnvironmentIds] = useState<string[]>([])
   const [prompt, setPrompt] = useState('')
   const [promptImages, setPromptImages] = useState<PromptImagePreview[]>([])
   const [worktreeSelection, setWorktreeSelection] = useState<AgentWorktreeSelection>({ kind: 'workspace' })
@@ -192,6 +201,11 @@ export function AgentSessionDialog({
     ))
     : []
   const selectedBot = availableBots.find((bot) => bot.id === selectedBotId) ?? null
+  const availableEnvironments = selectedWorkspace
+    ? environmentsForWorkspaces(environments, [selectedWorkspace.workspace.id])
+    : []
+  const selectedEnvironments = availableEnvironments.filter((environment) => environmentIds.includes(environment.id))
+  const environmentNames = selectedEnvironments.map((environment) => environment.name).join(', ')
   // A bot fixes the provider; without one the provider picker decides.
   const effectiveProvider = selectedBot?.provider ?? selectedProvider
   // The prompt is sent trimmed, so it is validated the same way the main process will.
@@ -258,6 +272,7 @@ export function AgentSessionDialog({
     setSelectedWorkspaceId(nextWorkspace?.workspace.id ?? null)
     setSelectedProvider(getDefaultProvider(nextWorkspace))
     setSelectedBotId(null)
+    setEnvironmentIds(readLastEnvironmentIds(nextWorkspace?.workspace.id))
     setPrompt(initialPrompt)
     pendingCaretRef.current = initialPrompt ? initialPrompt.length : null
     promptImageGenerationRef.current += 1
@@ -315,6 +330,9 @@ export function AgentSessionDialog({
         workspaceId: selectedWorkspace.workspace.id,
         provider: effectiveProvider,
         ...(selectedBot ? { botId: selectedBot.id } : {}),
+        ...(selectedEnvironments.length > 0
+          ? { environmentIds: selectedEnvironments.map((environment) => environment.id) }
+          : {}),
         ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
         ...(promptImages.length > 0
           ? {
@@ -341,6 +359,10 @@ export function AgentSessionDialog({
       return
     }
 
+    // Without environments to choose from there was no choice to remember.
+    if (availableEnvironments.length > 0) {
+      rememberEnvironmentIds(selectedWorkspace.workspace.id, selectedEnvironments.map((environment) => environment.id))
+    }
     setIsSubmitting(false)
     onCreated(result)
     onClose()
@@ -642,6 +664,7 @@ export function AgentSessionDialog({
                       setSelectedWorkspaceId(nextWorkspace?.workspace.id ?? null)
                       setSelectedProvider(getDefaultProvider(nextWorkspace))
                       setSelectedBotId(null)
+                      setEnvironmentIds(readLastEnvironmentIds(nextWorkspace?.workspace.id))
                       setWorktreeSelection({ kind: 'workspace' })
                       requestWorkspaceCapabilities(nextWorkspace?.workspace.id ?? null)
                       setError(null)
@@ -693,7 +716,26 @@ export function AgentSessionDialog({
                       onChange={setWorktreeSelection}
                     />
                   )}
+
+                  {availableEnvironments.length > 0 && (
+                    <AgentEnvironmentPicker
+                      environments={availableEnvironments}
+                      selectedIds={selectedEnvironments.map((environment) => environment.id)}
+                      disabled={isSubmitting}
+                      onChange={setEnvironmentIds}
+                    />
+                  )}
                 </div>
+
+                {availableEnvironments.length > 0 && (
+                  <p className="text-xs text-text-secondary">
+                    {selectedEnvironments.length === 0
+                      ? t('environments.sessionNone')
+                      : selectedEnvironments.length === 1 && selectedEnvironments[0].variablesFile
+                        ? t('environments.sessionQueryFile', { names: environmentNames })
+                        : t('environments.sessionQuery', { names: environmentNames })}
+                  </p>
+                )}
 
                 {worktreeSelection.kind === 'new' && (
                   <>

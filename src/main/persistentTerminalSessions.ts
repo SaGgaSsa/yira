@@ -364,6 +364,51 @@ export class PersistentTerminalSessions {
     return creation
   }
 
+  /**
+   * Restart the agent of a target under the same tile. The registry keeps the session throughout, so no
+   * view sees it disappear. The launch is built first: a failure there leaves the running agent alone.
+   */
+  replace(
+    target: TerminalSessionTarget,
+    build: () => Promise<TerminalDaemonSpawn> | TerminalDaemonSpawn,
+  ): Promise<TerminalDaemonSnapshot> {
+    const key = keyFor(target)
+    return this.runTarget(key, async () => {
+      const client = await this.ensureClient()
+      const existing = await client.request('attach', target)
+      if (!existing?.agent || existing.exitEvent) throw new Error('Agent session is no longer running')
+      const spawn = await build()
+      if (this.shuttingDown) throw new Error('Terminal sessions are shutting down')
+      if (this.deletingWorkspaces.has(target.workspaceId) || this.destroyedWorkspaces.has(target.workspaceId)) {
+        throw new Error('Terminal workspace is being deleted')
+      }
+
+      // Whatever the old PTY still reports must not reach the registry.
+      this.markDestroyed(existing.identity)
+      try {
+        await client.request('destroyCurrent', target)
+      } catch (error) {
+        this.destroyedGenerations.delete(key)
+        throw error
+      }
+      this.removeRecord(existing.identity, false)
+      this.onAgentDestroyed?.(existing.identity)
+
+      try {
+        const created = await client.request('create', {
+          ...spawn,
+          // The start time orders the session lists, and this is the same session.
+          ...(spawn.agent ? { agent: { ...spawn.agent, startedAt: existing.agent.startedAt } } : {}),
+        })
+        if (!this.adoptSnapshot(created, 'restarted')) throw new Error('Terminal session identity is stale')
+        return cloneSnapshot(created)
+      } catch (error) {
+        this.registry.markExited(target.workspaceId, target.tileId)
+        throw error
+      }
+    })
+  }
+
   async snapshot(identity: TerminalSessionIdentity): Promise<TerminalDaemonSnapshot> {
     return this.runTarget(keyFor(identity), async () => {
       const client = await this.ensureClient()
@@ -579,7 +624,10 @@ export class PersistentTerminalSessions {
    * An agent found already running (after an app restart) has no record of
    * its turn, so it starts done unless it was launched with a first prompt.
    */
-  private adoptSnapshot(snapshot: TerminalDaemonSnapshot, origin: 'created' | 'existing' = 'existing'): boolean {
+  private adoptSnapshot(
+    snapshot: TerminalDaemonSnapshot,
+    origin: 'created' | 'restarted' | 'existing' = 'existing',
+  ): boolean {
     const key = identityKey(snapshot.identity)
     const targetKey = keyFor(snapshot.identity)
     if (this.destroyedWorkspaces.has(snapshot.identity.workspaceId)) return false
@@ -622,6 +670,8 @@ export class PersistentTerminalSessions {
         ...(snapshot.agent.worktreeBranch !== undefined ? { worktreeBranch: snapshot.agent.worktreeBranch } : {}),
         ...(snapshot.agent.worktrees !== undefined ? { worktrees: snapshot.agent.worktrees } : {}),
         ...(snapshot.agent.botId !== undefined ? { botId: snapshot.agent.botId } : {}),
+        ...(snapshot.agent.environmentIds !== undefined ? { environmentIds: snapshot.agent.environmentIds } : {}),
+        ...(origin === 'restarted' ? { restarted: true } : {}),
       })
       record.agentRegistered = true
       // The snapshot buffer ends with the terminal's current title.

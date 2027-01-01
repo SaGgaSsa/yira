@@ -5,6 +5,7 @@ import type {
   AgentSessionSurface,
   AgentSessionStatus,
 } from '@shared/types'
+import { normalizeEnvironmentIds } from '@shared/environments'
 import { normalizeAgentTerminalTitle } from '@shared/agentTerminalTitle'
 import { normalizeAgentOpaqueId, isAgentProvider } from './query'
 import { normalizeResumeId } from './providers'
@@ -22,6 +23,9 @@ export interface AgentSessionRegistration {
   worktreeBranch?: string
   worktrees?: Array<{ path: string; baseSha: string }>
   botId?: string
+  environmentIds?: string[]
+  /** The agent was relaunched under this tile, so the turn status of the previous one is over. */
+  restarted?: boolean
   /** Status before the agent reports its first state. */
   initialStatus?: 'working' | 'done'
 }
@@ -36,6 +40,7 @@ function cloneSession(session: AgentActiveSession): AgentActiveSession {
   return {
     ...session,
     ...(session.worktrees !== undefined ? { worktrees: session.worktrees.map((worktree) => ({ ...worktree })) } : {}),
+    ...(session.environmentIds !== undefined ? { environmentIds: [...session.environmentIds] } : {}),
   }
 }
 
@@ -101,6 +106,12 @@ function normalizeRegistration(input: AgentSessionRegistration): AgentSessionReg
       return { path, baseSha }
     })
   }
+  let environmentIds: string[] | undefined
+  if (input.environmentIds !== undefined) {
+    const ids = normalizeEnvironmentIds(input.environmentIds)
+    if (!ids) throw new Error('Invalid agent environments')
+    if (ids.length > 0) environmentIds = ids
+  }
   return {
     sessionId,
     tileId,
@@ -114,6 +125,8 @@ function normalizeRegistration(input: AgentSessionRegistration): AgentSessionReg
     ...(worktreeBranch !== undefined ? { worktreeBranch } : {}),
     ...(worktrees !== undefined ? { worktrees } : {}),
     ...(botId !== undefined ? { botId } : {}),
+    ...(environmentIds !== undefined ? { environmentIds } : {}),
+    ...(input.restarted === true ? { restarted: true } : {}),
     ...(input.initialStatus === 'working' || input.initialStatus === 'done'
       ? { initialStatus: input.initialStatus }
       : {}),
@@ -129,6 +142,9 @@ export class AgentSessionRegistry {
 
   private readonly subscribers = new Set<AgentSessionSnapshotSubscriber>()
 
+  /** What each running agent has reported: only that it is idle, or also that it worked on a message. */
+  private readonly turns = new Map<string, 'idle' | 'worked'>()
+
   private readonly now: () => number
 
   constructor(options: AgentSessionRegistryOptions = {}) {
@@ -141,7 +157,7 @@ export class AgentSessionRegistry {
     const key = sessionKey(normalized.workspaceId, normalized.tileId)
     const previous = this.sessions.get(key)
     // Re-registering the same live session keeps the turn status it reached.
-    const keptStatus = previous?.sessionId === normalized.sessionId && previous.status !== 'exited'
+    const keptStatus = !normalized.restarted && previous?.sessionId === normalized.sessionId && previous.status !== 'exited'
       ? previous.status
       : undefined
     const keptStatusDetail = keptStatus !== undefined ? previous?.statusDetail : undefined
@@ -162,9 +178,13 @@ export class AgentSessionRegistry {
       ...(normalized.worktreeBranch !== undefined ? { worktreeBranch: normalized.worktreeBranch } : {}),
       ...(normalized.worktrees !== undefined ? { worktrees: normalized.worktrees } : {}),
       ...(normalized.botId !== undefined ? { botId: normalized.botId } : {}),
+      ...(normalized.environmentIds !== undefined ? { environmentIds: normalized.environmentIds } : {}),
+      ...(normalized.restarted && previous?.liveTitle !== undefined ? { liveTitle: previous.liveTitle } : {}),
       ...(keptUnseen ? { unseen: true } : {}),
     }
     this.sessions.set(key, session)
+    if (keptStatus === undefined) this.turns.delete(key)
+    if (session.status === 'working') this.turns.set(key, 'worked')
     this.emit()
     return cloneSession(session)
   }
@@ -288,6 +308,9 @@ export class AgentSessionRegistry {
     if (!workspace || !tile) return false
     const session = this.sessions.get(sessionKey(workspace, tile))
     if (!session || session.status === 'exited' || session.provider !== provider) return false
+    const key = sessionKey(workspace, tile)
+    if (status === 'working') this.turns.set(key, 'worked')
+    else if (!this.turns.has(key)) this.turns.set(key, 'idle')
     if (session.status === status && session.statusDetail === detail) return false
     session.status = status
     if (detail !== undefined) session.statusDetail = detail
@@ -315,12 +338,18 @@ export class AgentSessionRegistry {
     return this.updateStatus(workspaceId, tileId, 'exited')
   }
 
+  /** `unknown`: the agent has not reported any state yet. */
+  turnState(workspaceId: string, tileId: string): 'unknown' | 'idle' | 'worked' {
+    return this.turns.get(sessionKey(workspaceId, tileId)) ?? 'unknown'
+  }
+
   remove(workspaceId: string, tileId: string): boolean {
     const workspace = normalizeAgentOpaqueId(workspaceId)
     const tile = normalizeAgentOpaqueId(tileId)
     if (!workspace || !tile) return false
     const removed = this.sessions.delete(sessionKey(workspace, tile))
     if (!removed) return false
+    this.turns.delete(sessionKey(workspace, tile))
     this.emit()
     return true
   }
@@ -328,6 +357,7 @@ export class AgentSessionRegistry {
   clear(): void {
     if (this.sessions.size === 0) return
     this.sessions.clear()
+    this.turns.clear()
     this.emit()
   }
 

@@ -19,8 +19,9 @@ import {
   countRunningTerminalSessions,
   writeAgentSessionInput,
 } from './ipc/terminal'
-import { getEnabledAgentProviders, getEnabledAgentUsageSources, getWorktreesDirectory, loadStoredUserSettings, registerSettingsIPC } from './ipc/settings'
+import { getEnabledAgentProviders, getEnabledAgentUsageSources, getEnvironments, getWorktreesDirectory, loadStoredUserSettings, registerSettingsIPC } from './ipc/settings'
 import { registerNotesIPC } from './ipc/notes'
+import { registerEnvironmentsIPC } from './ipc/environments'
 import { registerFilesIPC } from './ipc/files'
 import { registerGitIPC } from './ipc/git'
 import { clearAllWindowAttention, dismissAgentAlertNotificationsOnQuit, registerNotificationIPC } from './ipc/notifications'
@@ -130,7 +131,7 @@ function registerWork(): void {
   try {
     const store = createWorkStore({ databasePath: join(YIRA_HOME, 'work.db') })
     workStore = store
-    botBridge.setSessionTools([createWorkToolProvider({ store, getWorkspaces: getWorkspaceSummaries })])
+    botBridge.setSessionTools([createWorkToolProvider({ store, getWorkspaces: getWorkspaceSummaries, getEnvironments })])
     const delivery = new WorkDelivery({
       store,
       registry: agentSessionRegistry,
@@ -146,6 +147,7 @@ function registerWork(): void {
         getActiveSessions: () => agentSessionRegistry.snapshot().sessions,
         getWorkspaces: getWorkspaceSummaries,
         getLanguage: getMainLanguage,
+        getEnvironments,
       }),
       deliverMessage: (messageId) => delivery.forceDeliver(messageId),
     })
@@ -440,6 +442,7 @@ app.whenReady().then(async () => {
     enabledUsageSources: async () => getEnabledAgentUsageSources(),
     worktreesDirectory: async () => getWorktreesDirectory(),
     workspaces: getWorkspaceRootFolders,
+    hasFixedEnvironments: (workspaceId, tileId) => workStore?.getSession(workspaceId, tileId) != null,
   })
   registerBotsIPC()
   registerRoutinesIPC()
@@ -464,6 +467,7 @@ app.whenReady().then(async () => {
     void agentUsageService.refresh()
   } })
   registerNotesIPC()
+  registerEnvironmentsIPC()
   registerFilesIPC()
   registerGitIPC()
   registerNotificationIPC(() => mainWindow)
