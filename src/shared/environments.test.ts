@@ -3,7 +3,6 @@ import test from 'node:test'
 import {
   composeProjectName,
   environmentsForWorkspaces,
-  findEnvironmentConnection,
   normalizeEnvironmentIds,
   normalizeEnvironments,
 } from './environments'
@@ -48,16 +47,6 @@ test('environmentsForWorkspaces filters by any of the workspaces', () => {
   const list = normalizeEnvironments([environment, { ...environment, id: 'env-b', name: 'b', workspaceIds: ['mobile'] }])
   assert.deepEqual(environmentsForWorkspaces(list, ['web']).map(({ id }) => id), ['env-a'])
   assert.deepEqual(environmentsForWorkspaces(list, []), [])
-})
-
-test('findEnvironmentConnection uses the connection with the same name, if there is only one', () => {
-  const connection = (id: string, name: string) => ({ id, name, type: 'sqlite' })
-  const list = [connection('1', 'cliente-a'), connection('2', 'Cliente-A'), connection('3', 'B'), connection('4', 'c'), connection('5', 'c')]
-  assert.deepEqual(findEnvironmentConnection(' cliente-a ', list), { status: 'ok', connection: list[0] })
-  assert.deepEqual(findEnvironmentConnection('b', list), { status: 'ok', connection: list[2] })
-  assert.deepEqual(findEnvironmentConnection('CLIENTE-A', list), { status: 'repeated' })
-  assert.deepEqual(findEnvironmentConnection('c', list), { status: 'repeated' })
-  assert.deepEqual(findEnvironmentConnection('d', list), { status: 'missing' })
 })
 
 test('composeProjectName gives a name Docker Compose accepts', () => {

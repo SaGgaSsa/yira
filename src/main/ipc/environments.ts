@@ -1,16 +1,13 @@
 import { promises as fs } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
-import { ENVIRONMENT_LIMITS, type DbxConnectionsResult, type EnvironmentVariablesResult } from '@shared/environments'
-import { listDbxConnections } from '../environments/dbxServer'
+import { ENVIRONMENT_LIMITS, type EnvironmentVariablesResult } from '@shared/environments'
 import { parseVariablesFile } from '../environments/environmentLaunch'
 import { mainText } from '../i18n'
 
 const MAX_VARIABLES_FILE_BYTES = 1024 * 1024
 
 export function registerEnvironmentsIPC(): void {
-  ipcMain.handle('environments:connections', (): Promise<DbxConnectionsResult> => listDbxConnections())
-
   ipcMain.handle('environments:missingFiles', async (_event, paths: unknown): Promise<string[]> => {
     if (
       !Array.isArray(paths)

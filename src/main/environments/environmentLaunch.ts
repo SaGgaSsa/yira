@@ -4,13 +4,9 @@ import {
   COMPOSE_VARIABLES,
   composeProjectName,
   DBX_SCOPE_VARIABLE,
-  findEnvironmentConnection,
-  type DbxConnection,
-  type DbxConnectionsResult,
   type Environment,
 } from '@shared/environments'
 import type { AgentProvider } from '@shared/types'
-import { findDbxServer, listServerConnections, type DbxServer } from './dbxServer'
 
 export interface EnvironmentLaunchRequest {
   ids: string[]
@@ -20,18 +16,11 @@ export interface EnvironmentLaunchRequest {
 
 export interface EnvironmentLaunch {
   ids: string[]
-  /** The DBX server to hand to the agent, limited to the chosen connections; absent with DBX off. */
-  dbx?: {
-    name: string
-    command: string
-    args: string[]
-    env: Record<string, string>
-  }
   /** Codex only: keeps the session out of the shared background server. */
   noDaemon?: boolean
   /** Added to the environment of the agent terminal. */
   variables: Record<string, string>
-  /** What the agent has to know to query several databases; absent with one. */
+  /** Which DBX connections the agent works with; absent with DBX off. */
   instructions?: string
 }
 
@@ -39,8 +28,6 @@ export interface EnvironmentLaunchOptions {
   environments: readonly Environment[]
   /** The DBX switch of the settings. */
   dbxEnabled: boolean
-  listConnections?: (server: DbxServer) => Promise<DbxConnectionsResult>
-  findServer?: (provider: AgentProvider) => Promise<DbxServer | null>
   supportsNoDaemon?: () => Promise<boolean>
 }
 
@@ -119,53 +106,13 @@ export function createNoDaemonCheck(help: () => Promise<string> = codexHelp): ()
 
 const codexSupportsNoDaemon = createNoDaemonCheck()
 
-/** DBX 0.4 limits a session to several connections but only finds the first one by name, so it gets every id. */
-function queryInstructions(connections: readonly DbxConnection[]): string | undefined {
-  if (connections.length < 2) return undefined
+function dbxInstructions(environments: readonly Environment[]): string {
   return [
-    'This session can query these databases with the DBX tools:',
-    ...connections.map(({ id, name }) => `- ${name}: connection_id ${id}`),
-    'Always pass connection_id, never connection_name: DBX rejects some of them by name.',
-    'Say which database each piece of data comes from.',
+    'This session works with these DBX connections, and no others:',
+    ...environments.map(({ name }) => `- ${name}`),
+    'Pass the name as connection_name. If DBX does not have one of them, tell the user instead of using another.',
+    ...(environments.length > 1 ? ['Say which database each piece of data comes from.'] : []),
   ].join('\n')
-}
-
-function connectionOf(environment: Environment, connections: readonly DbxConnection[]): DbxConnection {
-  const match = findEnvironmentConnection(environment.name, connections)
-  if (match.status === 'ok') return match.connection
-  throw new Error(match.status === 'missing'
-    ? `DBX has no connection named "${environment.name}". Create it in DBX with that name, or rename the environment.`
-    : `DBX has several connections named "${environment.name}". Leave only one with that name.`)
-}
-
-async function dbxLaunch(
-  provider: AgentProvider,
-  environments: readonly Environment[],
-  options: EnvironmentLaunchOptions,
-): Promise<Pick<EnvironmentLaunch, 'dbx' | 'instructions'>> {
-  const server = await (options.findServer ?? findDbxServer)(provider)
-  if (!server) {
-    throw new Error('DBX is not set up on this computer. Settings > Environments explains how to add its MCP server.')
-  }
-  const listed = await (options.listConnections ?? listServerConnections)(server)
-  if (listed.status !== 'ok') {
-    throw new Error(listed.status === 'error' ? listed.message : 'DBX could not list the connections.')
-  }
-  const connections = environments.map((environment) => connectionOf(environment, listed.connections))
-  const scope = { [DBX_SCOPE_VARIABLE]: connections.map(({ id }) => id).join(',') }
-  // Codex merges these overrides with its own definition, so its other variables, which may be
-  // secrets, stay off the command line.
-  const codexOwn = provider === 'codex' && server.definedIn === 'codex'
-  const instructions = queryInstructions(connections)
-  return {
-    dbx: {
-      name: server.name,
-      command: server.command,
-      args: [...server.args],
-      env: codexOwn ? scope : { ...server.env, ...scope },
-    },
-    ...(instructions ? { instructions } : {}),
-  }
 }
 
 /** Null without environments. Throws when the session must not start. */
@@ -179,13 +126,14 @@ export async function buildEnvironmentLaunch(
   const variables = chosen.length === 1 && chosen[0].variablesFile
     ? await environmentVariables(chosen[0], request.requireVariables === true)
     : {}
-  const dbx = options.dbxEnabled ? await dbxLaunch(provider, chosen, options) : {}
+  // Its DBX server inherits this from the agent. With several, only the instructions say which ones.
+  if (options.dbxEnabled && chosen.length === 1) variables[DBX_SCOPE_VARIABLE] = chosen[0].name
   const noDaemon = provider === 'codex' && await (options.supportsNoDaemon ?? codexSupportsNoDaemon)()
 
   return {
     ids: [...request.ids],
-    ...dbx,
     ...(noDaemon ? { noDaemon: true } : {}),
     variables,
+    ...(options.dbxEnabled ? { instructions: dbxInstructions(chosen) } : {}),
   }
 }

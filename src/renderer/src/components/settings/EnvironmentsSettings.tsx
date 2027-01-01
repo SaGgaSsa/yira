@@ -3,13 +3,10 @@ import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   ENVIRONMENT_LIMITS,
-  findEnvironmentConnection,
   normalizeEnvironments,
   sameEnvironmentName,
 } from '@shared/environments'
 import type {
-  DbxConnection,
-  DbxConnectionMatch,
   Environment,
   EnvironmentVariablesMode,
 } from '@shared/environments'
@@ -18,7 +15,7 @@ import { leaveUnsavedChanges, useUnsavedChanges } from '@/hooks/useUnsavedChange
 import { requestConfirm } from '../AppDialogHost'
 import { MultiSelectMenu } from '../SelectMenu'
 import { SegmentedControl, SettingsGroup, settingsButtonClass, settingsFieldClass } from './controls'
-import { DbxSettings, useDbxConnections } from './DbxSettings'
+import { DbxSettings } from './DbxSettings'
 import { EnvironmentVariables } from './EnvironmentVariables'
 
 interface EnvironmentsSettingsProps {
@@ -32,10 +29,6 @@ interface EnvironmentsSettingsProps {
 type Editing = string | null
 
 const NEW = 'new'
-const connectionWarnings = {
-  missing: 'environments.connectionMissing',
-  repeated: 'environments.connectionRepeated',
-} as const
 const focusClass = 'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 const primaryButtonClass = `inline-flex shrink-0 items-center rounded-full bg-accent px-3.5 py-1.5 text-sm text-(--accent-text) transition-colors hover:bg-(--accent-hover) ${focusClass}`
 const deleteButtonClass = `inline-flex shrink-0 items-center rounded-full border border-danger/40 px-3.5 py-1.5 text-sm text-danger transition-colors hover:bg-danger/10 ${focusClass}`
@@ -52,8 +45,6 @@ export function EnvironmentsSettings({
   const [editing, setEditing] = useState<Editing>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceMetadata[] | null>(null)
   const [missingFiles, setMissingFiles] = useState<string[]>([])
-  const connections = useDbxConnections(dbxEnabled)
-  const listed = connections.result?.status === 'ok' ? connections.result.connections : null
 
   useEffect(() => {
     let active = true
@@ -91,10 +82,7 @@ export function EnvironmentsSettings({
   }, [editing, paths])
 
   const open = (next: Editing): void => {
-    leaveUnsavedChanges(() => {
-      setEditing(next)
-      if (next !== null) connections.load()
-    })
+    leaveUnsavedChanges(() => setEditing(next))
   }
 
   const save = (environment: Environment): void => {
@@ -125,7 +113,6 @@ export function EnvironmentsSettings({
       others={value.filter((other) => other.id !== environment?.id)}
       workspaces={workspaces}
       dbxEnabled={dbxEnabled}
-      connections={listed}
       onSave={save}
       onCancel={() => setEditing(null)}
       onDelete={environment ? () => { void remove(environment) } : undefined}
@@ -134,7 +121,7 @@ export function EnvironmentsSettings({
 
   return (
     <div className="space-y-6">
-      <DbxSettings enabled={dbxEnabled} connections={connections} onEnabledChange={onDbxEnabledChange} />
+      <DbxSettings enabled={dbxEnabled} onEnabledChange={onDbxEnabledChange} />
       <SettingsGroup description={t('environments.description')}>
         {value.length === 0 && editing !== NEW && (
           <p className="px-4 py-3 text-sm text-text-secondary">{t('environments.empty')}</p>
@@ -147,7 +134,6 @@ export function EnvironmentsSettings({
                 key={environment.id}
                 environment={environment}
                 workspaces={workspaces}
-                connections={listed}
                 fileMissing={missingFiles.includes(environment.variablesFile)}
                 onEdit={() => open(environment.id)}
               />
@@ -167,22 +153,18 @@ export function EnvironmentsSettings({
   )
 }
 
-function EnvironmentRow({ environment, workspaces, connections, fileMissing, onEdit }: {
+function EnvironmentRow({ environment, workspaces, fileMissing, onEdit }: {
   environment: Environment
   workspaces: WorkspaceMetadata[] | null
-  /** Null with DBX off or while its connections are not known. */
-  connections: DbxConnection[] | null
   fileMissing: boolean
   onEdit: () => void
 }): React.ReactElement {
   const { t } = useTranslation()
-  const match = connections ? findEnvironmentConnection(environment.name, connections) : null
   const names = (workspaces ?? [])
     .filter((workspace) => environment.workspaceIds.includes(workspace.id))
     .map((workspace) => workspace.name)
   const warnings = [
     ...(fileMissing ? [t('environments.fileMissing')] : []),
-    ...(match && match.status !== 'ok' ? [t(connectionWarnings[match.status], { name: environment.name })] : []),
     ...(workspaces && names.length === 0 ? [t('environments.noWorkspaces')] : []),
   ]
 
@@ -233,12 +215,11 @@ function keptBySettings(values: Partial<Environment>): Environment | undefined {
   return normalizeEnvironments([{ id: 'check', name: 'check', ...values }])[0]
 }
 
-function EnvironmentForm({ environment, others, workspaces, dbxEnabled, connections, onSave, onCancel, onDelete }: {
+function EnvironmentForm({ environment, others, workspaces, dbxEnabled, onSave, onCancel, onDelete }: {
   environment: Environment | null
   others: Environment[]
   workspaces: WorkspaceMetadata[] | null
   dbxEnabled: boolean
-  connections: DbxConnection[] | null
   onSave: (environment: Environment) => void
   onCancel: () => void
   onDelete?: () => void
@@ -265,7 +246,6 @@ function EnvironmentForm({ environment, others, workspaces, dbxEnabled, connecti
     : null
 
   const readablePath = path ? keptBySettings({ variablesFile: path })?.variablesFile ?? '' : ''
-  const match: DbxConnectionMatch | null = name && connections ? findEnvironmentConnection(name, connections) : null
 
   const workspaceName = (id: string): string | undefined => workspaces?.find((workspace) => workspace.id === id)?.name
   const shownWorkspaceIds = values.workspaceIds.filter((id) => workspaceName(id) !== undefined)
@@ -317,21 +297,13 @@ function EnvironmentForm({ environment, others, workspaces, dbxEnabled, connecti
           aria-invalid={nameError ? true : undefined}
           aria-describedby={[
             nameError ? `${ids}-name-error` : '',
-            dbxEnabled ? `${ids}-name-connection` : '',
+            dbxEnabled ? `${ids}-name-hint` : '',
           ].filter(Boolean).join(' ') || undefined}
           onChange={(event) => update({ name: event.target.value })}
         />
         {nameError && <p id={`${ids}-name-error`} role="alert" className="text-xs text-danger">{nameError}</p>}
         {dbxEnabled && (
-          <p
-            id={`${ids}-name-connection`}
-            role="status"
-            className={`break-words text-xs leading-5 ${match && match.status !== 'ok' ? 'text-warning' : 'text-text-secondary'}`}
-          >
-            {match && (match.status === 'ok'
-              ? t('environments.connectionUsed', { name: match.connection.name })
-              : t(connectionWarnings[match.status], { name }))}
-          </p>
+          <p id={`${ids}-name-hint`} className={hintClass}>{t('environments.nameHint')}</p>
         )}
       </div>
 
@@ -415,7 +387,6 @@ function EnvironmentForm({ environment, others, workspaces, dbxEnabled, connecti
         path={readablePath}
         mode={values.variablesMode}
         dbxEnabled={dbxEnabled}
-        connectionId={match?.status === 'ok' ? match.connection.id : null}
       />
 
       <div className="flex flex-wrap items-center gap-3">
