@@ -548,7 +548,6 @@ async function buildYiraArgs(
   target: TerminalSessionTarget,
   environment?: EnvironmentLaunch | null,
 ): Promise<string[]> {
-  const dbx = environment?.dbx
   let role = bot?.role ?? ''
   let roleFilePath = bot && provider === 'claude' && role.trim() ? await writeBotRoleFile(bot) : undefined
   if (environment?.instructions) {
@@ -561,11 +560,11 @@ async function buildYiraArgs(
   }
   const mcp = await buildYiraMcpLaunch(provider, bot, target)
   let claudeConfigPath: string | undefined
-  if (provider === 'claude' && (mcp || dbx)) {
+  if (provider === 'claude' && mcp) {
     claudeConfigPath = join(YIRA_HOME, 'bots', 'sessions', `${target.tileId}.mcp.json`)
     await fs.mkdir(dirname(claudeConfigPath), { recursive: true })
-    // Holds the bridge token and the variables of the DBX server.
-    await writeFileAtomic(claudeConfigPath, buildBotMcpConfigJson(mcp, dbx), 0o600)
+    // Holds the bridge token.
+    await writeFileAtomic(claudeConfigPath, buildBotMcpConfigJson(mcp), 0o600)
   }
   return buildBotLaunchArgs({
     provider,
@@ -573,7 +572,6 @@ async function buildYiraArgs(
     role,
     roleFilePath,
     mcp: mcp && { ...mcp, claudeConfigPath },
-    dbx: dbx && { ...dbx, claudeConfigPath },
     noDaemon: environment?.noDaemon,
   })
 }

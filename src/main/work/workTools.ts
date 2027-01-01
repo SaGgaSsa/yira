@@ -393,7 +393,7 @@ function environmentSection(
   const hasVariables = Boolean(environments.find((environment) => environment.id === environmentId)?.variablesFile)
   return section('Environment of this test', [
     describeEnvironment(environments, environmentId),
-    ...(dbxEnabled ? ['Its database is the DBX connection with that name, the only one the DBX tools show here.'] : []),
+    ...(dbxEnabled ? ['Its database is the DBX connection with that name: use only that one.'] : []),
     'The code is your own copy: do not modify it.',
     `Start the application against this environment${hasVariables ? ', with the variables this session already has' : ''}, and stop it when you finish. This test is meant for that, even if the task says not to: that limit was for the design and the implementation. Do not test against a copy of the database.`,
     'If there is no case to try with, create one in this environment using the application itself (its screens or its API), not by writing to the database. If you cannot, report not-tried with the reason. Do not look for one in another environment.',

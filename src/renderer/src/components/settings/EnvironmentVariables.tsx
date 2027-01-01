@@ -96,27 +96,26 @@ function FileVariables({ path, mode }: { path: string; mode: EnvironmentVariable
 }
 
 /** Every value a session of this environment starts with. */
-export function EnvironmentVariables({ name, path, mode, dbxEnabled, connectionId }: {
+export function EnvironmentVariables({ name, path, mode, dbxEnabled }: {
   name: string
   /** Full path of the variables file; empty without one. */
   path: string
   mode: EnvironmentVariablesMode
   dbxEnabled: boolean
-  /** The DBX connection with the name of the environment, when there is exactly one. */
-  connectionId: string | null
 }): React.ReactElement | null {
   const { t } = useTranslation()
   const titleId = useId()
   const composeFile = mode === 'compose' && path !== ''
-  if (!path && !connectionId) return null
+  const scoped = dbxEnabled && name !== ''
+  if (!path && !scoped) return null
 
   return (
     <div role="group" aria-labelledby={titleId} className="flex flex-col gap-2">
       <div id={titleId} className="text-sm text-text-display">{t('environments.receives')}</div>
-      {(connectionId || composeFile) && (
+      {(scoped || composeFile) && (
         <dl>
-          {connectionId && (
-            <Variable name={DBX_SCOPE_VARIABLE} value={connectionId} explanation={t('environments.scopeExplain')} />
+          {scoped && (
+            <Variable name={DBX_SCOPE_VARIABLE} value={name} explanation={t('environments.scopeExplain')} />
           )}
           {composeFile && (
             <>
@@ -131,7 +130,7 @@ export function EnvironmentVariables({ name, path, mode, dbxEnabled, connectionI
         </dl>
       )}
       {path && <FileVariables key={path} path={path} mode={mode} />}
-      {path && dbxEnabled && <p className={hintClass}>{t('environments.oneEnvironment')}</p>}
+      {dbxEnabled && <p className={hintClass}>{t('environments.oneEnvironment')}</p>}
     </div>
   )
 }

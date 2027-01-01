@@ -11,16 +11,6 @@ export interface BotMcpLaunch {
   autoApprovedTools?: string[]
 }
 
-/** The DBX server of a session with environments, already limited to their connections. */
-export interface DbxMcpLaunch {
-  name: string
-  command: string
-  args: string[]
-  env: Record<string, string>
-  /** Required for claude: the JSON file passed to --mcp-config, shared with the Yira server. */
-  claudeConfigPath?: string
-}
-
 export interface BotLaunchInput {
   provider: AgentProvider
   /** Empty means no flag. */
@@ -31,7 +21,6 @@ export interface BotLaunchInput {
   roleFilePath?: string
   /** Yira MCP server to attach to the session. */
   mcp?: BotMcpLaunch
-  dbx?: DbxMcpLaunch
   /** Codex only: pass --no-daemon. */
   noDaemon?: boolean
 }
@@ -75,15 +64,12 @@ function botMcpServerArgs({ scriptPath, bridgeFile, token }: Pick<BotMcpLaunch, 
   return [scriptPath, '--bridge-file', bridgeFile, '--token', token]
 }
 
-/** Claude MCP config file with the Yira server, the DBX server or both. */
 export function buildBotMcpConfigJson(
-  yira?: { scriptPath: string; bridgeFile: string; token: string },
-  dbx?: Pick<DbxMcpLaunch, 'name' | 'command' | 'args' | 'env'>,
+  yira: { scriptPath: string; bridgeFile: string; token: string },
 ): string {
   return JSON.stringify({
     mcpServers: {
-      ...(yira ? { [MCP_SERVER_NAME]: { type: 'stdio', command: 'node', args: botMcpServerArgs(yira) } } : {}),
-      ...(dbx ? { [dbx.name]: { type: 'stdio', command: dbx.command, args: dbx.args, env: dbx.env } } : {}),
+      [MCP_SERVER_NAME]: { type: 'stdio', command: 'node', args: botMcpServerArgs(yira) },
     },
   }, null, 2)
 }
@@ -98,18 +84,17 @@ export function flattenBotRoleForCodex(role: string): string {
     .trim()
 }
 
-function buildClaudeBotArgs({ model, role, roleFilePath, mcp, dbx }: BotLaunchInput): string[] {
+function buildClaudeBotArgs({ model, role, roleFilePath, mcp }: BotLaunchInput): string[] {
   const args: string[] = []
   if (model) args.push('--model', model)
   if (role.trim()) {
     if (!roleFilePath) throw new Error('Bot role file path is required for Claude')
     args.push('--append-system-prompt-file', roleFilePath)
   }
-  if (mcp || dbx) {
-    const configPath = mcp?.claudeConfigPath ?? dbx?.claudeConfigPath
-    if (!configPath) throw new Error('MCP config path is required for Claude')
+  if (mcp) {
+    if (!mcp.claudeConfigPath) throw new Error('Bot MCP config path is required for Claude')
     // Variadic flags swallow a following positional prompt, so they use the = form.
-    args.push(`--mcp-config=${configPath}`)
+    args.push(`--mcp-config=${mcp.claudeConfigPath}`)
   }
   if (mcp?.autoApprovedTools?.length) {
     const names = mcp.autoApprovedTools.map((name) => `mcp__${MCP_SERVER_NAME}__${name}`)
@@ -118,26 +103,7 @@ function buildClaudeBotArgs({ model, role, roleFilePath, mcp, dbx }: BotLaunchIn
   return args
 }
 
-const TOML_BARE_KEY = /^[A-Za-z0-9_-]+$/
-
-/** Overrides merge with config.toml, so a server Codex already has only gets these values replaced. */
-function codexDbxArgs({ name, command, args, env }: DbxMcpLaunch): string[] {
-  if (!TOML_BARE_KEY.test(name) || !Object.keys(env).every((key) => TOML_BARE_KEY.test(key))) {
-    throw new Error('Codex cannot override the DBX server: its name and variable names must use only letters, digits, dashes or underscores')
-  }
-  // Values go into TOML literal strings, which cannot hold a single quote or a line break.
-  if ([command, ...args, ...Object.values(env)].some((value) => /['\r\n]/.test(value))) {
-    throw new Error('DBX server values cannot contain a single quote or a line break')
-  }
-  const key = `mcp_servers.${name}`
-  return [
-    '-c', `${key}.command='${command}'`,
-    '-c', `${key}.args=[${args.map((value) => `'${value}'`).join(',')}]`,
-    ...Object.entries(env).flatMap(([variable, value]) => ['-c', `${key}.env.${variable}='${value}'`]),
-  ]
-}
-
-function buildCodexBotArgs({ model, role, mcp, dbx, noDaemon }: BotLaunchInput): string[] {
+function buildCodexBotArgs({ model, role, mcp, noDaemon }: BotLaunchInput): string[] {
   const args: string[] = []
   if (model) args.push('-m', model)
   const instructions = flattenBotRoleForCodex(role)
@@ -154,7 +120,6 @@ function buildCodexBotArgs({ model, role, mcp, dbx, noDaemon }: BotLaunchInput):
       '-c', `mcp_servers.${MCP_SERVER_NAME}.args=[${tomlArray}]`,
     )
   }
-  if (dbx) args.push(...codexDbxArgs(dbx))
   if (noDaemon) args.push('--no-daemon')
   return args
 }

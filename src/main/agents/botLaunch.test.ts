@@ -158,59 +158,8 @@ test('a read-only session cannot edit, with flags that leave the prompt alone', 
   )
 })
 
-const dbx = {
-  name: 'dbx',
-  command: 'C:\\tools\\dbx-mcp.exe',
-  args: ['--stdio'],
-  env: { DBX_MCP_SCOPE_CONNECTION_IDS: 'conn-1,conn-2' },
-}
-
-test('claude gets the DBX server through one config file, alone or with the Yira server', () => {
-  assert.deepEqual(
-    buildBotLaunchArgs({ provider: 'claude', model: '', role: '', dbx: { ...dbx, claudeConfigPath: 'C:/x.json' } }),
-    ['--mcp-config=C:/x.json'],
-  )
-  assert.deepEqual(
-    buildBotLaunchArgs({
-      provider: 'claude',
-      model: '',
-      role: '',
-      mcp: { ...mcp, claudeConfigPath: 'C:/x.json', autoApprovedTools: ['sessions_search'] },
-      dbx: { ...dbx, claudeConfigPath: 'C:/x.json' },
-    }),
-    ['--mcp-config=C:/x.json', '--allowedTools=mcp__yira__sessions_search'],
-  )
-  assert.throws(() => buildBotLaunchArgs({ provider: 'claude', model: '', role: '', dbx }), Error)
-
-  const server = { type: 'stdio', command: dbx.command, args: dbx.args, env: dbx.env }
-  assert.deepEqual(JSON.parse(buildBotMcpConfigJson(undefined, dbx)), { mcpServers: { dbx: server } })
-  assert.deepEqual(Object.keys(JSON.parse(buildBotMcpConfigJson(mcp, dbx)).mcpServers), ['yira', 'dbx'])
-})
-
-test('codex gets the DBX server as overrides and --no-daemon when asked', () => {
-  const overrides = [
-    '-c', "mcp_servers.dbx.command='C:\\tools\\dbx-mcp.exe'",
-    '-c', "mcp_servers.dbx.args=['--stdio']",
-    '-c', "mcp_servers.dbx.env.DBX_MCP_SCOPE_CONNECTION_IDS='conn-1,conn-2'",
-  ]
-  assert.deepEqual(buildBotLaunchArgs({ provider: 'codex', model: '', role: '', dbx }), overrides)
-  assert.deepEqual(
-    buildBotLaunchArgs({ provider: 'codex', model: '', role: '', dbx, noDaemon: true }),
-    [...overrides, '--no-daemon'],
-  )
-})
-
-test('codex rejects DBX names and values it cannot receive', () => {
-  const invalidServers: Array<Partial<typeof dbx> | { env: Record<string, string> }> = [
-    { name: 'my dbx' },
-    { env: { 'A.B': 'x' } },
-    { command: "C:/o'brien/dbx-mcp" },
-    { args: ['line\nbreak'] },
-    { env: { A: "'" } },
-  ]
-  for (const invalid of invalidServers) {
-    assert.throws(() => buildBotLaunchArgs({ provider: 'codex', model: '', role: '', dbx: { ...dbx, ...invalid } }), Error)
-  }
+test('codex gets --no-daemon when asked', () => {
+  assert.deepEqual(buildBotLaunchArgs({ provider: 'codex', model: '', role: '', noDaemon: true }), ['--no-daemon'])
 })
 
 test('edit-tools keeps Codex in its usual sandbox', () => {

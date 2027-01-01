@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import React from 'react'
-import type { DbxConnectionsResult, Environment, EnvironmentVariablesResult } from '@shared/environments'
+import type { Environment, EnvironmentVariablesResult } from '@shared/environments'
 import { DEFAULT_USER_SETTINGS, type UserSettings } from '@shared/types'
 import { initializeI18n } from '../../i18n'
 import { clickButton, flushReact, installTestDom, TestEvent } from '../../testing/testDom'
@@ -14,18 +14,12 @@ Object.getPrototypeOf(document.createElement('div')).constructor.prototype.getBo
 await initializeI18n('en')
 
 const saved: UserSettings[] = []
-const connections: DbxConnectionsResult = {
-  status: 'ok',
-  connections: [{ id: 'db-a', name: 'client-a', type: 'postgres' }],
-}
 const variables: EnvironmentVariablesResult = {
   status: 'ok',
   variables: [{ name: 'DB_PASSWORD', value: 'secret' }],
 }
-let connectionsResult: DbxConnectionsResult = connections
 let variablesResult: EnvironmentVariablesResult = variables
 let missing: string[] = []
-let listCalls = 0
 const readPaths: string[] = []
 const opened: string[] = []
 const copied: string[] = []
@@ -43,10 +37,6 @@ Object.assign(globalThis, {
     },
     workspace: { list: async () => [{ id: 'server', name: 'server' }] },
     environments: {
-      listConnections: async () => {
-        listCalls += 1
-        return connectionsResult
-      },
       readVariables: async (path: string) => {
         readPaths.push(path)
         return variablesResult
@@ -146,10 +136,8 @@ async function savedEnvironments(): Promise<Environment[] | undefined> {
 
 test.beforeEach(() => {
   saved.length = 0
-  connectionsResult = connections
   variablesResult = variables
   missing = []
-  listCalls = 0
   readPaths.length = 0
   opened.length = 0
   copied.length = 0
@@ -216,13 +204,10 @@ test('rejects a repeated name and a relative path', async () => {
   assert.equal(await savedEnvironments(), undefined)
 })
 
-test('turns DBX on, and does not ask it anything while it is off', async () => {
+test('turns DBX on, and then says the name must match and how to load its MCP server', async () => {
   await render([clientA], false)
   await clickButton('Edit')
-  await fill('Name', 'unknown')
-
-  assert.equal(listCalls, 0)
-  assert.doesNotMatch(text(), /connection named|How to load the DBX MCP server|Check again/)
+  assert.doesNotMatch(text(), /it must match|How to load the DBX MCP server|DBX_MCP_SCOPE/)
   await click(elements('a').find((link) => link.textContent === 'DBX on GitHub'))
   assert.deepEqual(opened, ['https://github.com/t8y2/dbx'])
 
@@ -233,60 +218,13 @@ test('turns DBX on, and does not ask it anything while it is off', async () => {
   await windowBufferRegistry.flush()
 
   assert.deepEqual(saved.at(-1)?.dbx, { enabled: true })
-  assert.equal(listCalls, 1)
-  assert.match(text(), /DBX found: 1 connection/)
-  assert.match(text(), /DBX has no connection named “unknown”\./)
-})
-
-test('opens the guide when DBX is not set up, and copies its commands', async () => {
-  connectionsResult = { status: 'not-found' }
-  await render([])
-
-  assert.match(text(), /DBX is not set up in any agent on this computer\./)
-  assert.equal(elements('details').length, 0)
+  assert.match(text(), /it must match the name of the connection in DBX exactly/)
+  assert.match(text(), /DBX_MCP_SCOPE_CONNECTION_NAMEclient-a/)
   assert.match(text(), /claude mcp add --scope user dbx -- dbx-mcp-server/)
-  assert.match(text(), /codex mcp add dbx -- dbx-mcp-server/)
+  assert.match(text(), /env_vars = \["DBX_MCP_SCOPE_CONNECTION_NAME"\]/)
   const command = 'npm install -g @dbx-app/mcp-server'
   await click(elements('button').find((entry) => entry.getAttribute('aria-label') === `Copy ${command}`))
   assert.deepEqual(copied, [command])
-})
-
-test('checks DBX again after the connections could not be read', async () => {
-  connectionsResult = { status: 'error', message: 'timed out' }
-  await render([])
-  assert.match(text(), /Could not read the DBX connections\. timed out/)
-  assert.equal(elements('details').length, 1)
-
-  connectionsResult = connections
-  await clickButton('Check again')
-  assert.match(text(), /DBX found: 1 connection/)
-})
-
-test('says which connection the name uses, and saves without one', async () => {
-  connectionsResult = {
-    status: 'ok',
-    connections: [
-      { id: 'db-a', name: 'client-a', type: 'postgres' },
-      { id: 'db-1', name: 'twice', type: 'postgres' },
-      { id: 'db-2', name: 'twice', type: 'mysql' },
-    ],
-  }
-  await render([])
-  await clickButton('Add environment')
-  await fill('Name', 'client-a')
-  assert.match(text(), /Uses the DBX connection “client-a”\./)
-  assert.match(text(), /DBX_MCP_SCOPE_CONNECTION_IDSdb-a/)
-
-  await fill('Name', 'twice')
-  assert.match(text(), /DBX has several connections named “twice”\./)
-  assert.doesNotMatch(text(), /DBX_MCP_SCOPE_CONNECTION_IDS/)
-
-  await fill('Name', 'client-b')
-  assert.match(text(), /DBX has no connection named “client-b”\./)
-  await submit()
-
-  assert.equal((await savedEnvironments())?.[0].name, 'client-b')
-  assert.match(text(), /DBX has no connection named “client-b”\./)
 })
 
 test('shows the variables of each mode, with the values of the file hidden until asked', async () => {
@@ -329,11 +267,10 @@ test('says when the variables file is not there, cannot be read or is empty', as
   assert.match(text(), /Write each one as NAME=value\./)
 })
 
-test('warns about a missing file, a missing connection and no workspaces', async () => {
+test('warns about a missing file and no workspaces', async () => {
   missing = [clientA.variablesFile]
-  await render([{ ...clientA, name: 'gone', workspaceIds: [] }])
+  await render([{ ...clientA, workspaceIds: [] }])
 
   assert.match(text(), /The file is not there\./)
-  assert.match(text(), /DBX has no connection named “gone”\./)
   assert.match(text(), /Without workspaces, you cannot choose it in any\./)
 })
