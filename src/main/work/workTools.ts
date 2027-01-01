@@ -3,12 +3,15 @@ import {
   decisionBefore,
   type Work,
   type WorkDecision,
+  type WorkDecisionLink,
   type WorkDesignTask,
+  type WorkNotDone,
   type WorkQuestion,
   type WorkSession,
   type WorkSnapshot,
   type WorkTask,
 } from '@shared/work'
+import { earlierEntries, entryWorkspaceIds, searchText } from '@shared/workEarlier'
 
 import type { McpToolDefinition, SessionToolProvider } from '../bots/botBridge'
 import { WorkError, type WorkStore } from './workStoreContract'
@@ -39,6 +42,7 @@ export interface WorkToolWorkspace {
 type Args = Record<string, unknown>
 
 export const MAX_WORK_CONTEXT_LENGTH = 40_000
+export const MAX_SEARCH_RESULTS = 20
 const TRUNCATION_NOTICE = '\n\n[Truncated: the context is longer than Yira can show. Ask the user for what is missing.]'
 const NO_SESSION_MESSAGE = 'This session no longer belongs to an active work.'
 
@@ -69,7 +73,17 @@ const DECISION_RECORD: McpToolDefinition = {
     what: textSchema(WORK_LIMITS.text, 'What you decided.'),
     why: textSchema(WORK_LIMITS.text, 'Why.'),
     if_wrong: textSchema(WORK_LIMITS.text, 'What it costs to change it later.'),
+    follows: textSchema(WORK_LIMITS.title, 'Id from decisions_search of what this one follows. Not together with goes_against.'),
+    goes_against: textSchema(WORK_LIMITS.title, 'Id from decisions_search of what this one goes against.'),
   }, ['what', 'why', 'if_wrong']),
+}
+
+const DECISIONS_SEARCH: McpToolDefinition = {
+  name: 'decisions_search',
+  description: 'Search what other works already decided or left out in the workspaces of this one. Without a query, lists the newest.',
+  inputSchema: objectSchema({
+    query: textSchema(WORK_LIMITS.text, 'Words about the subject.'),
+  }, []),
 }
 
 const ASK_USER: McpToolDefinition = {
@@ -130,6 +144,7 @@ const TASK_SUBMIT: McpToolDefinition = {
 function definitionsFor(session: WorkSession): McpToolDefinition[] {
   return [
     WORK_CONTEXT,
+    DECISIONS_SEARCH,
     DECISION_RECORD,
     ASK_USER,
     NOT_DONE_RECORD,
@@ -143,7 +158,8 @@ const COMMON_INSTRUCTIONS = [
   'This session is part of a Yira work. Yira keeps its shared record; use these tools so nothing is lost.',
   '- Call work_context before anything else, and again after the conversation is compacted.',
   '- Technical and reversible: decide, record it with decision_record right then, and continue.',
-  '- Never decide alone what changes what the business sees or does, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force: use ask_user and continue with the rest. Check the open questions first and use same_as.',
+  '- Never decide alone what changes what the business sees or does, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force of this work: use ask_user and continue with the rest. Check the open questions first and use same_as.',
+  '- Before deciding, check other works with decisions_search. If you follow an entry, pass its id in follows. If you differ and it is technical and reversible, pass it in goes_against; what changes what the business sees is still asked.',
   '- Skip nothing silently: record it with not_done_record.',
   '- After two failed attempts at the same thing, ask.',
   '- Never close the task or answer for the user.',
@@ -204,6 +220,19 @@ function resolveWorkspaceId(
   throw new WorkError(`No workspace is named "${reference}". Workspaces: ${known}.`)
 }
 
+function readLink(args: Args): WorkDecisionLink | undefined {
+  if (args.follows !== undefined && args.goes_against !== undefined) {
+    throw new WorkError('Pass "follows" or "goes_against", not both.')
+  }
+  if (args.follows !== undefined) {
+    return { entryId: readText(args, 'follows', WORK_LIMITS.title), relation: 'follows' }
+  }
+  if (args.goes_against !== undefined) {
+    return { entryId: readText(args, 'goes_against', WORK_LIMITS.title), relation: 'against' }
+  }
+  return undefined
+}
+
 // work_context
 
 function section(title: string, lines: string[]): string[] {
@@ -244,6 +273,37 @@ function pendingSection(snapshot: WorkSnapshot, workId: string, stage: WorkSessi
   if (lines.length === 0) return []
   const instruction = PENDING_INSTRUCTIONS[stage]
   return section('Pending items this work takes up', [...(instruction ? [instruction] : []), ...bullets(lines)])
+}
+
+function count(amount: number, one: string, many: string): string {
+  return `${amount} ${amount === 1 ? one : many}`
+}
+
+function earlierSection(snapshot: WorkSnapshot, work: Work): string[] {
+  const entries = earlierEntries(snapshot, work)
+  if (entries.length === 0) return []
+  const decisions = entries.filter((entry) => 'state' in entry).length
+  const leftOut = entries.length - decisions
+  const settled = [
+    ...(decisions > 0 ? [count(decisions, 'decision', 'decisions')] : []),
+    ...(leftOut > 0 ? [count(leftOut, 'thing left out', 'things left out')] : []),
+  ].join(' and ')
+  const stand = entries.length === 1 ? 'It still stands.' : 'They still stand.'
+  return section('Earlier decisions in these workspaces', [
+    `Other works settled ${settled}. ${stand} Before you decide about a subject, look it up with decisions_search.`,
+  ])
+}
+
+/** What a decision of this work says about one of another work. */
+function linkNote(snapshot: WorkSnapshot, { link }: WorkDecision): string {
+  if (!link) return ''
+  const decision = snapshot.decisions.find((candidate) => candidate.id === link.entryId)
+  const entry = decision ?? snapshot.notDone.find((candidate) => candidate.id === link.entryId)
+  // Once replaced, the new one already says what stands.
+  if (!entry || decision?.state === 'replaced') return ''
+  const verb = link.relation === 'against' ? 'Goes against' : 'Follows'
+  const subject = decision ? 'an earlier decision' : 'something left out'
+  return ` ${verb} ${subject}: ${entry.what.replace(/\.$/, '')}.`
 }
 
 function openQuestionLine(question: WorkQuestion, taskId: string | undefined): string {
@@ -324,6 +384,7 @@ export function formatWorkContext(
     ...pendingSection(snapshot, work.id, session.stage),
     ...section('Work criteria', bullets(work.criteria)),
     ...section('Workspaces of this work', bullets(work.workspaceIds.map(describeWorkspace))),
+    ...earlierSection(snapshot, work),
     ...(designing ? section('Changes the user asked for', work.design.feedback ? [work.design.feedback] : []) : []),
     ...(designing ? section('Other workspaces in Yira (ask for one with missing_workspaces)', bullets(
       workspaces.filter(({ id }) => !work.workspaceIds.includes(id)).map(({ id }) => describeWorkspace(id)),
@@ -335,6 +396,7 @@ export function formatWorkContext(
     ...section('Decisions in force', bullets(decisions.map((decision) => (
       decisionLine(decision) + elsewhere(decision.id)
       + (decision.dismissedAt ? ' The user does not want the code changed for it.' : '')
+      + linkNote(snapshot, decision)
     )))),
     ...section('Not done', bullets(snapshot.notDone
       .filter((entry) => entry.workId === work.id)
@@ -348,9 +410,89 @@ export function formatWorkContext(
     ] : []),
   ]
 
-  const text = blocks.join('\n\n')
+  return cut(blocks.join('\n\n'))
+}
+
+function cut(text: string): string {
   if (text.length <= MAX_WORK_CONTEXT_LENGTH) return text
   return `${text.slice(0, MAX_WORK_CONTEXT_LENGTH - TRUNCATION_NOTICE.length)}${TRUNCATION_NOTICE}`
+}
+
+// decisions_search
+
+function queryWords(query: string): string[] {
+  const words = searchText(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const long = words.filter((word) => word.length >= 3)
+  // Without its ending, a plural also finds its singular.
+  return [...new Set((long.length > 0 ? long : words).map((word) => (word.length > 4 ? word.replace(/e?s$/, '') : word)))]
+}
+
+function matchedWords(snapshot: WorkSnapshot, entry: WorkDecision | WorkNotDone, words: string[]): number {
+  const task = snapshot.tasks.find((candidate) => candidate.id === entry.taskId)
+  const work = snapshot.works.find((candidate) => candidate.id === entry.workId)
+  const content = searchText([
+    entry.what, 'state' in entry ? entry.why : entry.reason, work?.title, task?.title, task?.id,
+  ].join('\n'))
+  return words.filter((word) => content.includes(word)).length
+}
+
+function earlierLine(
+  snapshot: WorkSnapshot,
+  entry: WorkDecision | WorkNotDone,
+  workId: string,
+  workspaceName: (id: string) => string,
+): string {
+  const task = snapshot.tasks.find((candidate) => candidate.id === entry.taskId)
+  const from = task ? `${task.id}: ${task.title}` : snapshot.works.find((work) => work.id === entry.workId)?.title
+  const include = snapshot.includes.find((candidate) => candidate.entryId === entry.id)
+  const taken = !include || include.doneAt !== undefined
+    ? ''
+    : include.workId === workId ? ' This work takes it up.' : ' Another work takes it up: do not do it here.'
+  const origin = ` From ${from} (${entryWorkspaceIds(snapshot, entry).map(workspaceName).join(', ')}).`
+  if (!('state' in entry)) {
+    const what = entry.dismissedAt
+      ? `Dismissed by the user: ${entry.what} Reason: ${entry.reason}`
+      : `Left out: ${entry.what} Reason: ${entry.reason} Resume when: ${entry.resumeWhen}`
+    return `[${entry.id}] ${what}${origin}${taken}`
+  }
+  const author = entry.author === 'user' ? 'Decision of the user' : 'Decision of an agent, accepted by the user'
+  const why = entry.why ? ` Why: ${entry.why}` : ''
+  const unapplied = entry.pendingAt !== undefined
+    && include?.doneAt === undefined
+  const state = unapplied
+    ? ' Not in the code yet.' + (entry.dismissedAt ? ' The user does not want the code changed for it.' : '')
+    : ''
+  return `[${entry.id}] ${author}: ${entry.what}${why}${origin}${state}${taken}`
+}
+
+function searchDecisions(
+  snapshot: WorkSnapshot,
+  session: WorkSession,
+  query: string | undefined,
+  workspaces: WorkToolWorkspace[],
+): string {
+  const work = snapshot.works.find((candidate) => candidate.id === session.workId)
+  if (!work) throw new WorkError(NO_SESSION_MESSAGE)
+  const entries = earlierEntries(snapshot, work)
+  if (entries.length === 0) return 'No other work has decided or left out anything in these workspaces.'
+  let found = entries
+  if (query !== undefined) {
+    const words = queryWords(query)
+    // The sort is stable, so entries with as many words stay latest first.
+    found = entries
+      .map((entry) => ({ entry, matches: matchedWords(snapshot, entry, words) }))
+      .filter(({ matches }) => matches > 0)
+      .sort((left, right) => right.matches - left.matches)
+      .map(({ entry }) => entry)
+  }
+  if (found.length === 0) return 'Nothing earlier about that. Call decisions_search without a query to list them all.'
+  const workspaceName = (id: string): string => workspaces.find((workspace) => workspace.id === id)?.name ?? id
+  const hidden = found.length - MAX_SEARCH_RESULTS
+  return cut([
+    // First, so a cut does not take it.
+    ...(hidden > 0 ? [`${hidden} more not shown: narrow the search with a more specific query.`] : []),
+    ...bullets(found.slice(0, MAX_SEARCH_RESULTS).map((entry) => earlierLine(snapshot, entry, work.id, workspaceName))),
+  ].join('\n'))
 }
 
 // Calls
@@ -402,13 +544,20 @@ async function runTool(
   switch (name) {
     case 'work_context':
       return formatWorkContext(deps.store.snapshot(), session, await deps.getWorkspaces())
+    case 'decisions_search': {
+      const query = args.query === undefined ? undefined : readText(args, 'query', WORK_LIMITS.text)
+      return searchDecisions(deps.store.snapshot(), session, query, await deps.getWorkspaces())
+    }
     case 'decision_record': {
+      const link = readLink(args)
       const decision = deps.store.addDecision(session, {
         what: readText(args, 'what', WORK_LIMITS.text),
         why: readText(args, 'why', WORK_LIMITS.text),
         ifWrong: readText(args, 'if_wrong', WORK_LIMITS.text),
+        ...(link ? { link } : {}),
       })
-      return `Decision ${decision.id} recorded.`
+      const shown = link?.relation === 'against' ? ' The user will see it next to the earlier one.' : ''
+      return `Decision ${decision.id} recorded.${shown}`
     }
     case 'ask_user': {
       if (args.same_as !== undefined) {

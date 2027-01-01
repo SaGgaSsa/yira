@@ -5,6 +5,7 @@ import type {
   Work,
   WorkAuthor,
   WorkDecision,
+  WorkDecisionLink,
   WorkEvent,
   WorkFlow,
   WorkInclude,
@@ -90,6 +91,9 @@ function toDecision(row: Row): WorkDecision {
     createdAt: text(row.created_at),
     ...(row.pending_at === null ? {} : { pendingAt: text(row.pending_at) }),
     ...(row.dismissed_at === null ? {} : { dismissedAt: text(row.dismissed_at) }),
+    ...(row.link_entry === null ? {} : {
+      link: { entryId: text(row.link_entry), relation: text(row.link_relation) as WorkDecisionLink['relation'] },
+    }),
   }
 }
 
@@ -377,10 +381,11 @@ export function createWorkWriter(
     const id = randomUUID()
     const at = timestamp()
     run(
-      `INSERT INTO decisions (id, work_id, task_id, stage, what, why, if_wrong, author, state, created_at, pending_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO decisions (id, work_id, task_id, stage, what, why, if_wrong, author, state, created_at, pending_at,
+       link_entry, link_relation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, decision.workId, decision.taskId ?? null, decision.stage, decision.what, decision.why,
       decision.ifWrong, decision.author, decision.state, at, decision.pending ? at : null,
+      decision.link?.entryId ?? null, decision.link?.relation ?? null,
     )
     return read.requireDecision(id)
   }

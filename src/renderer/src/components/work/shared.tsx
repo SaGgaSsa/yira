@@ -2,11 +2,12 @@ import React, { useId, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
-import type { WorkMessage, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
+import type { WorkDecision, WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
+import { entryWorkspaceIds } from '@shared/workEarlier'
 import { SelectMenu } from '../SelectMenu'
 import { requestConfirm, requestPrompt } from '../AppDialogHost'
-import { findLiveSession, undeliveredMessages, type WorkTone } from '@/utils/workView'
+import { findLiveSession, formatWorkTime, undeliveredMessages, type WorkTone } from '@/utils/workView'
 
 export interface NewWorkDraft {
   title: string
@@ -79,6 +80,34 @@ export function WorkspaceChip({ name }: { name: string }): React.ReactElement {
     <span className="max-w-[160px] shrink-0 truncate rounded-full border border-border-visible px-2 py-0.5 text-xs text-text-secondary">
       {name}
     </span>
+  )
+}
+
+/** Task or work, workspaces, stage and time an entry comes from. */
+export function EntrySource({ context, entry, hideStage, hideTime, children }: {
+  context: WorkViewContext
+  entry: WorkDecision | WorkNotDone
+  hideStage?: boolean
+  hideTime?: boolean
+  children?: React.ReactNode
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const work = context.snapshot.works.find((candidate) => candidate.id === entry.workId)
+  const task = context.snapshot.tasks.find((candidate) => candidate.id === entry.taskId)
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-secondary">
+      {children}
+      {task ? (
+        <button type="button" className={`${linkClass} min-w-0 break-words`} onClick={() => context.openWork(task.workId, { taskId: task.id })}>
+          {task.id}: {task.title}
+        </button>
+      ) : work && (
+        <button type="button" className={`${linkClass} min-w-0 break-words`} onClick={() => context.openWork(work.id)}>{work.title}</button>
+      )}
+      {entryWorkspaceIds(context.snapshot, entry).map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
+      {!hideStage && <span>{t(`work.stages.${entry.stage}`)}</span>}
+      {!hideTime && <span className="tabular-nums">{formatWorkTime(entry.createdAt)}</span>}
+    </div>
   )
 }
 

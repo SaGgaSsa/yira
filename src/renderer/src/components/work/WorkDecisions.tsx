@@ -16,6 +16,7 @@ import { SelectMenu } from '../SelectMenu'
 import { SegmentedControl } from '../settings/controls'
 import { workButtonClass, type WorkViewContext } from './shared'
 import { DecisionCard, RecordDecision, useCardList } from './WorkDecisionCards'
+import { agreeWith } from './WorkEarlierEntry'
 import { WorkPendingView } from './WorkPendingView'
 import { WorkSearchField } from './WorkSearchField'
 
@@ -43,11 +44,14 @@ export function WorkDecisions({ context, filters }: {
   const [query, setQuery] = useState('')
   const [changingIds, setChangingIds] = useState<readonly string[]>([])
   const [recording, setRecording] = useState(false)
+  const [replacingIds, setReplacingIds] = useState<readonly string[]>([])
 
   const listed = searchEntries(snapshot, view === 'review' ? toReview : decisions, query)
   const list = useCardList(listed)
   const selected = listed.find((decision) => decision.id === list.selectedId)
   const searching = query.trim() !== ''
+  // One that goes against something earlier is not agreed with unseen.
+  const agreeable = listed.filter((decision) => decision.link?.relation !== 'against')
 
   const show = (next: DecisionsView) => {
     setView(next)
@@ -70,14 +74,20 @@ export function WorkDecisions({ context, filters }: {
     })
     if (!changing) list.focusCard(id)
   }
+  const setReplacing = (id: string, replacing: boolean) => {
+    setReplacingIds((current) => {
+      const others = current.filter((candidate) => candidate !== id)
+      return replacing ? [...others, id] : others
+    })
+  }
   const agree = async (target: WorkDecision) => {
-    if (!await context.run(() => context.api.acceptDecision(target.id))) return
+    if (!await context.run(() => agreeWith(context, target, replacingIds.includes(target.id)))) return
     // In the full list the card stays; only the button that had the focus goes away.
     if (view === 'review') list.focusNeighbour(target.id)
     else list.focusNow(target.id)
   }
   const agreeAll = () => context.run(async () => {
-    for (const target of listed) await context.api.acceptDecision(target.id)
+    for (const target of agreeable) await context.api.acceptDecision(target.id)
   })
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
@@ -116,9 +126,11 @@ export function WorkDecisions({ context, filters }: {
               value={query}
               onChange={setQuery}
             />
-            {view === 'review' && listed.length > 1 && (
+            {view === 'review' && listed.length > 1 && agreeable.length > 0 && (
               <button type="button" className={workButtonClass.secondary} onClick={() => { void agreeAll() }}>
-                {t('work.decisions.agreeAll')}
+                {agreeable.length === listed.length
+                  ? t('work.decisions.agreeAll')
+                  : t('work.decisions.agreeSome', { count: agreeable.length })}
               </button>
             )}
             {view === 'pending' ? (
@@ -165,7 +177,9 @@ export function WorkDecisions({ context, filters }: {
                 decision={row}
                 showState={view === 'all'}
                 changing={changingIds.includes(row.id)}
+                replacing={replacingIds.includes(row.id)}
                 onChanging={(changing) => setChanging(row.id, changing)}
+                onReplacing={(replacing) => setReplacing(row.id, replacing)}
                 onAgree={() => { void agree(row) }}
                 onOpen={openDecision}
                 {...list.selection(row.id)}

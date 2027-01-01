@@ -4,6 +4,7 @@ import type {
   WorkCreateInput,
   WorkDecision,
   WorkDecisionInput,
+  WorkDecisionLink,
   WorkDesignInput,
   WorkEvent,
   WorkEvidence,
@@ -60,7 +61,10 @@ export interface WorkStore {
   discardTask(taskId: string, reason: string, resumeWhen: string): WorkTask
   answerQuestion(questionId: string, answer: string): WorkQuestion
   recordUserDecision(workId: string, input: WorkDecisionInput): WorkDecision
-  acceptDecision(decisionId: string): WorkDecision
+  /**
+   * `replaceEarlier`: the decision goes against one of another work, and takes its place there too. Without it both stand.
+   */
+  acceptDecision(decisionId: string, replaceEarlier?: boolean): WorkDecision
   /** Records the user's decision in place of this one and returns the new decision. */
   replaceDecision(decisionId: string, input: WorkDecisionInput): WorkDecision
   /** Adds pending entries to a work in progress. */
@@ -86,7 +90,8 @@ export interface WorkStore {
   addQuestion(session: WorkSession, input: WorkQuestionInput): WorkQuestion
   /** The session waits for a question another one already asked in the same work. */
   joinQuestion(session: WorkSession, questionId: string): WorkQuestion
-  addDecision(session: WorkSession, input: WorkDecisionInput): WorkDecision
+  /** `link`: only to what `earlierEntries` gives for the work of the session. */
+  addDecision(session: WorkSession, input: WorkDecisionInput & { link?: WorkDecisionLink }): WorkDecision
   addNotDone(session: WorkSession, input: WorkNotDoneInput): WorkNotDone
   submitDesign(session: WorkSession, input: WorkDesignInput): Work
   /** `pendingDone`: included entries this task did. */

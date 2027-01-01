@@ -32,7 +32,10 @@ export interface WorkActions {
   discardTask(taskId: string, reason: string, resumeWhen: string): Promise<WorkTask>
   answerQuestion(questionId: string, answer: string): Promise<WorkQuestion>
   recordUserDecision(workId: string, input: WorkDecisionInput): Promise<WorkDecision>
-  acceptDecision(decisionId: string): Promise<WorkDecision>
+  /**
+   * `replaceEarlier`: the decision goes against one of another work, and takes its place there too. Without it both stand.
+   */
+  acceptDecision(decisionId: string, replaceEarlier?: boolean): Promise<WorkDecision>
   replaceDecision(decisionId: string, input: WorkDecisionInput): Promise<WorkDecision>
   /** Adds pending entries to a work in progress. */
   includePending(workId: string, entryIds: string[]): Promise<Work>

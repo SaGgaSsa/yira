@@ -3,7 +3,13 @@ import test from 'node:test'
 
 import type { Work, WorkSession, WorkSnapshot, WorkStage, WorkTask } from '@shared/work'
 
-import { createWorkToolProvider, formatWorkContext, MAX_WORK_CONTEXT_LENGTH, type WorkToolDependencies } from './workTools'
+import {
+  createWorkToolProvider,
+  formatWorkContext,
+  MAX_SEARCH_RESULTS,
+  MAX_WORK_CONTEXT_LENGTH,
+  type WorkToolDependencies,
+} from './workTools'
 
 const scope = { workspaceId: 'ws-api', tileId: 'tile-1' }
 const at = '2026-12-31T00:00:00.000Z'
@@ -82,7 +88,7 @@ function snapshot(design: Partial<Work['design']> = {}): WorkSnapshot {
   }
 }
 
-function setup(current: WorkSession | null) {
+function setup(current: WorkSession | null, data: WorkSnapshot = snapshot()) {
   const calls: Array<{ method: string; args: unknown[] }> = []
   const messages = [
     { id: 'm1', workspaceId: 'ws-api', tileId: 'tile-1', workId: 'work-1', text: 'P1: yes', createdAt: at },
@@ -93,7 +99,7 @@ function setup(current: WorkSession | null) {
     return result
   }
   const store: WorkToolDependencies['store'] = {
-    snapshot: () => snapshot(),
+    snapshot: () => data,
     getSession: () => current,
     pendingMessages: () => [...messages],
     markMessageDelivered: (id) => { messages.splice(messages.findIndex((entry) => entry.id === id), 1) },
@@ -111,7 +117,7 @@ function setup(current: WorkSession | null) {
 const names = (current: WorkSession): string[] => setup(current).provider.definitions(scope).map((tool) => tool.name)
 
 test('offers the tools of the stage, only to work sessions', async () => {
-  const common = ['work_context', 'decision_record', 'ask_user', 'not_done_record']
+  const common = ['work_context', 'decisions_search', 'decision_record', 'ask_user', 'not_done_record']
   assert.deepEqual(names(session('design')), [...common, 'design_submit'])
   assert.deepEqual(names(session('implement', 'CLI-2')), [...common, 'task_submit'])
   assert.deepEqual(names(session('test', 'CLI-2')), common)
@@ -319,4 +325,126 @@ test('task_submit passes the pending items the task did', async () => {
   assert.equal(calls.length, 0)
   await call('task_submit', { ...input, pending_done: [' D5 '] })
   assert.deepEqual(calls[0].args[1], { ...input, pendingDone: ['D5'] })
+})
+
+const on = (day: number) => `2026-12-0${day}T00:00:00.000Z`
+
+/** The snapshot plus what a finished work settled in the workspace of the session. */
+function withEarlier(): WorkSnapshot {
+  const data = snapshot()
+  data.works.push({ ...data.works[0]!, id: 'old', key: 'OLD', title: 'Importación', workspaceIds: ['ws-api'], phase: 'done' })
+  data.tasks.push(task('OLD-1', { workId: 'old', title: 'Pantalla de búsqueda', stage: 'done' }))
+  const settled = { workId: 'old', stage: 'implement', ifWrong: '', state: 'accepted' } as const
+  data.decisions.push(
+    { ...settled, id: 'E1', what: 'Los borradores se guardan solos', why: 'Para no perder el formulario', author: 'user', createdAt: on(1), pendingAt: on(1) },
+    { ...settled, id: 'E2', taskId: 'OLD-1', what: 'El filtro ignora acentos', why: '', author: 'agent', createdAt: on(2) },
+  )
+  const out = { workId: 'old', stage: 'implement', author: 'agent' } as const
+  data.notDone.push(
+    { ...out, id: 'E3', what: 'Exportar a planilla', reason: 'Nadie lo pidió', resumeWhen: 'Lo piden', createdAt: on(3) },
+    { ...out, id: 'E4', what: 'Imprimir el formulario', reason: 'No hace falta', resumeWhen: 'Nunca', createdAt: on(4), dismissedAt: on(4) },
+  )
+  return data
+}
+
+const search = (data: WorkSnapshot, query?: string) => (
+  setup(session('implement', 'CLI-2'), data).provider.call('decisions_search', query === undefined ? {} : { query }, scope)
+)
+
+const foundIds = async (data: WorkSnapshot, query: string) => (
+  [...(await search(data, query)).matchAll(/^- \[(\w+)\]/gm)].map((match) => match[1])
+)
+
+test('decisions_search lists what other works settled, latest first, with where it comes from', async () => {
+  const [reply] = (await search(withEarlier())).split('\n\n---')
+
+  assert.equal(reply, [
+    '- [E4] Dismissed by the user: Imprimir el formulario Reason: No hace falta From Importación (Api).',
+    '- [E3] Left out: Exportar a planilla Reason: Nadie lo pidió Resume when: Lo piden From Importación (Api).',
+    '- [E2] Decision of an agent, accepted by the user: El filtro ignora acentos From OLD-1: Pantalla de búsqueda (Api).',
+    '- [E1] Decision of the user: Los borradores se guardan solos Why: Para no perder el formulario From Importación (Api). Not in the code yet.',
+  ].join('\n'))
+})
+
+test('decisions_search says whether a change of the user still has to reach the code', async () => {
+  const data = withEarlier()
+  const change = data.decisions.find(({ id }) => id === 'E1')!
+  change.dismissedAt = on(5)
+  assert.match(await search(data, 'borradores'), /Not in the code yet\. The user does not want the code changed for it\./)
+  data.includes = [{ entryId: 'E1', workId: 'old' }]
+  assert.match(await search(data, 'borradores'), /Not in the code yet.+ Another work takes it up: do not do it here\./)
+  data.includes = [{ entryId: 'E1', workId: 'work-1' }]
+  assert.match(await search(data, 'borradores'), /This work takes it up\./)
+  data.includes = [{ entryId: 'E1', workId: 'old', doneAt: on(6) }]
+  assert.equal((await search(data, 'borradores')).includes('in the code'), false)
+})
+
+test('decisions_search finds entries by any word, ignoring accents and plurals, best matches first', async () => {
+  const data = withEarlier()
+
+  assert.deepEqual(await foundIds(data, 'ACENTO'), ['E2'])
+  assert.deepEqual(await foundIds(data, 'planillas'), ['E3'])
+  assert.deepEqual(await foundIds(data, 'filtros exportares'), ['E3', 'E2'])
+  // By the title of the task, and short words do not count next to longer ones.
+  assert.deepEqual(await foundIds(data, 'la busqueda de'), ['E2'])
+  // One matching word is enough; more words go first, then the latest.
+  assert.deepEqual(await foundIds(data, 'formulario, borradores'), ['E1', 'E4'])
+  assert.deepEqual(await foundIds(data, 'a'), ['E4', 'E3', 'E2', 'E1'])
+  assert.match(await search(data, 'zzz'), /^Nothing earlier about that\. Call decisions_search without a query/)
+  assert.match(await search(snapshot()), /^No other work has decided or left out anything/)
+})
+
+test('decisions_search limits how many results it gives and how long they are', async () => {
+  const data = withEarlier()
+  const [entry] = data.notDone.slice(-1)
+  data.notDone = Array.from({ length: MAX_SEARCH_RESULTS + 1 }, (_, index) => ({ ...entry!, id: `M${index}` }))
+  const reply = await search(data)
+
+  assert.match(reply, /^3 more not shown: narrow the search/)
+  assert.equal(reply.match(/^- \[/gm)!.length, MAX_SEARCH_RESULTS)
+
+  data.notDone = data.notDone.map((item) => ({ ...item, what: 'x'.repeat(4_000) }))
+  const long = (await search(data)).split('\n\n---')[0]!
+  assert.equal(long.length, MAX_WORK_CONTEXT_LENGTH)
+  assert.match(long, /\[Truncated:[^\]]+\]$/)
+})
+
+test('decision_record says what it follows or goes against', async () => {
+  const current = session('implement', 'CLI-2')
+  const { call, calls } = setup(current)
+  const input = { what: 'w', why: 'y', if_wrong: 'i' }
+  const stored = { what: 'w', why: 'y', ifWrong: 'i' }
+
+  assert.match(await call('decision_record', { ...input, follows: 'E1' }), /^Decision D9 recorded\.\n/)
+  assert.match(await call('decision_record', { ...input, goes_against: 'E2' }), /next to the earlier one/)
+  await assert.rejects(call('decision_record', { ...input, follows: 'E1', goes_against: 'E2' }), /not both/)
+  assert.deepEqual(calls.map(({ args }) => args[1]), [
+    { ...stored, link: { entryId: 'E1', relation: 'follows' } },
+    { ...stored, link: { entryId: 'E2', relation: 'against' } },
+  ])
+})
+
+test('work_context counts what other works settled and says what a decision follows or goes against', () => {
+  const context = (data: WorkSnapshot) => formatWorkContext(data, session('implement', 'CLI-2'), workspaces)
+  const data = withEarlier()
+  data.decisions[0]!.link = { entryId: 'E1', relation: 'against' }
+  data.decisions[2]!.link = { entryId: 'E3', relation: 'follows' }
+  const text = context(data)
+
+  assert.ok(text.includes([
+    '## Earlier decisions in these workspaces',
+    'Other works settled 2 decisions and 2 things left out. They still stand. Before you decide about a subject, look it up with decisions_search.',
+  ].join('\n')))
+  assert.ok(text.indexOf('## Workspaces of this work') < text.indexOf('## Earlier decisions'))
+  assert.ok(text.includes('If wrong: low Goes against an earlier decision: Los borradores se guardan solos.'))
+  assert.ok(text.includes('Answer: 50 Follows something left out: Exportar a planilla.'))
+
+  data.decisions.find(({ id }) => id === 'E1')!.state = 'replaced'
+  assert.equal(context(data).includes('Goes against'), false)
+  data.decisions.find(({ id }) => id === 'E1')!.state = 'accepted'
+
+  data.decisions = data.decisions.filter(({ id }) => id !== 'E2')
+  data.notDone = data.notDone.filter(({ id }) => id !== 'E3' && id !== 'E4')
+  assert.match(context(data), /Other works settled 1 decision\. It still stands\./)
+  assert.equal(context(snapshot()).includes('Earlier decisions'), false)
 })

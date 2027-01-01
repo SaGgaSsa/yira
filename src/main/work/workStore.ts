@@ -10,6 +10,8 @@ import {
   workStageOf,
   type Work,
   type WorkDecision,
+  type WorkDecisionInput,
+  type WorkDecisionLink,
   type WorkDesign,
   type WorkInclude,
   type WorkNotDone,
@@ -17,6 +19,7 @@ import {
   type WorkStage,
   type WorkTask,
 } from '@shared/work'
+import { earlierEntries } from '@shared/workEarlier'
 import { WorkError, type WorkStore } from './workStoreContract'
 import {
   criteriaList,
@@ -158,6 +161,99 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
   function release(include: WorkInclude): void {
     run('DELETE FROM work_includes WHERE entry_id = ?', include.entryId)
     addEvent(include.workId, 'pending-released', 'user', requireEntry(include.entryId).what)
+  }
+
+  /** Records the user's decision in place of `previous`. Runs inside the caller's transaction. */
+  function replace(previous: WorkDecision, input: WorkDecisionInput): WorkDecision {
+    if (previous.state === 'replaced') throw new WorkError('The decision was already replaced.')
+    const work = read.requireWork(previous.workId)
+    const include = read.include(previous.id)
+    // A work that still has to apply the previous decision takes up the new one instead.
+    const carried = include !== null && include.doneAt === undefined && isActive(read.requireWork(include.workId))
+    const followUp = decisionFollowUp({ works: [work], tasks: read.tasksOf(work.id) }, previous)
+    const decision = insertDecision({
+      workId: previous.workId,
+      ...(previous.taskId === undefined ? {} : { taskId: previous.taskId }),
+      stage: previous.stage,
+      ...decisionFields(input, 'user'),
+      author: 'user',
+      state: 'accepted',
+      pending: carried || followUp?.suggested === true,
+    })
+    run("UPDATE decisions SET state = 'replaced', replaced_by = ? WHERE id = ?", decision.id, previous.id)
+    if (carried) {
+      run('UPDATE work_includes SET entry_id = ?, reported_by = NULL WHERE entry_id = ?', decision.id, previous.id)
+    }
+
+    const change = `Before: ${previous.what}\nNow: ${decision.what}\nWhy: ${decision.why}`
+    if (carried) {
+      // The session that took it has nothing to do any more: the ones of the work that has it do.
+      const holder = read.requireWork(include.workId)
+      const targets = holder.phase === 'design'
+        ? [read.lastDesignSession(holder.id)]
+        : read.tasksOf(holder.id)
+          .filter((task) => task.stage === 'implement')
+          .map((task) => read.lastTaskSession(task.id, 'implement'))
+      for (const target of targets) {
+        queueMessage(
+          holder.id,
+          target,
+          `Yira: the user changed a pending item of this work.\n\n${change}\nNew id: ${decision.id}\n\nFollow the new one if your task does it.`,
+        )
+      }
+    } else if (isActive(work)) {
+      let target: WorkSession | null = null
+      if (previous.taskId !== undefined) {
+        if (!isTaskFinished(read.requireTask(previous.taskId))) target = read.lastTaskSession(previous.taskId)
+      } else if (previous.stage === 'design') {
+        target = read.lastDesignSession(previous.workId)
+      }
+      queueMessage(work.id, target, `Yira: the user replaced a decision.\n\n${change}\n\nApply the new decision to your work.`)
+    }
+    addEvent(previous.workId, 'decision-replaced', 'user', decision.what, previous.taskId)
+    return decision
+  }
+
+  /** A link of an agent, checked against what other works settled for this one. */
+  function requireLink(work: Work, value: unknown): WorkDecisionLink {
+    const fields = record(value, 'link')
+    const entryId = requiredText(fields.entryId, 'link.entryId')
+    const { relation } = fields
+    if (relation !== 'follows' && relation !== 'against') {
+      throw new WorkError("link.relation must be 'follows' or 'against'.")
+    }
+    const decision = read.findDecision(entryId)
+    if (decision?.state === 'replaced') {
+      throw new WorkError(`The decision “${decision.what}” was already replaced. Search again with decisions_search.`)
+    }
+    const notDone = decision ? null : read.findNotDone(entryId)
+    const entry = decision ?? notDone
+    const include = read.include(entryId)
+    // Only what the rule reads about this entry, instead of the whole snapshot.
+    const earlier = entry ? earlierEntries({
+      works: [read.requireWork(entry.workId)],
+      tasks: entry.taskId === undefined ? [] : [read.requireTask(entry.taskId)],
+      decisions: decision ? [decision] : [],
+      notDone: notDone ? [notDone] : [],
+      includes: include ? [include] : [],
+    }, work) : []
+    if (earlier.length === 0) {
+      throw new WorkError(`${entryId} is not something other works settled here. Use an id from decisions_search.`)
+    }
+    return { entryId, relation }
+  }
+
+  /** The earlier decision an accepted one can take the place of. */
+  function requireContradicted(decision: WorkDecision): WorkDecision {
+    if (decision.link?.relation !== 'against') {
+      throw new WorkError('The decision does not go against an earlier one: there is nothing to replace.')
+    }
+    const earlier = read.findDecision(decision.link.entryId)
+    if (!earlier) throw new WorkError('The decision goes against something left out: there is no decision to replace.')
+    if (earlier.state === 'replaced') {
+      throw new WorkError(`The earlier decision “${earlier.what}” was already replaced.`)
+    }
+    return earlier
   }
 
   return {
@@ -460,64 +556,18 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       return decision
     }),
 
-    acceptDecision: (decisionId) => mutate(() => {
+    acceptDecision: (decisionId, replaceEarlier = false) => mutate(() => {
+      if (typeof replaceEarlier !== 'boolean') throw new WorkError('replaceEarlier must be true or false.')
       const decision = read.requireDecision(decisionId)
       if (decision.state !== 'to-review') throw new WorkError(`The decision is already ${decision.state}.`)
+      const earlier = replaceEarlier ? requireContradicted(decision) : null
       run("UPDATE decisions SET state = 'accepted' WHERE id = ?", decision.id)
       addEvent(decision.workId, 'decision-accepted', 'user', decision.what, decision.taskId)
+      if (earlier) replace(earlier, { what: decision.what, why: decision.why })
       return read.requireDecision(decision.id)
     }),
 
-    replaceDecision: (decisionId, input) => mutate(() => {
-      const previous = read.requireDecision(decisionId)
-      if (previous.state === 'replaced') throw new WorkError('The decision was already replaced.')
-      const work = read.requireWork(previous.workId)
-      const include = read.include(previous.id)
-      // A work that still has to apply the previous decision takes up the new one instead.
-      const carried = include !== null && include.doneAt === undefined && isActive(read.requireWork(include.workId))
-      const followUp = decisionFollowUp({ works: [work], tasks: read.tasksOf(work.id) }, previous)
-      const decision = insertDecision({
-        workId: previous.workId,
-        ...(previous.taskId === undefined ? {} : { taskId: previous.taskId }),
-        stage: previous.stage,
-        ...decisionFields(input, 'user'),
-        author: 'user',
-        state: 'accepted',
-        pending: carried || followUp?.suggested === true,
-      })
-      run("UPDATE decisions SET state = 'replaced', replaced_by = ? WHERE id = ?", decision.id, previous.id)
-      if (carried) {
-        run('UPDATE work_includes SET entry_id = ?, reported_by = NULL WHERE entry_id = ?', decision.id, previous.id)
-      }
-
-      const change = `Before: ${previous.what}\nNow: ${decision.what}\nWhy: ${decision.why}`
-      if (carried) {
-        // The session that took it has nothing to do any more: the ones of the work that has it do.
-        const holder = read.requireWork(include.workId)
-        const targets = holder.phase === 'design'
-          ? [read.lastDesignSession(holder.id)]
-          : read.tasksOf(holder.id)
-            .filter((task) => task.stage === 'implement')
-            .map((task) => read.lastTaskSession(task.id, 'implement'))
-        for (const target of targets) {
-          queueMessage(
-            holder.id,
-            target,
-            `Yira: the user changed a pending item of this work.\n\n${change}\nNew id: ${decision.id}\n\nFollow the new one if your task does it.`,
-          )
-        }
-      } else if (isActive(work)) {
-        let target: WorkSession | null = null
-        if (previous.taskId !== undefined) {
-          if (!isTaskFinished(read.requireTask(previous.taskId))) target = read.lastTaskSession(previous.taskId)
-        } else if (previous.stage === 'design') {
-          target = read.lastDesignSession(previous.workId)
-        }
-        queueMessage(work.id, target, `Yira: the user replaced a decision.\n\n${change}\n\nApply the new decision to your work.`)
-      }
-      addEvent(previous.workId, 'decision-replaced', 'user', decision.what, previous.taskId)
-      return decision
-    }),
+    replaceDecision: (decisionId, input) => mutate(() => replace(read.requireDecision(decisionId), input)),
 
     includePending: (workId, entryIds) => mutate(() => {
       const work = requireActive(read.requireWork(workId))
@@ -667,11 +717,14 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
 
     addDecision: (session, input) => mutate(() => {
       const { work } = sessionContext(session)
+      const fields = decisionFields(input, 'agent')
+      const link = input.link === undefined ? undefined : requireLink(work, input.link)
       const decision = insertDecision({
         workId: work.id,
         ...(session.taskId === undefined ? {} : { taskId: session.taskId }),
         stage: session.stage,
-        ...decisionFields(input, 'agent'),
+        ...fields,
+        ...(link ? { link } : {}),
         author: 'agent',
         state: 'to-review',
       })

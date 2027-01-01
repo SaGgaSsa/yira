@@ -19,6 +19,7 @@ import {
   type WorkStage,
   type WorkTask,
 } from '@shared/work'
+import { entryWorkspaceIds, searchText } from '@shared/workEarlier'
 
 export type WorkTone = 'accent' | 'warning' | 'success' | 'danger' | 'muted'
 
@@ -162,13 +163,6 @@ export function startBlocker(input: {
   return input.workspaceIds.length === 0 ? 'missingWorkspaces' : null
 }
 
-/** Workspaces a decision or a discard touches: its task's one, or all of the work. */
-export function entryWorkspaceIds(snapshot: WorkSnapshot, entry: WorkDecision | WorkNotDone): string[] {
-  const task = entry.taskId ? snapshot.tasks.find((candidate) => candidate.id === entry.taskId) : undefined
-  if (task) return [task.workspaceId]
-  return snapshot.works.find((work) => work.id === entry.workId)?.workspaceIds ?? []
-}
-
 export function filterEntries<Entry extends WorkDecision | WorkNotDone>(
   snapshot: WorkSnapshot,
   entries: readonly Entry[],
@@ -182,11 +176,6 @@ export function filterEntries<Entry extends WorkDecision | WorkNotDone>(
 }
 
 export type FinishedResultFilter = 'all' | 'done' | 'discarded'
-
-/** Lowercase and without accents. */
-function searchText(value: string): string {
-  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
-}
 
 /** True for a text that has every word of the query. */
 function queryMatcher(query: string): (text: string) => boolean {
@@ -202,11 +191,23 @@ export function entryReason(entry: WorkDecision | WorkNotDone): string {
   return 'state' in entry ? entry.why : entry.reason
 }
 
+/** What another work settled that a decision follows or goes against. */
+export function linkedEntry(
+  snapshot: Pick<WorkSnapshot, 'decisions' | 'notDone'>,
+  decision: Pick<WorkDecision, 'link'>,
+): WorkDecision | WorkNotDone | undefined {
+  const { link } = decision
+  if (!link) return undefined
+  return snapshot.decisions.find((entry) => entry.id === link.entryId)
+    ?? snapshot.notDone.find((entry) => entry.id === link.entryId)
+}
+
 function entryText(snapshot: WorkSnapshot, entry: WorkDecision | WorkNotDone): string {
   const work = snapshot.works.find((candidate) => candidate.id === entry.workId)
   const task = snapshot.tasks.find((candidate) => candidate.id === entry.taskId)
   const previous = 'state' in entry ? decisionBefore(snapshot, entry) : undefined
-  return [entry.what, entryReason(entry), previous?.what, work?.title, task?.id, task?.title].join('\n')
+  const linked = 'state' in entry ? linkedEntry(snapshot, entry) : undefined
+  return [entry.what, entryReason(entry), previous?.what, linked?.what, work?.title, task?.id, task?.title].join('\n')
 }
 
 export function searchEntries<Entry extends WorkDecision | WorkNotDone>(
