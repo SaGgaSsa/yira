@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { decisionBefore } from '@shared/work'
+import { entryWorkspaceIds } from '@shared/workEarlier'
 import {
-  entryWorkspaceIds,
   filterPending,
   formatWorkTime,
   type PendingEntry,

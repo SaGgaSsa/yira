@@ -20,6 +20,7 @@ import {
   filterPending,
   liveWorkSessions,
   pendingEntries,
+  searchEntries,
   showPending,
   startBlocker,
   taskStatus,
@@ -208,4 +209,17 @@ test('pending is what was changed or left out and no work or dismissal has taken
   assert.deepEqual(filtered({ query: 'because clientes' }), ['changed'])
   assert.deepEqual(filtered({ query: 'later form' }), ['export'])
   assert.deepEqual(filtered({ query: 'nothing' }), [])
+})
+
+test('finds a decision by the text of the earlier entry it is linked to', () => {
+  const earlier: WorkDecision = {
+    id: 'e1', workId: 'e', stage: 'design', what: 'Show inactive customers', why: '', ifWrong: '', author: 'user',
+    state: 'accepted', createdAt: '',
+  }
+  const linked: WorkDecision = {
+    ...earlier, id: 'd1', workId: 'w', what: 'Hide them', link: { entryId: 'e1', relation: 'against' },
+  }
+  const data: WorkSnapshot = { ...EMPTY_WORK_SNAPSHOT, decisions: [earlier, linked] }
+  assert.deepEqual(searchEntries(data, [linked], 'inactive'), [linked])
+  assert.deepEqual(searchEntries({ ...data, decisions: [linked] }, [linked], 'inactive'), [])
 })

@@ -21,6 +21,9 @@ document.createElementNS = (namespace: string, name: string) => {
   return element
 }
 
+// React looks for the rest of a radio group after a click, and the test DOM has no selectors.
+Object.assign(Object.getPrototypeOf(document), { querySelectorAll: () => [] })
+
 await initializeI18n('en')
 
 const ReactDOM = await import('react-dom/client')
@@ -898,5 +901,133 @@ test('lists finished works in a table that can be filtered, searched and opened'
   await clickButton('Customer signup')
   assert.doesNotMatch(view.text(), /Search|All 2/)
   assert.match(view.text(), /Customer signup/)
+  await view.unmount()
+})
+
+const searchWork: Work = { ...work, id: 'e', key: 'SEA', title: 'Customer search', phase: 'done' }
+const earlierRule = {
+  ...decided, id: 'e1', workId: 'e', taskId: undefined, what: 'Show inactive customers', author: 'user' as const,
+  state: 'accepted' as const,
+}
+const dismissedAccents = {
+  ...leftUndone, id: 'n9', workId: 'e', what: 'Ignore accents', dismissedAt: '2026-12-31T11:00:00.000Z',
+}
+const against = { ...decided, link: { entryId: 'e1', relation: 'against' as const } }
+const following = { ...decidedLater, link: { entryId: 'n9', relation: 'follows' as const } }
+const linkedData: WorkSnapshot = {
+  ...snapshot, questions: [], works: [work, searchWork], decisions: [against, following, earlierRule],
+  notDone: [dismissedAccents],
+}
+
+const radios = () => inputs().filter((input) => input.type === 'radio')
+
+async function choose(index: number): Promise<void> {
+  const field = radios()[index]
+  assert.ok(field, `missing radio ${index}`)
+  Object.assign(field, { checked: true })
+  field.dispatchEvent(new Event('click', { bubbles: true }))
+  await flushReact()
+}
+
+test('shows the earlier entry and accepts with what was chosen for it', async () => {
+  const { api, calls } = fakeApi(linkedData)
+  const view = await mount(api)
+  await clickButton('Decisions and discards2')
+
+  assert.match(view.text(), /If wrong: LowGoes against an earlier decision of yoursShow inactive customersCustomer searchlegacy/)
+  assert.match(view.text(), /Follows something you dismissedIgnore accentsCustomer searchlegacy/)
+  assert.match(view.text(), /Both standThe new one is for this case only\./)
+  assert.match(view.text(), /that goes to Pending\./)
+  // Only the one that goes against a decision offers a choice.
+  assert.deepEqual(radios().map((radio) => [radio.name, radio.checked]), [['earlier-d1', true], ['earlier-d1', false]])
+
+  await clickButton('Agree')
+  assert.deepEqual(calls.pop(), ['acceptDecision', 'd1'])
+
+  await choose(1)
+  // The arrows on a radio belong to it; the letters still act on the card.
+  radios()[1].dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key: 'ArrowDown' }))
+  await flushReact()
+  assert.equal(card('d1').getAttribute('aria-current'), 'true')
+  radios()[1].dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key: 'a' }))
+  await flushReact()
+  assert.deepEqual(calls.splice(0), [['acceptDecision', 'd1', true]])
+
+  await fire('data-work-entry', 'd1', 'keydown', { key: 'ArrowDown' })
+  await fire('data-work-entry', 'd2', 'keydown', { key: 'ArrowUp' })
+  await fire('data-work-entry', 'd1', 'keydown', { key: 'a' })
+  assert.deepEqual(calls, [['acceptDecision', 'd1', true]])
+
+  await fire('data-work-entry', 'd1', 'click')
+  await fire('data-work-entry', 'd1', 'keydown', { key: 'c' })
+  assert.equal(radios().filter((radio) => radio.name === 'earlier-d1').length, 0)
+  await view.unmount()
+})
+
+test('says what replacing the earlier decision does', async () => {
+  const held = await mount(fakeApi({ ...linkedData, includes: [{ entryId: 'e1', workId: 'w' }] }).api)
+  await clickButton('Decisions and discards2')
+  assert.match(held.text(), /The work “Customer signup” gets the change\./)
+  await held.unmount()
+
+  const open = await mount(fakeApi({
+    ...linkedData,
+    works: [work, { ...searchWork, phase: 'tasks' }],
+    tasks: [...linkedData.tasks, { ...task, id: 'SEA-1', workId: 'e' }],
+    decisions: [against, { ...earlierRule, taskId: 'SEA-1' }],
+  }).api)
+  await clickButton('Decisions and discards1')
+  assert.match(open.text(), /Its work is still in progress and gets the change\./)
+  await open.unmount()
+})
+
+test('offers no choice for an earlier entry that is not a decision in force', async () => {
+  const replaced = await mount(fakeApi({
+    ...linkedData, decisions: [against, { ...earlierRule, author: 'agent', state: 'replaced' }],
+  }).api)
+  await clickButton('Decisions and discards1')
+  assert.match(replaced.text(), /Goes against an earlier decisionAlready replaced/)
+  assert.equal(radios().length, 0)
+  await replaced.unmount()
+
+  const left = await mount(fakeApi({
+    ...linkedData,
+    decisions: [{ ...against, link: { entryId: 'n9', relation: 'against' } }],
+    notDone: [{ ...dismissedAccents, dismissedAt: undefined }],
+  }).api)
+  await clickButton('Decisions and discards1')
+  assert.match(left.text(), /Goes against something left outIgnore accents/)
+  assert.equal(radios().length, 0)
+  await left.unmount()
+})
+
+test('does not agree in bulk with a decision that goes against something earlier', async () => {
+  const plain = { ...decidedLater, id: 'd3', what: 'Disable the link' }
+  const { api, calls } = fakeApi({ ...linkedData, decisions: [against, following, plain, earlierRule] })
+  const view = await mount(api)
+  await clickButton('Decisions and discards3')
+  assert.equal(view.buttons('Agree with all').length, 0)
+  await clickButton('Agree with 2')
+  assert.deepEqual(calls, [['acceptDecision', 'd2'], ['acceptDecision', 'd3']])
+  await view.unmount()
+
+  const none = await mount(fakeApi({ ...linkedData, decisions: [against, { ...against, id: 'd5' }, earlierRule] }).api)
+  await clickButton('Decisions and discards2')
+  assert.equal(none.buttons('Agree with all').length + none.buttons('Agree with 0').length, 0)
+  await none.unmount()
+})
+
+test('offers the same choice among the decisions of a work', async () => {
+  const { api, calls } = fakeApi(linkedData)
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.match(view.text(), /Goes against an earlier decision of yoursShow inactive customers/)
+
+  await choose(1)
+  await clickButton('Agree')
+  assert.deepEqual(calls, [['acceptDecision', 'd1', true]])
+
+  await clickButton('Change')
+  assert.equal(radios().filter((radio) => radio.name === 'earlier-d1').length, 0)
+  assert.match(view.text(), /Goes against an earlier decision of yours/)
   await view.unmount()
 })

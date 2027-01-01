@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { WORK_LIMITS, decisionFollowUp, type Work, type WorkDecision, type WorkNotDone } from '@shared/work'
-import { entryWorkspaceIds, formatWorkTime, includeOf } from '@/utils/workView'
+import { WORK_LIMITS, decisionFollowUp, type Work, type WorkDecision } from '@shared/work'
+import { includeOf } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
 import { ChangeDecisionForm, IncludedIn, useApplyDecision } from './entries'
-import { SectionLabel, WorkspaceChip, linkClass, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+import { EntrySource, SectionLabel, linkClass, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+import { WorkEarlierEntry } from './WorkEarlierEntry'
 
 /** How a card takes part in the selection and the roving focus of the list. */
 export interface CardSelection {
@@ -13,12 +14,14 @@ export interface CardSelection {
   onCurrent: () => void
 }
 
-/** Keys typed inside a form belong to it. A checkbox takes none of them. */
+/** Keys typed inside a form belong to it. A checkbox takes none of them, and a radio only the arrows. */
 function comesFromForm(event: React.KeyboardEvent): boolean {
   for (let node = event.target as Node | null; node && node !== event.currentTarget; node = node.parentNode) {
     const element = node as Element
     if (/^(form|textarea|select)$/i.test(element.tagName)) return true
-    if (/^input$/i.test(element.tagName) && element.getAttribute('type') !== 'checkbox') return true
+    if (!/^input$/i.test(element.tagName)) continue
+    const { type } = element as HTMLInputElement
+    if (type !== 'checkbox' && (type !== 'radio' || event.key.startsWith('Arrow'))) return true
   }
   return false
 }
@@ -110,39 +113,15 @@ export function Field({ label, children }: { label: string; children: React.Reac
   )
 }
 
-/** Task or work, workspaces, stage and time an entry comes from. */
-export function EntrySource({ context, entry, hideStage, children }: {
-  context: WorkViewContext
-  entry: WorkDecision | WorkNotDone
-  hideStage?: boolean
-  children?: React.ReactNode
-}): React.ReactElement {
-  const { t } = useTranslation()
-  const work = context.snapshot.works.find((candidate) => candidate.id === entry.workId)
-  const task = context.snapshot.tasks.find((candidate) => candidate.id === entry.taskId)
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-secondary">
-      {children}
-      {task ? (
-        <button type="button" className={`${linkClass} min-w-0 break-words`} onClick={() => context.openWork(task.workId, { taskId: task.id })}>
-          {task.id}: {task.title}
-        </button>
-      ) : work && (
-        <button type="button" className={`${linkClass} min-w-0 break-words`} onClick={() => context.openWork(work.id)}>{work.title}</button>
-      )}
-      {entryWorkspaceIds(context.snapshot, entry).map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
-      {!hideStage && <span>{t(`work.stages.${entry.stage}`)}</span>}
-      <span className="tabular-nums">{formatWorkTime(entry.createdAt)}</span>
-    </div>
-  )
-}
-
-export function DecisionCard({ context, decision, showState, changing, onChanging, onAgree, onOpen, ...selection }: CardSelection & {
+export function DecisionCard({ context, decision, showState, changing, replacing, onChanging, onReplacing, onAgree, onOpen, ...selection }: CardSelection & {
   context: WorkViewContext
   decision: WorkDecision
   showState: boolean
   changing: boolean
+  /** The user chose that this one takes the place of the earlier one it goes against. */
+  replacing: boolean
   onChanging: (changing: boolean) => void
+  onReplacing: (replacing: boolean) => void
   onAgree: () => void
   onOpen: (decisionId: string) => void
 }): React.ReactElement {
@@ -165,6 +144,12 @@ export function DecisionCard({ context, decision, showState, changing, onChangin
       </h2>
       {decision.why && <Field label={t('work.decisions.why')}>{decision.why}</Field>}
       {decision.ifWrong && <Field label={t('work.decisions.ifWrong')}>{decision.ifWrong}</Field>}
+      <WorkEarlierEntry
+        context={context}
+        decision={decision}
+        replacing={replacing}
+        onReplacing={changing ? undefined : onReplacing}
+      />
       {([['replaces', previous], ['replacedBy', next]] as const).map(([label, other]) => other && (
         <Field key={label} label={t(`work.decisions.${label}`)}>
           <button

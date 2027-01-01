@@ -116,6 +116,13 @@ export interface WorkQuestion {
   taskIds: string[]
 }
 
+/** How a decision of an agent relates to something another work already settled. */
+export interface WorkDecisionLink {
+  /** Id of a WorkDecision or a WorkNotDone of another work. */
+  entryId: string
+  relation: 'follows' | 'against'
+}
+
 export interface WorkDecision {
   id: string
   workId: string
@@ -133,6 +140,7 @@ export interface WorkDecision {
   pendingAt?: string
   /** Set by the user: the decision stays, and nothing has to be done about it. It can be restored. */
   dismissedAt?: string
+  link?: WorkDecisionLink
 }
 
 export interface WorkNotDone {

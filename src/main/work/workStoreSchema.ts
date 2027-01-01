@@ -150,6 +150,10 @@ export const WORK_MIGRATIONS: readonly string[] = [
     );
   UPDATE not_done SET dismissed_at = created_at WHERE author = 'user' AND dismissed_at IS NULL;
   `,
+  `
+  ALTER TABLE decisions ADD COLUMN link_entry TEXT;
+  ALTER TABLE decisions ADD COLUMN link_relation TEXT;
+  `,
 ]
 
 function schemaVersion(database: DatabaseSync): number {

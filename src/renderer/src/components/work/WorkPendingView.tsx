@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { decisionBefore } from '@shared/work'
+import { entryWorkspaceIds } from '@shared/workEarlier'
 import {
-  entryWorkspaceIds,
   includeOf,
   isWorkActive,
   pendingStatus,
@@ -11,8 +11,8 @@ import {
 } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
 import { IncludedIn, usePendingDraft } from './entries'
-import { workButtonClass, type WorkViewContext } from './shared'
-import { Card, EntrySource, Field, useCardList, type CardSelection } from './WorkDecisionCards'
+import { EntrySource, workButtonClass, type WorkViewContext } from './shared'
+import { Card, Field, useCardList, type CardSelection } from './WorkDecisionCards'
 
 function PendingCard({ context, item, checked, onCheck, onDismiss, onRestore, onTakeOut, ...selection }: CardSelection & {
   context: WorkViewContext

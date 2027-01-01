@@ -9,8 +9,10 @@ import {
   type WorkInclude,
   type WorkNotDone,
 } from '@shared/work'
-import { entryReason, entryWorkspaceIds, includeOf } from '@/utils/workView'
+import { entryWorkspaceIds } from '@shared/workEarlier'
+import { entryReason, includeOf } from '@/utils/workView'
 import { linkClass, workButtonClass, workFieldClass, type NewWorkDraft, type WorkViewContext } from './shared'
+import { WorkEarlierEntry, agreeWith } from './WorkEarlierEntry'
 
 /** Title, text and workspaces of what puts a changed decision into practice. */
 function useAppliedChange(context: WorkViewContext): (
@@ -195,31 +197,42 @@ export function ChangeDecisionForm({ context, decision, onClose, onChanged }: {
   )
 }
 
-/** Agree with an agent's decision, or put the user's one in its place. The form takes its own line in a wrapping row. */
+/** Agree with an agent's decision, or put the user's one in its place. The form and the earlier entry take their own line in a wrapping row. */
 export function DecisionActions({ context, decision }: {
   context: WorkViewContext
   decision: WorkDecision
 }): React.ReactElement | null {
   const { t } = useTranslation()
   const [changing, setChanging] = useState(false)
+  const [replacing, setReplacing] = useState(false)
   if (decision.state === 'replaced') return null
-  if (changing) return <ChangeDecisionForm context={context} decision={decision} onClose={() => setChanging(false)} />
 
   return (
-    <span className="flex shrink-0 gap-2">
-      {decision.state === 'to-review' && (
-        <button
-          type="button"
-          className={workButtonClass.small}
-          onClick={() => { void context.run(() => context.api.acceptDecision(decision.id)) }}
-        >
-          {t('work.decisions.agree')}
-        </button>
+    <>
+      {changing ? <ChangeDecisionForm context={context} decision={decision} onClose={() => setChanging(false)} /> : (
+        <span className="flex shrink-0 gap-2">
+          {decision.state === 'to-review' && (
+            <button
+              type="button"
+              className={workButtonClass.small}
+              onClick={() => { void context.run(() => agreeWith(context, decision, replacing)) }}
+            >
+              {t('work.decisions.agree')}
+            </button>
+          )}
+          <button type="button" className={workButtonClass.small} onClick={() => setChanging(true)}>
+            {t('work.change')}
+          </button>
+        </span>
       )}
-      <button type="button" className={workButtonClass.small} onClick={() => setChanging(true)}>
-        {t('work.change')}
-      </button>
-    </span>
+      <WorkEarlierEntry
+        context={context}
+        decision={decision}
+        replacing={replacing}
+        onReplacing={changing ? undefined : setReplacing}
+        className="basis-full"
+      />
+    </>
   )
 }
 

@@ -927,3 +927,110 @@ test('fills in what is pending and resolved when migrating a version 2 database'
   // Before the temporary folder is removed.
   store.close()
 })
+
+/** A finished work that settled a decision and left something out, and another one running in its workspace. */
+function withEarlier(store: WorkStore) {
+  const source = shortWork(store, 'Old export')
+  const taken = store.addDecision(source.session, { what: 'Use int ids', why: 'Simple', ifWrong: 'Migration' })
+  const skipped = store.addNotDone(source.session, { what: 'Export', reason: 'Later', resumeWhen: 'v2' })
+  store.submitTask(source.session, { evidence: evidenceFor(source.task.criteria), decisions: 'recorded' })
+  store.recordTaskResult(source.task.id, { passed: true, note: '' })
+  store.closeWork(source.work.id)
+  store.acceptDecision(taken.id)
+  return { source, taken, skipped, ...shortWork(store, 'Running') }
+}
+
+const against = (entryId: string) => ({
+  what: 'Use uuid', why: 'Merging', ifWrong: 'Migration', link: { entryId, relation: 'against' as const },
+})
+
+test('links a decision of an agent only to what other works settled', (t) => {
+  const { store, open } = setup(t)
+  const { work, session, taken, skipped } = withEarlier(store)
+  const linked = store.addDecision(session, {
+    what: 'No export', why: 'Same', ifWrong: 'Low', link: { entryId: skipped.id, relation: 'follows' },
+  })
+  assert.deepEqual(linked.link, { entryId: skipped.id, relation: 'follows' })
+
+  const own = store.recordUserDecision(work.id, { what: 'Keep REST', why: 'Known' })
+  const other = store.startWork(store.createWork(workInput({ flow: 'short', workspaceIds: ['docs'] })).id)
+  const elsewhere = store.recordUserDecision(other.id, { what: 'Markdown', why: 'Known' })
+  const before = store.snapshot()
+  for (const id of ['nope', own.id, elsewhere.id, linked.id]) {
+    rejects(() => store.addDecision(session, against(id)), /Use an id from decisions_search/)
+  }
+  rejects(
+    () => store.addDecision(session, { ...against(taken.id), link: { entryId: taken.id, relation: 'x' as never } }),
+    /'follows' or 'against'/,
+  )
+  rejects(() => store.addDecision(session, { ...against(taken.id), link: null as never }), /link must be an object/)
+  assert.deepEqual(store.snapshot(), before)
+
+  // The user's own decisions carry no link.
+  const recorded = store.recordUserDecision(work.id, against(taken.id))
+  assert.equal(recorded.link, undefined)
+  assert.equal(store.replaceDecision(taken.id, against(skipped.id)).link, undefined)
+  rejects(() => store.addDecision(session, against(taken.id)), /already replaced\. Search again with decisions_search/)
+  store.close()
+  assert.deepEqual(decisionOf(open(), linked.id).link, linked.link)
+})
+
+test('accepting a decision that goes against an earlier one can replace it too', (t) => {
+  const { store } = setup(t)
+  const { source, session, taken } = withEarlier(store)
+  const kept = store.addDecision(session, against(taken.id))
+  assert.equal(store.acceptDecision(kept.id).state, 'accepted')
+  assert.equal(decisionOf(store, taken.id).state, 'accepted')
+
+  const winner = store.addDecision(session, against(taken.id))
+  assert.equal(store.acceptDecision(winner.id, true).state, 'accepted')
+  const old = decisionOf(store, taken.id)
+  const replacement = decisionOf(store, old.replacedBy!)
+  assert.deepEqual(
+    [old.state, replacement.workId, replacement.taskId, replacement.author, replacement.state],
+    ['replaced', source.work.id, source.task.id, 'user', 'accepted'],
+  )
+  assert.deepEqual([replacement.what, replacement.why], ['Use uuid', 'Merging'])
+  // Its work is finished, so a new one has to put it into practice.
+  assert.ok(replacement.pendingAt)
+})
+
+test('changes nothing when there is no earlier decision to replace', (t) => {
+  const { store } = setup(t)
+  const { session, taken, skipped } = withEarlier(store)
+  const plain = store.addDecision(session, { what: 'Cache it', why: 'Speed', ifWrong: 'Stale' })
+  const follows = store.addDecision(session, {
+    ...against(taken.id), link: { entryId: taken.id, relation: 'follows' },
+  })
+  const leftOut = store.addDecision(session, against(skipped.id))
+  const late = store.addDecision(session, against(taken.id))
+  store.replaceDecision(taken.id, { what: 'Use ulid', why: 'Sortable' })
+  const before = store.snapshot()
+
+  rejects(() => store.acceptDecision(plain.id, true), /does not go against/)
+  rejects(() => store.acceptDecision(follows.id, true), /does not go against/)
+  rejects(() => store.acceptDecision(leftOut.id, true), /something left out/)
+  rejects(() => store.acceptDecision(late.id, true), /already replaced/)
+  rejects(() => store.acceptDecision(late.id, 'yes' as never), /true or false/)
+  assert.deepEqual(store.snapshot(), before)
+})
+
+test('opens a version 3 database with decisions that have no link', (t) => {
+  const { databasePath } = setup(t)
+  const oldPath = `${databasePath}.v3`
+  const old = openWorkDatabase(oldPath, WORK_MIGRATIONS.slice(0, 3))
+  old.exec(`
+    INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
+    VALUES ('w', 'OLD', 'Old', 'Old', '[]', 'short', 'done', '{}', 'at', 'at');
+    INSERT INTO decisions (id, work_id, stage, what, why, if_wrong, author, state, created_at)
+    VALUES ('d', 'w', 'implement', 'Use int', 'Simple', '', 'agent', 'to-review', 'at');
+  `)
+  old.close()
+
+  const store = createWorkStore({ databasePath: oldPath })
+  assert.equal(store.snapshot().decisions[0]!.link, undefined)
+  assert.equal(store.acceptDecision('d').state, 'accepted')
+  assert.ok(existsSync(`${oldPath}.v3.bak`))
+  // Before the temporary folder is removed.
+  store.close()
+})

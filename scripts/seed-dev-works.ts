@@ -141,6 +141,20 @@ function seedWorks(databasePath: string): void {
       submit(session, server!, 'Se dio de alta un cliente y se probaron tres errores en el mismo pedido.')
     })
     implement(form!, (session) => {
+      const closing = store.snapshot().decisions.find((entry) => entry.what.startsWith('Los ajustes generales también'))!
+      const drafts = store.snapshot().notDone.find((entry) => entry.what.startsWith('Guardar un borrador'))!
+      store.addDecision(session, {
+        what: 'El formulario de alta se cierra sin preguntar aunque haya datos cargados.',
+        why: 'Son pocos campos y se vuelven a cargar en segundos.',
+        ifWrong: 'Bajo: se agrega la pregunta al cerrar.',
+        link: { entryId: closing.id, relation: 'against' },
+      })
+      store.addDecision(session, {
+        what: 'El alta tampoco guarda borradores mientras se escribe.',
+        why: 'El formulario es corto y nadie lo pidió.',
+        ifWrong: 'Bajo: se guarda lo escrito cada pocos segundos.',
+        link: { entryId: drafts.id, relation: 'follows' },
+      })
       store.addQuestion(session, {
         text: '¿El formulario se limpia después de un alta o queda con los datos cargados?',
         context: 'El sistema actual lo limpia. Dejar los datos ayuda a cargar varios clientes parecidos.',
