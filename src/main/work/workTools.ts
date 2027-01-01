@@ -105,7 +105,8 @@ const DECISION_RECORD: McpToolDefinition = {
     why: textSchema(WORK_LIMITS.text, 'Why.'),
     if_wrong: textSchema(WORK_LIMITS.text, 'What it costs to change it later.'),
     areas: areasSchema(
-      'Only if other tasks or works must respect it; omit for details of this task. '
+      'Set them if a later task on the subject would need to know it, such as a format, a rule or a value others build on. '
+      + 'Omit them for how you did this task, such as the name or place of a function. '
       + `${WORK_AREAS.map((area) => `${area}: ${AREA_GUIDE[area]}`).join('; ')}.`,
     ),
     follows: textSchema(WORK_LIMITS.title, 'Id from decisions_search of what this one follows. Not together with goes_against.'),
@@ -172,7 +173,7 @@ const TASK_SUBMIT: McpToolDefinition = {
     evidence: listSchema(objectSchema({
       criterion: textSchema(WORK_LIMITS.text, 'The criterion, as written in the task.'),
       evidence: textSchema(WORK_LIMITS.text, 'How you verified it: command and result, or where to look.'),
-      needs_user: { type: 'boolean', description: 'true if only a person can judge it, such as looks, sound or feel: evidence then says what to check.' },
+      needs_user: { type: 'boolean', description: 'true if only a person can judge it, such as looks, sound or feel: evidence then starts with what to check.' },
     }, ['criterion', 'evidence']), WORK_LIMITS.listItems, 'One entry per criterion.'),
     how_to_try: textSchema(WORK_LIMITS.text, 'For the user, in a few lines: what to open or run and what to look at. Omit it only if there is nothing to see or run.'),
     decisions: { type: 'string', enum: ['recorded', 'none'], description: 'recorded if you recorded your decisions; none if you took no decision.' },
@@ -196,7 +197,7 @@ function definitionsFor(session: WorkSession): McpToolDefinition[] {
 const COMMON_INSTRUCTIONS = [
   'This session is part of a Yira work. Yira keeps its shared record; use these tools so nothing is lost.',
   '- Call work_context before anything else, and again after the conversation is compacted.',
-  '- Technical and reversible: decide, record it with decision_record right then, and continue. Areas only if others must respect it.',
+  '- Technical and reversible: decide, record it with decision_record right then, and continue. Give it areas if a later task on the subject would need to know it.',
   '- Never decide alone what changes what the people who use it see or do, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force of this work: use ask_user and continue with the rest. Check the open questions first and use same_as.',
   '- Before deciding, check decisions_search. Pass an id in follows, or in goes_against if you differ on something technical and reversible; what changes what its users see is still asked.',
   '- Never claim as verified what you did not check or only a person can judge.',
