@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { access, mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -783,6 +785,26 @@ test('copies a worktree with its uncommitted files and leaves it as it was', asy
   const fromWorkspace = await create('agent-dddddddd', rootPath)
   assert.equal((await readFile(join(fromWorkspace.root, 'README.md'), 'utf8')).trim(), 'changed in the workspace')
   await assert.rejects(access(join(fromWorkspace.root, '.worktrees')))
+})
+
+test('removes the folder and the branch when a closing process still holds the folder', async (t) => {
+  const temporaryDirectory = await makeTempDirectory()
+  t.after(() => rm(temporaryDirectory, { recursive: true, force: true }))
+  const rootPath = join(temporaryDirectory, 'workspace')
+  await initializeRepository(rootPath)
+  const repositories = await resolveWorkspaceWorktreeRepositories({ rootPath, configuredRepositoryPaths: [] })
+  const worktree = await createAgentWorkspaceWorktrees({
+    rootPath, repositories, sessionId: 'agent-aaaaaaaa', baseDirectory: join(temporaryDirectory, 'agent-worktrees'),
+  })
+  const holder = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 1500)'], { cwd: worktree.root })
+  const exited = once(holder, 'exit')
+  await once(holder.stdout, 'data')
+
+  assert.equal(await removeAgentWorktreeIfClean({ ...worktree.worktrees[0], branch: worktree.branch }), 'removed')
+  await exited
+  await assert.rejects(access(worktree.root))
+  const branches = await execGitCommand('git', ['-C', rootPath, 'branch', '--list', worktree.branch])
+  assert.equal(branches.stdout, '')
 })
 
 test('a unique name gets the next free suffix, also when two are created at once', async (t) => {

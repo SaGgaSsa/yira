@@ -183,7 +183,7 @@ const TEST_SUBMIT: McpToolDefinition = {
   description: 'Report the result of your test in this environment. The user decides if the task passes.',
   inputSchema: objectSchema({
     outcome: { type: 'string', enum: [...TRIAL_OUTCOMES] },
-    detail: textSchema(WORK_LIMITS.text, 'Data used, steps and result.'),
+    detail: textSchema(WORK_LIMITS.text, 'Data used, steps and result, in a few lines.'),
   }, ['outcome', 'detail']),
 }
 
@@ -378,19 +378,21 @@ function environmentSection(
     if (ids.length === 0) return []
     return section('Environments', [
       ...bullets(ids.map((id) => describeEnvironment(environments, id))),
-      'Query them with the DBX tools and always say which environment each piece of data comes from. Do not start the application against them.',
+      'Query them with the DBX tools and always say which environment each piece of data comes from. Do not start the application against them in this session: each test does it later, in one environment.',
       ...(session.stage === 'design'
-        ? ['For each task that depends on data, look for a real case in every environment and declare it in the data of the task. Declare an environment without one too, with found false and what would have to be created.']
+        ? ['For each task that depends on data, look for a real case in every environment and declare it in the data of the task. Declare an environment without one too, with found false and what would have to be created.', 'Do not write in the tasks that the application cannot be started against an environment: that is only for this session.']
         : []),
     ])
   }
   const { environmentId } = session
   if (!isTrial(session) || environmentId === undefined) return []
   const found = task?.data?.find((entry) => entry.environmentId === environmentId)
+  const hasVariables = Boolean(environments.find((environment) => environment.id === environmentId)?.variablesFile)
   return section('Environment of this test', [
     describeEnvironment(environments, environmentId),
     'The DBX tools only show this one. The code is your own copy: do not modify it.',
-    'If there is no case to try with, create one using the application itself (its screens or its API), not by writing to the database. If you cannot, report not-tried with the reason. Do not look for one in another environment.',
+    `Start the application against this environment${hasVariables ? ', with the variables this session already has' : ''}, and stop it when you finish. This test is meant for that, even if the task says not to: that limit was for the design and the implementation. Do not test against a copy of the database.`,
+    'If there is no case to try with, create one in this environment using the application itself (its screens or its API), not by writing to the database. If you cannot, report not-tried with the reason. Do not look for one in another environment.',
     'Finish with test_submit.',
     ...(found ? [`What the design found here: ${dataText(found)}`] : []),
   ])

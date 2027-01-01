@@ -23,6 +23,8 @@ export interface EnvironmentLaunch {
   }
   /** Added to the environment of the agent terminal. */
   variables: Record<string, string>
+  /** What the agent has to know to query several databases; absent with one. */
+  instructions?: string
 }
 
 export interface EnvironmentLaunchOptions {
@@ -103,6 +105,19 @@ export function createNoDaemonCheck(help: () => Promise<string> = codexHelp): ()
 
 const codexSupportsNoDaemon = createNoDaemonCheck()
 
+/** DBX 0.4 limits a session to several connections but only finds the first one by name, so it gets every id. */
+function queryInstructions(environments: readonly Environment[]): string | undefined {
+  if (new Set(environments.map(({ connectionId }) => connectionId)).size < 2) return undefined
+  return [
+    'This session can query these databases with the DBX tools:',
+    ...environments.map(({ name, connectionName, connectionId }) => (
+      `- ${name}: connection_id ${connectionId} (DBX connection ${connectionName})`
+    )),
+    'Always pass connection_id, never connection_name: DBX rejects some of them by name.',
+    'Say which database each piece of data comes from.',
+  ].join('\n')
+}
+
 /** Null without environments. Throws when the session must not start. */
 export async function buildEnvironmentLaunch(
   provider: AgentProvider,
@@ -122,6 +137,7 @@ export async function buildEnvironmentLaunch(
   const variables = chosen.length === 1 && chosen[0].variablesFile
     ? await environmentVariables(chosen[0], request.requireVariables === true)
     : {}
+  const instructions = queryInstructions(chosen)
   const noDaemon = provider === 'codex' && await (options.supportsNoDaemon ?? codexSupportsNoDaemon)()
 
   return {
@@ -134,5 +150,6 @@ export async function buildEnvironmentLaunch(
       ...(noDaemon ? { noDaemon: true } : {}),
     },
     variables,
+    ...(instructions ? { instructions } : {}),
   }
 }

@@ -56,7 +56,22 @@ test('limits DBX to the connections of the chosen environments', async (t) => {
     },
     // Variables only travel with a single environment.
     variables: {},
+    instructions: [
+      'This session can query these databases with the DBX tools:',
+      '- Client Número 1: connection_id conn-1 (DBX connection one)',
+      '- two: connection_id conn-2 (DBX connection one)',
+      'Always pass connection_id, never connection_name: DBX rejects some of them by name.',
+      'Say which database each piece of data comes from.',
+    ].join('\n'),
   })
+})
+
+test('gives no instructions for a single database', async () => {
+  const launch = await buildEnvironmentLaunch('claude', { ids: ['env-1', 'env-2'] }, {
+    environments: [environment(), environment({ id: 'env-2', name: 'two' })],
+    findServer,
+  })
+  assert.equal(launch?.instructions, undefined)
 })
 
 test('Codex keeps the variables of its own DBX definition off the command line and avoids the daemon', async () => {

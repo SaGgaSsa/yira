@@ -546,9 +546,19 @@ async function buildYiraArgs(
   provider: AgentProvider,
   bot: AgentsViewLaunchSpec['bot'],
   target: TerminalSessionTarget,
-  dbx?: EnvironmentLaunch['dbx'],
+  environment?: EnvironmentLaunch | null,
 ): Promise<string[]> {
-  const roleFilePath = bot && provider === 'claude' && bot.role.trim() ? await writeBotRoleFile(bot) : undefined
+  const dbx = environment?.dbx
+  let role = bot?.role ?? ''
+  let roleFilePath = bot && provider === 'claude' && role.trim() ? await writeBotRoleFile(bot) : undefined
+  if (environment?.instructions) {
+    role = [role.trim(), environment.instructions].filter(Boolean).join('\n\n')
+    if (provider === 'claude') {
+      roleFilePath = join(YIRA_HOME, 'bots', 'sessions', `${target.tileId}.instructions.md`)
+      await fs.mkdir(dirname(roleFilePath), { recursive: true })
+      await writeFileAtomic(roleFilePath, role)
+    }
+  }
   const mcp = await buildYiraMcpLaunch(provider, bot, target)
   let claudeConfigPath: string | undefined
   if (provider === 'claude' && (mcp || dbx)) {
@@ -560,7 +570,7 @@ async function buildYiraArgs(
   return buildBotLaunchArgs({
     provider,
     model: bot?.model ?? '',
-    role: bot?.role ?? '',
+    role,
     roleFilePath,
     mcp: mcp && { ...mcp, claudeConfigPath },
     dbx: dbx && { ...dbx, claudeConfigPath },
@@ -627,7 +637,7 @@ function prepareAgentsViewLaunch(target: TerminalSessionTarget, spec: AgentsView
     const presetSessionId = spec.provider === 'claude' && !resumeSessionId ? randomUUID() : undefined
     if (presetSessionId) args.push('--session-id', presetSessionId)
     const environment = await prepareEnvironments(spec.provider, spec.environments)
-    args.push(...await buildYiraArgs(spec.provider, spec.bot, runtimeTarget, environment?.dbx))
+    args.push(...await buildYiraArgs(spec.provider, spec.bot, runtimeTarget, environment))
 
     const launch = buildAgentShellCommand({
       shellProfileId: shellProfile.id,
@@ -789,7 +799,7 @@ async function buildTerminalDaemonSpawn(
     if (!environmentIds) throw new Error('Invalid agent environments')
     environment = await prepareEnvironments(agentLaunch.provider, { ids: environmentIds })
     if (environment) Object.assign(spawnEnv, environment.variables)
-    const yiraArgs = await buildYiraArgs(agentLaunch.provider, tileBot ?? undefined, runtimeTarget, environment?.dbx)
+    const yiraArgs = await buildYiraArgs(agentLaunch.provider, tileBot ?? undefined, runtimeTarget, environment)
     launchedAgentSessionIds.add(agentLaunch.sessionId)
     agentShellCommand = buildAgentShellCommand({
       shellProfileId: agentShellProfile!.id,

@@ -667,6 +667,21 @@ async function getCommonGitDirectory(worktreePath: string, executor: GitCommandE
   return isAbsolute(commonDirectory) ? commonDirectory : resolve(worktreePath, commonDirectory)
 }
 
+/** Deletes an empty folder, waiting a few seconds for the process that holds it. */
+async function rmdirWhenReleased(path: string): Promise<void> {
+  for (let attempt = 0; attempt < 15; attempt++) {
+    try {
+      await fs.rmdir(path)
+      return
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+      if (code === 'ENOENT') return
+      if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') return
+      await new Promise((resolveWait) => setTimeout(resolveWait, 200))
+    }
+  }
+}
+
 /** Remove only an unchanged worktree; user changes and commits keep it in place. */
 export async function removeAgentWorktreeIfClean(
   input: AgentWorktreeCleanupInput,
@@ -693,7 +708,15 @@ export async function removeAgentWorktreeIfClean(
   if (commitCount > 0) return 'kept'
 
   const commonDirectory = await getCommonGitDirectory(worktreePath, executor)
-  await executor('git', ['--git-dir', commonDirectory, 'worktree', 'remove', '--', worktreePath])
+  try {
+    await executor('git', ['--git-dir', commonDirectory, 'worktree', 'remove', '--', worktreePath])
+  } catch (error) {
+    // On Windows a process that is still closing can hold the folder. By then Git has deleted
+    // the files and forgotten the worktree, so only the empty folder and the branch are left.
+    const registered = await fs.access(join(worktreePath, '.git')).then(() => true, () => false)
+    if (registered) throw error
+    await rmdirWhenReleased(worktreePath)
+  }
   await executor('git', ['--git-dir', commonDirectory, 'branch', '-D', '--', input.branch])
   worktreeRepositories.delete(worktreePath)
   return 'removed'
