@@ -1854,8 +1854,6 @@ function environmentOf(id: string, workspaceId: string) {
   return {
     id,
     name: id,
-    connectionId: `${id}-connection`,
-    connectionName: id,
     workspaceIds: [workspaceId],
     variablesFile: '',
     variablesMode: 'compose' as const,

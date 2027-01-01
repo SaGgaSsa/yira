@@ -1047,13 +1047,13 @@ test('offers the same choice among the decisions of a work', async () => {
 })
 
 const environment = (id: string, workspaceIds: string[]): Environment => ({
-  id, name: id, connectionId: id, connectionName: `${id}-local`, workspaceIds, variablesFile: '', variablesMode: 'compose',
+  id, name: id, workspaceIds, variablesFile: '', variablesMode: 'compose',
 })
 const clients = [environment('client-a', ['legacy']), environment('client-b', ['legacy']), environment('client-c', ['legacy', 'web'])]
 
-function useEnvironments(t: TestContext, environments: Environment[] = clients): void {
-  useSettingsStore.setState({ environments })
-  t.after(() => { useSettingsStore.setState({ environments: [] }) })
+function useEnvironments(t: TestContext, environments: Environment[] = clients, dbxEnabled = true): void {
+  useSettingsStore.setState({ environments, dbx: { enabled: dbxEnabled } })
+  t.after(() => { useSettingsStore.setState({ environments: [], dbx: { enabled: false } }) })
 }
 
 const testing: WorkTask = {
@@ -1092,9 +1092,9 @@ test('creates a work with the environments of its workspaces and drops the ones 
   await clickButton('Choose workspaces')
   await clickOption('legacy')
   await clickButton('Choose environments')
-  assert.ok(options().some((option) => option.textContent === 'client-a (DBX: client-a-local)'))
+  assert.ok(options().some((option) => option.textContent === 'client-a'))
   assert.ok(!options().some((option) => option.textContent?.startsWith('client-w')))
-  await clickOption('client-a (DBX: client-a-local)')
+  await clickOption('client-a')
 
   await typeIn(inputs()[0], 'Signup')
   await typeIn(textareas()[0], 'Sign up')
@@ -1111,6 +1111,31 @@ test('creates a work with the environments of its workspaces and drops the ones 
   await clickButton('Save')
   assert.deepEqual((other.calls.at(-1)?.[2] as { environmentIds: string[] }).environmentIds, [])
   await edit.unmount()
+})
+
+test('with DBX off does not offer environments for a work, and keeps the saved ones', async (t) => {
+  useEnvironments(t, clients, false)
+  const editing = fakeApi({ ...snapshot, works: [{ ...work, phase: 'define', environmentIds: ['client-a'] }] })
+  const edit = await mount(editing.api, { initialWorkId: 'w' })
+  assert.doesNotMatch(edit.text(), /Environments/)
+  await clickButton('Save')
+  assert.equal('environmentIds' in (editing.calls.at(-1)?.[2] as object), false)
+  await edit.unmount()
+
+  const progress = await mount(fakeApi(withEnvironments({ data: undefined })).api, { initialWorkId: 'w' })
+  assert.doesNotMatch(progress.text(), /Sessions already open keep theirs\./)
+  await progress.unmount()
+
+  const design: Work = {
+    ...work, flow: 'full', phase: 'design', environmentIds: ['client-a'],
+    design: {
+      status: 'submitted', summary: 'Summary', contract: '', missingWorkspaces: [],
+      tasks: [{ number: 1, workspaceId: 'legacy', title: 'Rules', description: '', criteria: [], dependsOn: [] }],
+    },
+  }
+  const review = await mount(fakeApi({ ...EMPTY_WORK_SNAPSHOT, works: [design] }).api, { initialWorkId: 'w' })
+  assert.doesNotMatch(review.text(), /Not reported/)
+  await review.unmount()
 })
 
 test('changes the environments of a work in progress', async (t) => {

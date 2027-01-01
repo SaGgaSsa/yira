@@ -231,7 +231,6 @@ const translationCopy: Record<string, string> = {
   'environments.none': 'No environment',
   'environments.noneOption': 'None',
   'environments.noneOptionHint': 'Your own DBX setup',
-  'environments.connectionMeta': 'DBX: {{connection}}',
   'environments.sessionNone': 'The session sees your own DBX setup.',
   'environments.sessionQuery': 'One session that can query {{names}}.',
   'environments.sessionQueryFile': 'It uses the variables file of {{names}}.',
@@ -370,6 +369,7 @@ interface DialogOptions {
   agents?: UserSettings['agents']
   bots?: BotDefinition[]
   environments?: Environment[]
+  dbxEnabled?: boolean
   capabilities?: (workspaceId: string) => Promise<AgentSessionCapabilities>
   worktrees?: (workspaceId: string) => Promise<AgentWorktreeOption[]>
   focusRequestId?: number
@@ -400,6 +400,7 @@ function renderDialog(options: DialogOptions = {}): {
     agents: options.agents ?? enabledAgents,
     bots: options.bots,
     environments: options.environments,
+    dbxEnabled: options.dbxEnabled ?? true,
     focusRequestId: options.focusRequestId ?? 1,
     onClose: () => { closeCount += 1 },
     onCreated: () => { createdCount += 1 },
@@ -1616,8 +1617,6 @@ function environment(id: string, options: Partial<Environment> = {}): Environmen
   return {
     id,
     name: id,
-    connectionId: `db-${id}`,
-    connectionName: `${id}-local`,
     workspaceIds: ['workspace-a'],
     variablesFile: '',
     variablesMode: 'compose',
@@ -1663,6 +1662,24 @@ test('hides the environments picker when the workspace has none', async () => {
     await submitDialog(container)
     assert.equal('environmentIds' in payloads[0], false)
     assert.equal(storage.size, 0)
+  } finally {
+    root.unmount()
+  }
+})
+
+test('with DBX off offers no environments and keeps the remembered ones', async () => {
+  storage.clear()
+  const remembered = JSON.stringify({ 'workspace-a': ['client-a'] })
+  storage.set('yira.agentSessionEnvironments', remembered)
+  const { container, root } = renderDialog({ environments: [environment('client-a')], dbxEnabled: false })
+
+  try {
+    await settle()
+    assert.equal(findEnvironmentTrigger(container), null)
+    assert.equal(container.textContent.includes('The session sees your own DBX setup.'), false)
+    await submitDialog(container)
+    assert.equal('environmentIds' in payloads[0], false)
+    assert.equal(storage.get('yira.agentSessionEnvironments'), remembered)
   } finally {
     root.unmount()
   }

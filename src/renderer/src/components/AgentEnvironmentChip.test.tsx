@@ -45,8 +45,6 @@ function environment(id: string, workspaceIds = ['one']): Environment {
   return {
     id,
     name: id,
-    connectionId: `db-${id}`,
-    connectionName: `${id}-local`,
     workspaceIds,
     variablesFile: '',
     variablesMode: 'compose',
@@ -82,14 +80,15 @@ const registry = {
   pruneWorkspace: async () => {},
 }
 
-function Harness({ tileFromStore, tile, sessions, offered }: {
+function Harness({ tileFromStore, tile, sessions, offered, dbxEnabled }: {
   tileFromStore: boolean
   tile: TileState
   sessions: AgentActiveSession[]
   offered: Environment[]
+  dbxEnabled: boolean
 }): React.ReactElement {
   const stored = useCanvasStore((state) => state.tiles[0])
-  const tileEnvironments = useAgentTileEnvironments({ workspaceId: 'one', sessions, environments: offered, registry })
+  const tileEnvironments = useAgentTileEnvironments({ workspaceId: 'one', sessions, environments: offered, dbxEnabled, registry })
   const value = useMemo(() => ({
     getPinState: () => null,
     pinSessionTile: () => {},
@@ -112,6 +111,7 @@ async function render(options: {
   sessions?: AgentActiveSession[]
   offered?: Environment[]
   tileFromStore?: boolean
+  dbxEnabled?: boolean
 } = {}): Promise<void> {
   const tile = options.tile ?? temporaryTile
   useCanvasStore.setState({ tiles: [tile], activeWorkspaceId: 'one' })
@@ -123,6 +123,7 @@ async function render(options: {
       tileFromStore={options.tileFromStore ?? false}
       sessions={options.sessions ?? [session()]}
       offered={options.offered ?? environments}
+      dbxEnabled={options.dbxEnabled ?? true}
     />,
   )
   await flushReact()
@@ -186,6 +187,21 @@ test('shows only an icon without a choice, and nothing when the workspace offers
     offered: [environment('elsewhere', ['other'])],
   })
   assert.equal(chip(), null)
+})
+
+test('with DBX off offers nothing, and only shows what a tile already has', async () => {
+  await render({ sessions: [session({ environmentIds: undefined })], dbxEnabled: false })
+  assert.equal(chip(), null)
+  root?.unmount()
+  container.parentNode.removeChild(container)
+
+  await render({ dbxEnabled: false })
+  assert.equal(chip().textContent, 'client-a')
+  await click(chip())
+  assert.deepEqual(
+    elements('div').filter((div) => div.getAttribute('role') === 'option').map((div) => div.textContent),
+    ['NoneYour own DBX setup'],
+  )
 })
 
 test('restarts only after the button, with the marked environments', async () => {

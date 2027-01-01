@@ -185,6 +185,7 @@ function AppContent(): React.ReactElement {
   const initializeUpdates = useUpdateStore((s) => s.initialize)
   const agentSettings = useSettingsStore((s) => s.agents)
   const environments = useSettingsStore((s) => s.environments)
+  const dbxEnabled = useSettingsStore((s) => s.dbx.enabled)
   const enabledAgentProviders = useMemo(() => getEnabledAgentProviders(agentSettings), [agentSettings])
   const shortcuts = useSettingsStore((s) => s.shortcuts)
   const newAgentSessionShortcut = useSettingsStore((s) => s.shortcuts.newAgentSession)
@@ -1597,6 +1598,7 @@ function AppContent(): React.ReactElement {
     workspaceId: activeWorkspaceId,
     sessions: liveAgentSessions,
     environments,
+    dbxEnabled,
     registry,
   })
   const tileContextActions = useMemo(
@@ -2243,6 +2245,7 @@ function AppContent(): React.ReactElement {
             agents={agentSettings}
             bots={bots}
             environments={environments}
+            dbxEnabled={dbxEnabled}
             focusRequestId={agentsView.sessionDialogFocusRequestId}
             onClose={agentsView.closeSessionDialog}
             onCreated={handleAgentSessionCreated}

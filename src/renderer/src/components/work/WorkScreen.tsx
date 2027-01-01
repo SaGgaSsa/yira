@@ -53,6 +53,7 @@ export function WorkScreen({
   const [workId, setWorkId] = useState('')
   const [stage, setStage] = useState<WorkStage | ''>('')
   const environments = useSettingsStore((state) => state.environments)
+  const dbxEnabled = useSettingsStore((state) => state.dbx.enabled)
 
   useEffect(() => {
     if (initialWorkId) setRoute({ name: 'work', workId: initialWorkId })
@@ -70,6 +71,7 @@ export function WorkScreen({
     sessions,
     providers,
     environments,
+    dbxEnabled,
     defaults,
     run,
     onOpenSession,

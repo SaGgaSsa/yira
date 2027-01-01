@@ -92,6 +92,7 @@ export function normalizeUserSettings(raw: RawUserSettings = {}): UserSettings {
       defaultProvider: work?.defaultProvider === 'claude' || work?.defaultProvider === 'codex' ? work.defaultProvider : null,
       worktree: work?.worktree === true,
     },
+    dbx: { enabled: raw.dbx?.enabled === true },
     environments: normalizeEnvironments(raw.environments),
     agents: {
       claude: { enabled: raw.agents?.claude?.enabled !== false },

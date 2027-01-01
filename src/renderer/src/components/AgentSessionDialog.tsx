@@ -58,6 +58,8 @@ export interface AgentSessionDialogProps {
   bots?: BotDefinition[]
   /** Environments of the settings; each one only shows in its workspaces. */
   environments?: Environment[]
+  /** Without DBX there are no databases to query, so no environments are offered. */
+  dbxEnabled?: boolean
   focusRequestId: number
   onClose: () => void
   onCreated: (result: AgentSessionCreateResult) => void
@@ -158,6 +160,7 @@ export function AgentSessionDialog({
   agents,
   bots = [],
   environments = [],
+  dbxEnabled = false,
   focusRequestId,
   onClose,
   onCreated,
@@ -201,7 +204,7 @@ export function AgentSessionDialog({
     ))
     : []
   const selectedBot = availableBots.find((bot) => bot.id === selectedBotId) ?? null
-  const availableEnvironments = selectedWorkspace
+  const availableEnvironments = dbxEnabled && selectedWorkspace
     ? environmentsForWorkspaces(environments, [selectedWorkspace.workspace.id])
     : []
   const selectedEnvironments = availableEnvironments.filter((environment) => environmentIds.includes(environment.id))

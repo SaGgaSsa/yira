@@ -19,7 +19,7 @@ import {
   countRunningTerminalSessions,
   writeAgentSessionInput,
 } from './ipc/terminal'
-import { getEnabledAgentProviders, getEnabledAgentUsageSources, getEnvironments, getWorktreesDirectory, loadStoredUserSettings, registerSettingsIPC } from './ipc/settings'
+import { getEnabledAgentProviders, getEnabledAgentUsageSources, getEnvironments, getWorktreesDirectory, isDbxEnabled, loadStoredUserSettings, registerSettingsIPC } from './ipc/settings'
 import { registerNotesIPC } from './ipc/notes'
 import { registerEnvironmentsIPC } from './ipc/environments'
 import { registerFilesIPC } from './ipc/files'
@@ -131,7 +131,7 @@ function registerWork(): void {
   try {
     const store = createWorkStore({ databasePath: join(YIRA_HOME, 'work.db') })
     workStore = store
-    botBridge.setSessionTools([createWorkToolProvider({ store, getWorkspaces: getWorkspaceSummaries, getEnvironments })])
+    botBridge.setSessionTools([createWorkToolProvider({ store, getWorkspaces: getWorkspaceSummaries, getEnvironments, isDbxEnabled })])
     const delivery = new WorkDelivery({
       store,
       registry: agentSessionRegistry,

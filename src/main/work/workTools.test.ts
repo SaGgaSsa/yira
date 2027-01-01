@@ -25,7 +25,7 @@ const workspaces = [
 
 const environments: Environment[] = [['env-a', 'Client A'], ['env-b', 'Client B'], ['env-c', 'Client C']]
   .map(([id, name]) => ({
-    id: id!, name: name!, connectionId: `db-${id}`, connectionName: `${name} db`, workspaceIds: ['ws-api'],
+    id: id!, name: name!, workspaceIds: ['ws-api'],
     variablesFile: '', variablesMode: 'compose',
   }))
 
@@ -96,7 +96,7 @@ function snapshot(design: Partial<Work['design']> = {}): WorkSnapshot {
   }
 }
 
-function setup(current: WorkSession | null, data: WorkSnapshot = snapshot()) {
+function setup(current: WorkSession | null, data: WorkSnapshot = snapshot(), dbxEnabled = true) {
   const calls: Array<{ method: string; args: unknown[] }> = []
   const messages = [
     { id: 'm1', workspaceId: 'ws-api', tileId: 'tile-1', workId: 'work-1', text: 'P1: yes', createdAt: at },
@@ -121,6 +121,7 @@ function setup(current: WorkSession | null, data: WorkSnapshot = snapshot()) {
   }
   const provider = createWorkToolProvider({
     store, getWorkspaces: async () => workspaces, getEnvironments: () => environments,
+    isDbxEnabled: () => dbxEnabled,
   })
   return { provider, calls, messages, call: (name: string, args: Record<string, unknown> = {}) => provider.call(name, args, scope) }
 }
@@ -667,6 +668,8 @@ test('asks for design data only with environments, and for a result only from a 
   )
   assert.equal(dataSchema(snapshot()), undefined)
   assert.equal(dataSchema(withEnvironments()).items.additionalProperties, false)
+  const withoutDbx = setup(session('design'), withEnvironments(), false).provider.definitions(scope)
+  assert.equal(JSON.stringify(withoutDbx).includes('What each environment has'), false)
 
   assert.ok(toolOf(trial(), withEnvironments(), 'test_submit'))
   assert.equal(names(session('test', 'CLI-2')).includes('test_submit'), false)
@@ -681,9 +684,9 @@ test('asks for design data only with environments, and for a result only from a 
 
 test('work_context gives design and implementation every environment of the work', () => {
   const context = (current: WorkSession, data = withEnvironments()) => (
-    formatWorkContext(data, current, workspaces, environments)
+    formatWorkContext(data, current, workspaces, environments, true)
   )
-  const listed = '## Environments\n- Client A: DBX connection "Client A db"\n- Client B: DBX connection "Client B db"\nQuery them'
+  const listed = '## Environments\n- Client A\n- Client B\nEach one is the DBX connection with that name. Query them'
 
   const designing = context(session('design'))
   assert.ok(designing.includes(listed))
@@ -709,9 +712,9 @@ test('work_context gives design and implementation every environment of the work
 
 test('work_context gives a test only its environment, also one that is not of the work', () => {
   const data = withEnvironments()
-  const own = formatWorkContext(data, trial('env-b'), workspaces, environments)
+  const own = formatWorkContext(data, trial('env-b'), workspaces, environments, true)
   for (const expected of [
-    '## Environment of this test\nClient B: DBX connection "Client B db"', 'do not modify it', 'not-tried', 'test_submit',
+    '## Environment of this test\nClient B\nIts database is the DBX connection', 'do not modify it', 'not-tried', 'test_submit',
     'What the design found here: No case. Create one with two addresses',
   ]) {
     assert.ok(own.includes(expected), expected)
@@ -719,8 +722,12 @@ test('work_context gives a test only its environment, also one that is not of th
   assert.equal(own.includes('Client A'), false)
   assert.equal(own.includes('## Environments'), false)
 
-  const other = formatWorkContext(data, trial('env-c'), workspaces, environments)
-  assert.ok(other.includes('Client C: DBX connection'))
+  const withoutDbx = formatWorkContext(data, trial('env-b'), workspaces, environments)
+  assert.ok(withoutDbx.includes('## Environment of this test\nClient B\nThe code is your own copy'))
+  assert.equal(formatWorkContext(data, session('design'), workspaces, environments).includes('## Environments'), false)
+
+  const other = formatWorkContext(data, trial('env-c'), workspaces, environments, true)
+  assert.ok(other.includes('Client C\nIts database'))
   assert.equal(other.includes('What the design found'), false)
   assert.ok(formatWorkContext(data, trial('env-gone'), workspaces).includes('env-gone: this environment no longer exists.'))
 })

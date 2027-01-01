@@ -41,7 +41,6 @@ export const workTexts = {
     title: 'Environments',
     choose: 'Choose environments',
     hint: 'Design and implementation can query the ones you choose. For tests you choose again.',
-    option: '{{environment}} (DBX: {{connection}})',
     remove: 'Remove {{environment}}',
     removed: 'Removed environment',
     limit: 'You can choose up to {{max}}.',

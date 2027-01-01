@@ -61,6 +61,8 @@ interface UseAgentTileEnvironmentsOptions {
   /** Every live agent session. */
   sessions: readonly AgentActiveSession[]
   environments: readonly Environment[]
+  /** Without DBX no tile is offered environments; the ones it has still show. */
+  dbxEnabled: boolean
   registry: TerminalRuntimeCleanupRegistry
 }
 
@@ -69,6 +71,7 @@ export function useAgentTileEnvironments({
   workspaceId,
   sessions,
   environments,
+  dbxEnabled,
   registry,
 }: UseAgentTileEnvironmentsOptions): AgentTileEnvironments {
   const { t } = useTranslation()
@@ -76,8 +79,8 @@ export function useAgentTileEnvironments({
   const [applying, setApplying] = useState<ReadonlySet<string>>(() => new Set())
   const applyingRef = useRef(new Set<string>())
   const offered = useMemo(
-    () => environmentsForWorkspaces(environments, [workspaceId]),
-    [environments, workspaceId],
+    () => dbxEnabled ? environmentsForWorkspaces(environments, [workspaceId]) : [],
+    [dbxEnabled, environments, workspaceId],
   )
 
   const getState = useCallback<AgentTileEnvironments['getState']>((tile) => {

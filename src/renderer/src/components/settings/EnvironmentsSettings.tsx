@@ -1,81 +1,59 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
-  composeProjectName,
   ENVIRONMENT_LIMITS,
-  isEnvironmentId,
+  findEnvironmentConnection,
   normalizeEnvironments,
   sameEnvironmentName,
 } from '@shared/environments'
 import type {
   DbxConnection,
-  DbxConnectionsResult,
+  DbxConnectionMatch,
   Environment,
   EnvironmentVariablesMode,
 } from '@shared/environments'
 import type { WorkspaceMetadata } from '@shared/types'
 import { leaveUnsavedChanges, useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { requestConfirm } from '../AppDialogHost'
-import { MultiSelectMenu, SelectMenu } from '../SelectMenu'
+import { MultiSelectMenu } from '../SelectMenu'
 import { SegmentedControl, SettingsGroup, settingsButtonClass, settingsFieldClass } from './controls'
+import { DbxSettings, useDbxConnections } from './DbxSettings'
+import { EnvironmentVariables } from './EnvironmentVariables'
 
 interface EnvironmentsSettingsProps {
   value: Environment[]
   onChange: (environments: Environment[]) => void
+  dbxEnabled: boolean
+  onDbxEnabledChange: (enabled: boolean) => void
 }
 
 /** The id of the environment in the form, `new` to add one, or null when the form is closed. */
 type Editing = string | null
 
 const NEW = 'new'
+const connectionWarnings = {
+  missing: 'environments.connectionMissing',
+  repeated: 'environments.connectionRepeated',
+} as const
 const focusClass = 'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 const primaryButtonClass = `inline-flex shrink-0 items-center rounded-full bg-accent px-3.5 py-1.5 text-sm text-(--accent-text) transition-colors hover:bg-(--accent-hover) ${focusClass}`
 const deleteButtonClass = `inline-flex shrink-0 items-center rounded-full border border-danger/40 px-3.5 py-1.5 text-sm text-danger transition-colors hover:bg-danger/10 ${focusClass}`
 const labelClass = 'text-sm text-text-display'
 const hintClass = 'text-xs leading-5 text-text-secondary'
 
-function useDbxConnections(): {
-  result: DbxConnectionsResult | null
-  loading: boolean
-  load: () => void
-} {
-  const [state, setState] = useState<{ result: DbxConnectionsResult | null; loading: boolean }>({
-    result: null,
-    loading: true,
-  })
-  const requestRef = useRef(0)
-
-  // The previous result stays while loading, so the warnings of the list do not blink.
-  const load = useCallback((): void => {
-    const request = ++requestRef.current
-    setState((current) => ({ ...current, loading: true }))
-    void window.electron.environments.listConnections()
-      .catch((error: unknown): DbxConnectionsResult => ({
-        status: 'error',
-        message: error instanceof Error ? error.message : String(error),
-      }))
-      .then((result) => {
-        if (request === requestRef.current) setState({ result, loading: false })
-      })
-  }, [])
-
-  useEffect(() => {
-    load()
-    return () => {
-      requestRef.current += 1
-    }
-  }, [load])
-
-  return { ...state, load }
-}
-
-export function EnvironmentsSettings({ value, onChange }: EnvironmentsSettingsProps): React.ReactElement {
+export function EnvironmentsSettings({
+  value,
+  onChange,
+  dbxEnabled,
+  onDbxEnabledChange,
+}: EnvironmentsSettingsProps): React.ReactElement {
   const { t } = useTranslation()
   const [editing, setEditing] = useState<Editing>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceMetadata[] | null>(null)
   const [missingFiles, setMissingFiles] = useState<string[]>([])
-  const connections = useDbxConnections()
+  const connections = useDbxConnections(dbxEnabled)
+  const listed = connections.result?.status === 'ok' ? connections.result.connections : null
 
   useEffect(() => {
     let active = true
@@ -146,7 +124,8 @@ export function EnvironmentsSettings({ value, onChange }: EnvironmentsSettingsPr
       environment={environment}
       others={value.filter((other) => other.id !== environment?.id)}
       workspaces={workspaces}
-      connections={connections}
+      dbxEnabled={dbxEnabled}
+      connections={listed}
       onSave={save}
       onCancel={() => setEditing(null)}
       onDelete={environment ? () => { void remove(environment) } : undefined}
@@ -155,6 +134,7 @@ export function EnvironmentsSettings({ value, onChange }: EnvironmentsSettingsPr
 
   return (
     <div className="space-y-6">
+      <DbxSettings enabled={dbxEnabled} connections={connections} onEnabledChange={onDbxEnabledChange} />
       <SettingsGroup description={t('environments.description')}>
         {value.length === 0 && editing !== NEW && (
           <p className="px-4 py-3 text-sm text-text-secondary">{t('environments.empty')}</p>
@@ -167,7 +147,7 @@ export function EnvironmentsSettings({ value, onChange }: EnvironmentsSettingsPr
                 key={environment.id}
                 environment={environment}
                 workspaces={workspaces}
-                connections={connections.result?.status === 'ok' ? connections.result.connections : null}
+                connections={listed}
                 fileMissing={missingFiles.includes(environment.variablesFile)}
                 onEdit={() => open(environment.id)}
               />
@@ -190,20 +170,19 @@ export function EnvironmentsSettings({ value, onChange }: EnvironmentsSettingsPr
 function EnvironmentRow({ environment, workspaces, connections, fileMissing, onEdit }: {
   environment: Environment
   workspaces: WorkspaceMetadata[] | null
-  /** Null while the connections of DBX are not known. */
+  /** Null with DBX off or while its connections are not known. */
   connections: DbxConnection[] | null
   fileMissing: boolean
   onEdit: () => void
 }): React.ReactElement {
   const { t } = useTranslation()
-  const connection = connections?.find((entry) => entry.id === environment.connectionId)
-  const connectionName = connection?.name ?? environment.connectionName
+  const match = connections ? findEnvironmentConnection(environment.name, connections) : null
   const names = (workspaces ?? [])
     .filter((workspace) => environment.workspaceIds.includes(workspace.id))
     .map((workspace) => workspace.name)
   const warnings = [
     ...(fileMissing ? [t('environments.fileMissing')] : []),
-    ...(connections && !connection ? [t('environments.connectionGone')] : []),
+    ...(match && match.status !== 'ok' ? [t(connectionWarnings[match.status], { name: environment.name })] : []),
     ...(workspaces && names.length === 0 ? [t('environments.noWorkspaces')] : []),
   ]
 
@@ -211,11 +190,9 @@ function EnvironmentRow({ environment, workspaces, connections, fileMissing, onE
     <div className="flex items-center justify-between gap-4 px-4 py-3">
       <div className="min-w-0">
         <div className="truncate text-sm font-semibold text-text-display">{environment.name}</div>
-        <div className={hintClass}>
-          {names.length > 0
-            ? t('environments.summary', { connection: connectionName, workspaces: names.join(', ') })
-            : t('environments.summaryNoWorkspaces', { connection: connectionName })}
-        </div>
+        {names.length > 0 && (
+          <div className={hintClass}>{t('environments.summary', { workspaces: names.join(', ') })}</div>
+        )}
         {environment.variablesFile && (
           <div className={`break-all font-mono ${hintClass}`}>{environment.variablesFile}</div>
         )}
@@ -237,8 +214,6 @@ function EnvironmentRow({ environment, workspaces, connections, fileMissing, onE
 
 interface FormValues {
   name: string
-  connectionId: string
-  connectionName: string
   workspaceIds: string[]
   variablesFile: string
   variablesMode: EnvironmentVariablesMode
@@ -247,8 +222,6 @@ interface FormValues {
 function formValues(environment: Environment | null): FormValues {
   return {
     name: environment?.name ?? '',
-    connectionId: environment?.connectionId ?? '',
-    connectionName: environment?.connectionName ?? '',
     workspaceIds: environment?.workspaceIds ?? [],
     variablesFile: environment?.variablesFile ?? '',
     variablesMode: environment?.variablesMode ?? 'compose',
@@ -257,20 +230,15 @@ function formValues(environment: Environment | null): FormValues {
 
 /** Whether saving would keep the value: the settings drop what they cannot use. */
 function keptBySettings(values: Partial<Environment>): Environment | undefined {
-  return normalizeEnvironments([{ id: 'check', name: 'check', connectionId: 'check', ...values }])[0]
+  return normalizeEnvironments([{ id: 'check', name: 'check', ...values }])[0]
 }
 
-function connectionLabel(connection: DbxConnection, connections: DbxConnection[]): string {
-  return connections.some((other) => other.id !== connection.id && other.name === connection.name)
-    ? `${connection.name} (${connection.type}, ${connection.id.slice(0, 8)})`
-    : connection.name
-}
-
-function EnvironmentForm({ environment, others, workspaces, connections, onSave, onCancel, onDelete }: {
+function EnvironmentForm({ environment, others, workspaces, dbxEnabled, connections, onSave, onCancel, onDelete }: {
   environment: Environment | null
   others: Environment[]
   workspaces: WorkspaceMetadata[] | null
-  connections: ReturnType<typeof useDbxConnections>
+  dbxEnabled: boolean
+  connections: DbxConnection[] | null
   onSave: (environment: Environment) => void
   onCancel: () => void
   onDelete?: () => void
@@ -292,31 +260,23 @@ function EnvironmentForm({ environment, others, workspaces, connections, onSave,
       : others.some((other) => sameEnvironmentName(other.name, name))
         ? t('environments.nameTaken')
         : !keptBySettings({ name }) ? t('environments.nameInvalid') : null
-  const connectionError = submitted && !values.connectionId ? t('environments.connectionRequired') : null
   const pathError = submitted && path && !keptBySettings({ variablesFile: path })?.variablesFile
     ? t('environments.fileNotAbsolute')
     : null
 
-  const result = connections.result
-  const listed = result?.status === 'ok'
-    ? result.connections.filter((connection) => isEnvironmentId(connection.id))
-    : []
-  const connectionGone = !connections.loading && result?.status === 'ok' && values.connectionId !== ''
-    && !listed.some((connection) => connection.id === values.connectionId)
+  const readablePath = path ? keptBySettings({ variablesFile: path })?.variablesFile ?? '' : ''
+  const match: DbxConnectionMatch | null = name && connections ? findEnvironmentConnection(name, connections) : null
 
   const workspaceName = (id: string): string | undefined => workspaces?.find((workspace) => workspace.id === id)?.name
   const shownWorkspaceIds = values.workspaceIds.filter((id) => workspaceName(id) !== undefined)
 
   const submit = (): void => {
     setSubmitted(true)
-    if (!name || !values.connectionId || name.length > ENVIRONMENT_LIMITS.name) return
+    if (!name || name.length > ENVIRONMENT_LIMITS.name) return
     if (others.some((other) => sameEnvironmentName(other.name, name))) return
     const candidate: Environment = {
       id: environment?.id ?? crypto.randomUUID(),
       name,
-      connectionId: values.connectionId,
-      connectionName: listed.find((connection) => connection.id === values.connectionId)?.name
-        ?? values.connectionName,
       workspaceIds: values.workspaceIds,
       variablesFile: path,
       variablesMode: values.variablesMode,
@@ -345,62 +305,34 @@ function EnvironmentForm({ environment, others, workspaces, connections, onSave,
         {t(environment ? 'environments.editTitle' : 'environments.newTitle')}
       </h2>
 
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
-          <label htmlFor={`${ids}-name`} className={labelClass}>{t('environments.name')}</label>
-          <input
-            id={`${ids}-name`}
-            type="text"
-            className={`${settingsFieldClass} w-full`}
-            value={values.name}
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={nameError ? true : undefined}
-            aria-describedby={nameError ? `${ids}-name-error` : undefined}
-            onChange={(event) => update({ name: event.target.value })}
-          />
-          {nameError && <p id={`${ids}-name-error`} role="alert" className="text-xs text-danger">{nameError}</p>}
-        </div>
-
-        <div
-          className="flex min-w-0 flex-1 basis-60 flex-col items-start gap-2"
-          role="group"
-          aria-labelledby={`${ids}-connection`}
-          aria-describedby={connectionError ? `${ids}-connection-error` : undefined}
-        >
-          <div id={`${ids}-connection`} className={labelClass}>{t('environments.connection')}</div>
-          {connections.loading ? (
-            <p role="status" className={hintClass}>{t('environments.connectionsLoading')}</p>
-          ) : result?.status === 'not-found' ? (
-            <p role="status" className="text-xs leading-5 text-warning">{t('environments.connectionsNotFound')}</p>
-          ) : result?.status === 'error' ? (
-            <>
-              <p role="alert" className="text-xs leading-5 text-danger">
-                {t('environments.connectionsError', { message: result.message })}
-              </p>
-              <button type="button" className={settingsButtonClass} onClick={connections.load}>
-                {t('environments.retry')}
-              </button>
-            </>
-          ) : listed.length === 0 ? (
-            <p role="status" className={hintClass}>{t('environments.connectionsEmpty')}</p>
-          ) : (
-            <SelectMenu
-              ariaLabel={t('environments.connection')}
-              value={values.connectionId}
-              placeholder={values.connectionName || t('environments.chooseConnection')}
-              options={listed.map((connection) => ({ value: connection.id, label: connectionLabel(connection, listed) }))}
-              onChange={(connectionId) => update({
-                connectionId,
-                connectionName: listed.find((connection) => connection.id === connectionId)?.name ?? '',
-              })}
-            />
-          )}
-          {connectionGone && <p className="text-xs leading-5 text-warning">{t('environments.connectionGone')}</p>}
-          {connectionError && (
-            <p id={`${ids}-connection-error`} role="alert" className="text-xs text-danger">{connectionError}</p>
-          )}
-        </div>
+      <div className="flex flex-col gap-2">
+        <label htmlFor={`${ids}-name`} className={labelClass}>{t('environments.name')}</label>
+        <input
+          id={`${ids}-name`}
+          type="text"
+          className={`${settingsFieldClass} w-full max-w-sm`}
+          value={values.name}
+          spellCheck={false}
+          autoComplete="off"
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={[
+            nameError ? `${ids}-name-error` : '',
+            dbxEnabled ? `${ids}-name-connection` : '',
+          ].filter(Boolean).join(' ') || undefined}
+          onChange={(event) => update({ name: event.target.value })}
+        />
+        {nameError && <p id={`${ids}-name-error`} role="alert" className="text-xs text-danger">{nameError}</p>}
+        {dbxEnabled && (
+          <p
+            id={`${ids}-name-connection`}
+            role="status"
+            className={`break-words text-xs leading-5 ${match && match.status !== 'ok' ? 'text-warning' : 'text-text-secondary'}`}
+          >
+            {match && (match.status === 'ok'
+              ? t('environments.connectionUsed', { name: match.connection.name })
+              : t(connectionWarnings[match.status], { name }))}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-2" role="group" aria-labelledby={`${ids}-workspaces`}>
@@ -467,13 +399,24 @@ function EnvironmentForm({ environment, others, workspaces, connections, onSave,
             ]}
             onChange={(variablesMode) => update({ variablesMode })}
           />
-          <p className={hintClass}>
-            {values.variablesMode === 'compose'
-              ? t('environments.modeComposeHint', { project: composeProjectName(name) })
-              : t('environments.modeSessionHint')}
-          </p>
+          <dl className={hintClass}>
+            {([['modeCompose', 'modeComposeHint'], ['modeSession', 'modeSessionHint']] as const).map(([mode, hint]) => (
+              <div key={mode}>
+                <dt className="inline text-text-primary">{t(`environments.${mode}`)}: </dt>
+                <dd className="inline">{t(`environments.${hint}`)}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       )}
+
+      <EnvironmentVariables
+        name={name}
+        path={readablePath}
+        mode={values.variablesMode}
+        dbxEnabled={dbxEnabled}
+        connectionId={match?.status === 'ok' ? match.connection.id : null}
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         {onDelete && (

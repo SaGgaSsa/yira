@@ -53,7 +53,7 @@ export function WorkCreateForm({ context, work, initial }: {
     .sort((left, right) => Number(first.has(right.entry.id)) - Number(first.has(left.entry.id)))
   // What left the chosen workspaces stays marked, but is not sent.
   const pending = offered.map(({ entry }) => entry.id).filter((id) => marked.includes(id))
-  const environments = environmentsForWorkspaces(context.environments, workspaceIds)
+  const environments = context.dbxEnabled ? environmentsForWorkspaces(context.environments, workspaceIds) : []
   const chosenEnvironments = environments.filter((environment) => environmentIds.includes(environment.id))
   const criteria = splitLines(criteriaText)
   const blocker = startBlocker({ title, objective, criteria, workspaceIds })
@@ -73,8 +73,8 @@ export function WorkCreateForm({ context, work, initial }: {
       criteria,
       workspaceIds,
       pending,
-      // An empty list is only sent to clear the ones the work had.
-      ...(environments.length > 0 || work?.environmentIds?.length
+      // An empty list is only sent to clear the ones the work had; without DBX they are left as they are.
+      ...(context.dbxEnabled && (environments.length > 0 || work?.environmentIds?.length)
         ? { environmentIds: chosenEnvironments.map(({ id }) => id) }
         : {}),
     }
@@ -193,10 +193,7 @@ export function WorkCreateForm({ context, work, initial }: {
           <div className="flex flex-wrap items-center gap-2">
             <MultiSelectMenu
               values={chosenEnvironments.map(({ id }) => id)}
-              options={environments.map(({ id, name, connectionName }) => ({
-                value: id,
-                label: t('work.environments.option', { environment: name, connection: connectionName }),
-              }))}
+              options={environments.map(({ id, name }) => ({ value: id, label: name }))}
               text={t('work.environments.choose')}
               ariaLabel={t('work.environments.title')}
               onChange={(next) => {

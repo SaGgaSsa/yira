@@ -447,7 +447,14 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
     }
 
     if (activeSection === 'environments') {
-      return <EnvironmentsSettings value={draft.environments} onChange={(environments) => updateDraft({ environments })} />
+      return (
+        <EnvironmentsSettings
+          value={draft.environments}
+          onChange={(environments) => updateDraft({ environments })}
+          dbxEnabled={draft.dbx.enabled}
+          onDbxEnabledChange={(enabled) => updateDraft({ dbx: { enabled } })}
+        />
+      )
     }
 
     if (activeSection === 'work') {

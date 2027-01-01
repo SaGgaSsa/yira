@@ -73,6 +73,10 @@ export function getEnvironments(): Environment[] {
   return currentSettings?.environments ?? []
 }
 
+export function isDbxEnabled(): boolean {
+  return currentSettings?.dbx.enabled === true
+}
+
 function getAgentHookPath(provider: AgentHookProvider): string {
   return join(getAgentHomeDirectory(provider), provider === 'codex' ? 'hooks.json' : 'settings.json')
 }

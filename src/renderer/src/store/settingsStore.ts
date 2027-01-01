@@ -54,6 +54,7 @@ export function createUserSettingsDraft(settings: UserSettings): UserSettings {
       creationAvailability: { ...settings.tiles.creationAvailability },
     },
     work: { ...settings.work },
+    dbx: { ...settings.dbx },
     environments: cloneEnvironments(settings.environments),
     shortcuts: { ...settings.shortcuts },
   }
@@ -97,6 +98,7 @@ function scheduleSave() {
         },
       },
       work: { ...state.work },
+      dbx: { ...state.dbx },
       environments: cloneEnvironments(state.environments),
       shortcuts: { ...state.shortcuts },
     }
@@ -133,6 +135,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       tiles: {
         creationAvailability: { ...normalized.tiles.creationAvailability },
       },
+      dbx: { ...normalized.dbx },
       environments: cloneEnvironments(normalized.environments),
       shortcuts: { ...normalized.shortcuts },
     })
@@ -192,6 +195,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
             },
           },
           work: { ...normalized.work },
+          dbx: { ...normalized.dbx },
           environments: cloneEnvironments(normalized.environments),
           shortcuts: { ...normalized.shortcuts },
           loaded: true,

@@ -144,7 +144,6 @@ export function AgentEnvironmentPicker({
           highlighted={index === activeIndex}
           selected={chosen.includes(environment.id)}
           disabled={isDisabled(environment.id)}
-          meta={t('environments.connectionMeta', { connection: environment.connectionName })}
           onHover={() => setActiveIndex(index)}
           onSelect={() => pick(index)}
         >
