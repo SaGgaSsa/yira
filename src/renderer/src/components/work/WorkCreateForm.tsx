@@ -1,8 +1,10 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENVIRONMENT_LIMITS, environmentsForWorkspaces } from '@shared/environments'
 import { WORK_LIMITS, WORK_STAGES, type Work, type WorkFlow, type WorkStage } from '@shared/work'
+import { usePromptImages } from '@/hooks/usePromptImages'
 import { changedAndLeftOut, filterPending, includeOf, splitLines, startBlocker } from '@/utils/workView'
+import { PromptImageStrip } from '../PromptImageStrip'
 import { MultiSelectMenu } from '../SelectMenu'
 import {
   DiscardWorkButton,
@@ -39,6 +41,18 @@ export function WorkCreateForm({ context, work, initial }: {
   const [environmentIds, setEnvironmentIds] = useState<string[]>(work?.environmentIds ?? [])
   const [flow, setFlow] = useState<WorkFlow>(work?.flow ?? context.defaults.defaultFlow)
   const [saving, setSaving] = useState(false)
+  const objectiveRef = useRef<HTMLTextAreaElement | null>(null)
+  const [imageError, setImageError] = useState<string | null>(null)
+  const objectiveImages = usePromptImages({
+    textareaRef: objectiveRef,
+    text: objective,
+    setText: setObjective,
+    setError: setImageError,
+    initialImages: work?.images,
+    loadPreview: work && ((number) => context.api.readImage(work.id, number)),
+    maxTextLength: WORK_LIMITS.text,
+    skipCitedNumbers: true,
+  })
   const [marked, setMarked] = useState<readonly string[]>(() => work
     ? context.snapshot.includes.filter((include) => include.workId === work.id).map((include) => include.entryId)
     : initial?.pendingIds ?? [])
@@ -67,12 +81,18 @@ export function WorkCreateForm({ context, work, initial }: {
   }
 
   const submit = async (start: boolean) => {
+    const attached = objectiveImages.images.flatMap(({ number, path }) => {
+      // Saving keeps the files in the work's folder: use that path if this form already saved it.
+      const saved = work?.images?.find((image) => image.number === number)?.path ?? path
+      return saved ? [{ number, path: saved }] : []
+    })
     const fields = {
       title: title.trim(),
       objective: objective.trim(),
       criteria,
       workspaceIds,
       pending,
+      ...(attached.length > 0 || work?.images?.length ? { images: attached } : {}),
       // An empty list is only sent to clear the ones the work had; without DBX they are left as they are.
       ...(context.dbxEnabled && (environments.length > 0 || work?.environmentIds?.length)
         ? { environmentIds: chosenEnvironments.map(({ id }) => id) }
@@ -124,7 +144,7 @@ export function WorkCreateForm({ context, work, initial }: {
           <button
             type="button"
             className={workButtonClass.secondary}
-            disabled={saving || !savable}
+            disabled={saving || objectiveImages.isSaving || !savable}
             onClick={() => { void submit(false) }}
           >
             {t('work.save')}
@@ -132,7 +152,7 @@ export function WorkCreateForm({ context, work, initial }: {
           <button
             type="button"
             className={workButtonClass.primary}
-            disabled={saving || blocker !== null}
+            disabled={saving || objectiveImages.isSaving || blocker !== null}
             aria-describedby={blocker ? 'work-start-blocker' : undefined}
             onClick={() => { void submit(true) }}
           >
@@ -153,10 +173,21 @@ export function WorkCreateForm({ context, work, initial }: {
         {t('work.create.title')}
         <input className={`${workFieldClass} font-normal`} value={title} maxLength={WORK_LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
-        {t('work.create.objective')}
-        <textarea className={`${workFieldClass} font-normal`} rows={initial?.objective.includes('\n') ? 8 : 4} value={objective} maxLength={WORK_LIMITS.text} onChange={(event) => setObjective(event.target.value)} />
-      </label>
+      <div className="flex flex-col gap-2">
+        <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
+          {t('work.create.objective')}
+          <textarea ref={objectiveRef} className={`${workFieldClass} font-normal`} rows={initial?.objective.includes('\n') ? 8 : 4} value={objective} maxLength={WORK_LIMITS.text} onChange={(event) => setObjective(event.target.value)} onPaste={objectiveImages.paste} />
+        </label>
+        <PromptImageStrip
+          images={objectiveImages.images}
+          disabled={saving}
+          onRemove={(id) => {
+            objectiveImages.remove(id)
+            objectiveRef.current?.focus()
+          }}
+        />
+        {imageError && <p role="alert" className="text-sm text-danger">{imageError}</p>}
+      </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-base font-semibold text-text-display">{t('work.create.workspaces')}</legend>
         {context.workspaces.length === 0 ? (

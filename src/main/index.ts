@@ -59,6 +59,7 @@ import { registerUnavailableWorkIPC, registerWorkIPC } from './ipc/work'
 import { terminalDraftTracker } from './work/terminalDrafts'
 import { WorkDelivery } from './work/workDelivery'
 import { createWorkSessionOpener } from './work/workSessions'
+import { getAgentPromptImageDirectory } from './agents/promptImages'
 import { createWorkStore } from './work/workStore'
 import type { WorkStore } from './work/workStoreContract'
 import { createWorkToolProvider } from './work/workTools'
@@ -129,7 +130,10 @@ function registerBotTools(): void {
 /** Opens the work registry and gives its sessions their tools. Without it, the rest of Yira still runs. */
 function registerWork(): void {
   try {
-    const store = createWorkStore({ databasePath: join(YIRA_HOME, 'work.db') })
+    const store = createWorkStore({
+      databasePath: join(YIRA_HOME, 'work.db'),
+      images: { directory: join(YIRA_HOME, 'work-images'), sourceDirectory: getAgentPromptImageDirectory(YIRA_HOME) },
+    })
     workStore = store
     botBridge.setSessionTools([createWorkToolProvider({ store, getWorkspaces: getWorkspaceSummaries, getEnvironments, isDbxEnabled })])
     const delivery = new WorkDelivery({

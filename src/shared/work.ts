@@ -1,4 +1,4 @@
-import type { AgentProvider } from './types'
+import type { AgentPromptImageAttachment, AgentProvider } from './types'
 
 /** Stages a work goes through. Define, design and close belong to the work; the rest, to each task. */
 export const WORK_STAGES = ['define', 'design', 'implement', 'test', 'review', 'close'] as const
@@ -26,6 +26,8 @@ export const WORK_LIMITS = {
   options: 6,
   /** Pending entries one work can include. */
   pendingPerWork: 50,
+  /** Images attached to the objective of one work. */
+  images: 10,
   /** Areas of one decision. */
   areas: 2,
   /** Consecutive failed rounds after which a task stops and waits for the user. */
@@ -86,6 +88,8 @@ export interface Work {
   key: string
   title: string
   objective: string
+  /** The objective refers to each one as `[Image #number]`. Yira keeps the files in a folder of the work. */
+  images?: AgentPromptImageAttachment[]
   criteria: string[]
   workspaceIds: string[]
   /** Environments the design and the implementation can query. */
@@ -275,6 +279,11 @@ export const EMPTY_WORK_SNAPSHOT: WorkSnapshot = {
 export interface WorkCreateInput {
   title: string
   objective: string
+  /**
+   * Images saved with `agents.savePromptImage`, which the work copies, or ones it already has. In an update it replaces
+   * the whole list.
+   */
+  images?: AgentPromptImageAttachment[]
   criteria: string[]
   workspaceIds: string[]
   /** In an update it replaces the whole list, at any moment of the work. */

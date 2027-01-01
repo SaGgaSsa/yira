@@ -21,6 +21,10 @@ export const workTexts = {
   noResults: 'No results.',
   change: 'Change',
   stageOf: '{{stage}}, stage {{number}} of 6',
+  images: {
+    open: 'Open image {{number}}',
+    close: 'Close image',
+  },
   stages: {
     define: 'Define',
     design: 'Design',

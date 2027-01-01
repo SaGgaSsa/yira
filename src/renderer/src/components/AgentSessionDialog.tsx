@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type {
-  AgentPromptImageMimeType,
   AgentSessionCreateResult,
   AgentProvider,
   GitRepository,
@@ -25,27 +24,9 @@ import { AgentWorktreePicker } from './AgentWorktreePicker'
 import type { AgentWorktreeSelection } from './AgentWorktreePicker'
 import { BotAvatar } from './botVisuals'
 import { WorkspacePickerMenu } from './WorkspacePickerMenu'
-import {
-  insertPromptImageReferences,
-  removePromptImageReference,
-} from '@/utils/agentPromptImages'
+import { PromptImageStrip } from './PromptImageStrip'
+import { usePromptImages } from '@/hooks/usePromptImages'
 import { readLastEnvironmentIds, rememberEnvironmentIds } from '@/utils/agentSessionEnvironments'
-
-const MAX_PROMPT_IMAGE_COUNT = 10
-const MAX_PROMPT_IMAGE_SIZE = 10 * 1024 * 1024
-
-interface PromptImagePreview {
-  id: number
-  /** Shown in the prompt as `[Image #number]`. */
-  number: number
-  preview: string
-  path: string | null
-}
-
-interface ClipboardPromptImage {
-  file: File
-  mimeType: AgentPromptImageMimeType
-}
 
 export interface AgentSessionDialogProps {
   open: boolean
@@ -110,48 +91,6 @@ function getProviderLabel(provider: AgentProvider, translate: (key: string) => s
   return translate(provider === 'claude' ? 'agentsView.claude' : 'agentsView.codex')
 }
 
-function getPromptImageMimeType(mimeType: string): AgentPromptImageMimeType | null {
-  switch (mimeType) {
-    case 'image/png':
-    case 'image/jpeg':
-    case 'image/gif':
-    case 'image/webp':
-      return mimeType
-    default:
-      return null
-  }
-}
-
-function getClipboardPromptImages(clipboardData: DataTransfer): ClipboardPromptImage[] {
-  const itemImages = Array.from(clipboardData.items ?? []).flatMap((item) => {
-    if (item.kind !== 'file') return []
-    const mimeType = getPromptImageMimeType(item.type)
-    const file = mimeType ? item.getAsFile() : null
-    return file && mimeType ? [{ file, mimeType }] : []
-  })
-  if (itemImages.length > 0) return itemImages
-
-  return Array.from(clipboardData.files ?? []).flatMap((file) => {
-    const mimeType = getPromptImageMimeType(file.type)
-    return mimeType ? [{ file, mimeType }] : []
-  })
-}
-
-function readImageDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result)
-      } else {
-        reject(new Error('Could not read image preview'))
-      }
-    }
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read image preview'))
-    reader.readAsDataURL(file)
-  })
-}
-
 export function AgentSessionDialog({
   open,
   workspaces,
@@ -171,11 +110,6 @@ export function AgentSessionDialog({
   const promptRef = useRef<HTMLTextAreaElement | null>(null)
   const wasOpenRef = useRef(false)
   const capabilityRequestRef = useRef(0)
-  const promptImageIdRef = useRef(0)
-  const promptImageNumberRef = useRef(0)
-  const pendingCaretRef = useRef<number | null>(null)
-  const promptImageGenerationRef = useRef(0)
-  const promptImagesRef = useRef<PromptImagePreview[]>([])
   const usableWorkspaces = useMemo(
     () => getUsableAgentWorkspaces(workspaces, agents),
     [agents, workspaces],
@@ -187,7 +121,6 @@ export function AgentSessionDialog({
   // As remembered for the workspace; the ones that cannot be chosen now are left out below.
   const [environmentIds, setEnvironmentIds] = useState<string[]>([])
   const [prompt, setPrompt] = useState('')
-  const [promptImages, setPromptImages] = useState<PromptImagePreview[]>([])
   const [worktreeSelection, setWorktreeSelection] = useState<AgentWorktreeSelection>({ kind: 'workspace' })
   const [worktreeNameInput, setWorktreeNameInput] = useState('')
   const [worktreeAvailable, setWorktreeAvailable] = useState(false)
@@ -195,7 +128,14 @@ export function AgentSessionDialog({
   const [worktreesDirectory, setWorktreesDirectory] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const isSavingImages = promptImages.some((image) => image.path === null)
+  const {
+    images: promptImages,
+    isSaving: isSavingImages,
+    paste: handlePromptPaste,
+    remove: removePromptImage,
+    reset: resetPromptImages,
+    discardPending: discardPendingImages,
+  } = usePromptImages({ textareaRef: promptRef, text: prompt, setText: setPrompt, setError })
   const selectedWorkspace = usableWorkspaces.find(({ workspace }) => workspace.id === selectedWorkspaceId)
   const availableBots = selectedWorkspace
     ? bots.filter((bot) => (
@@ -224,12 +164,6 @@ export function AgentSessionDialog({
   const missingWorktreeModules = worktreeSelection.kind === 'new' && worktreeSelection.repositories.length === 0
   const worktreeName = normalizeWorktreeName(worktreeNameInput)
   const invalidWorktreeName = worktreeSelection.kind === 'new' && worktreeName !== '' && !isValidWorktreeName(worktreeName)
-
-  const updatePromptImages = (update: (current: PromptImagePreview[]) => PromptImagePreview[]): void => {
-    const nextImages = update(promptImagesRef.current)
-    promptImagesRef.current = nextImages
-    setPromptImages(nextImages)
-  }
 
   const requestWorkspaceCapabilities = useCallback((workspaceId: string | null): void => {
     const requestId = ++capabilityRequestRef.current
@@ -264,7 +198,7 @@ export function AgentSessionDialog({
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false
-      promptImageGenerationRef.current += 1
+      discardPendingImages()
       requestWorkspaceCapabilities(null)
       return
     }
@@ -277,11 +211,7 @@ export function AgentSessionDialog({
     setSelectedBotId(null)
     setEnvironmentIds(readLastEnvironmentIds(nextWorkspace?.workspace.id))
     setPrompt(initialPrompt)
-    pendingCaretRef.current = initialPrompt ? initialPrompt.length : null
-    promptImageGenerationRef.current += 1
-    promptImageNumberRef.current = 0
-    promptImagesRef.current = []
-    setPromptImages([])
+    resetPromptImages(initialPrompt ? initialPrompt.length : null)
     setWorktreeSelection({ kind: 'workspace' })
     setWorktreeNameInput('')
     setWorktreeAvailable(false)
@@ -296,14 +226,6 @@ export function AgentSessionDialog({
   useEffect(() => {
     if (open) promptRef.current?.focus()
   }, [focusRequestId, open])
-
-  useEffect(() => {
-    // Keep the caret after the image references inserted by a paste.
-    const caret = pendingCaretRef.current
-    if (caret === null) return
-    pendingCaretRef.current = null
-    promptRef.current?.setSelectionRange?.(caret, caret)
-  }, [prompt])
 
   useEffect(() => {
     if (!open) return
@@ -369,101 +291,6 @@ export function AgentSessionDialog({
     setIsSubmitting(false)
     onCreated(result)
     onClose()
-  }
-
-  const removePromptImage = (previewId: number): void => {
-    const image = promptImagesRef.current.find((entry) => entry.id === previewId)
-    if (!image) return
-    updatePromptImages((current) => current.filter((entry) => entry.id !== previewId))
-    setPrompt((current) => removePromptImageReference(current, image.number))
-  }
-
-  const attachPromptImage = async (
-    image: ClipboardPromptImage,
-    previewId: number,
-    generation: number,
-  ): Promise<void> => {
-    try {
-      const [preview, buffer] = await Promise.all([
-        readImageDataUrl(image.file),
-        image.file.arrayBuffer(),
-      ])
-      if (
-        generation !== promptImageGenerationRef.current
-        || !promptImagesRef.current.some((entry) => entry.id === previewId)
-      ) return
-
-      updatePromptImages((current) => current.map((entry) => (
-        entry.id === previewId ? { ...entry, preview } : entry
-      )))
-      const savedImage = await window.electron.agents.savePromptImage({
-        mimeType: image.mimeType,
-        data: new Uint8Array(buffer),
-      })
-      if (generation !== promptImageGenerationRef.current) return
-
-      updatePromptImages((current) => current.map((entry) => (
-        entry.id === previewId ? { ...entry, path: savedImage.path } : entry
-      )))
-    } catch {
-      if (
-        generation !== promptImageGenerationRef.current
-        || !promptImagesRef.current.some((entry) => entry.id === previewId)
-      ) return
-      removePromptImage(previewId)
-      setError(t('agentsView.promptImageAttachError'))
-    }
-  }
-
-  const handlePromptPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
-    const clipboardImages = getClipboardPromptImages(event.clipboardData)
-    if (clipboardImages.length === 0) return
-
-    event.preventDefault()
-    setError(null)
-
-    const currentImages = promptImagesRef.current
-    const acceptedImages: ClipboardPromptImage[] = []
-    let hasOversizedImage = false
-    let hasTooManyImages = false
-    for (const image of clipboardImages) {
-      if (image.file.size > MAX_PROMPT_IMAGE_SIZE) {
-        hasOversizedImage = true
-        continue
-      }
-      if (currentImages.length + acceptedImages.length >= MAX_PROMPT_IMAGE_COUNT) {
-        hasTooManyImages = true
-        continue
-      }
-      acceptedImages.push(image)
-    }
-
-    if (hasOversizedImage) setError(t('agentsView.promptImageTooLarge'))
-    else if (hasTooManyImages) setError(t('agentsView.promptImageLimit'))
-
-    if (acceptedImages.length === 0) return
-
-    const newPreviews = acceptedImages.map(() => ({
-      id: ++promptImageIdRef.current,
-      number: ++promptImageNumberRef.current,
-      preview: '',
-      path: null,
-    }))
-    updatePromptImages((current) => [...current, ...newPreviews])
-
-    const textarea = event.currentTarget
-    const edit = insertPromptImageReferences(
-      textarea.value,
-      textarea.selectionStart ?? textarea.value.length,
-      textarea.selectionEnd ?? textarea.value.length,
-      newPreviews.map((preview) => preview.number),
-    )
-    pendingCaretRef.current = edit.caret
-    setPrompt(edit.value)
-    const generation = promptImageGenerationRef.current
-    acceptedImages.forEach((image, index) => {
-      void attachPromptImage(image, newPreviews[index].id, generation)
-    })
   }
 
   const worktreeSummary = ((): string | null => {
@@ -538,42 +365,14 @@ export function AgentSessionDialog({
         >
           <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">
             <div className="flex min-h-0 flex-1 flex-col gap-3">
-              {promptImages.length > 0 && (
-                <div className="flex shrink-0 flex-wrap gap-2 pt-1">
-                  {promptImages.map((image) => (
-                    <div
-                      key={image.id}
-                      className="relative h-12 w-12 shrink-0 rounded-lg border border-border-visible bg-bg-primary"
-                      aria-busy={image.path === null}
-                    >
-                      {image.preview && (
-                        <img
-                          src={image.preview}
-                          alt={`${t('agentsView.promptImageAlt')} ${image.number}`}
-                          className={`h-full w-full rounded-lg object-cover ${
-                            image.path === null ? 'opacity-50' : ''
-                          }`}
-                        />
-                      )}
-                      <span className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-sm bg-black/70 px-1 text-[10px] leading-4 text-white">
-                        #{image.number}
-                      </span>
-                      <button
-                        type="button"
-                        className="absolute -right-1 -top-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-border-visible bg-bg-secondary text-text-secondary shadow-sm transition-colors hover:bg-hover-bg hover:text-text-display"
-                        aria-label={`${t('agentsView.removePromptImage')} ${image.number}`}
-                        disabled={isSubmitting}
-                        onClick={() => {
-                          removePromptImage(image.id)
-                          promptRef.current?.focus()
-                        }}
-                      >
-                        <X size={11} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <PromptImageStrip
+                images={promptImages}
+                disabled={isSubmitting}
+                onRemove={(id) => {
+                  removePromptImage(id)
+                  promptRef.current?.focus()
+                }}
+              />
               <textarea
                 ref={promptRef}
                 className={`min-h-36 w-full flex-1 resize-none rounded-xl border bg-bg-primary px-4 py-3 text-base leading-6 text-text-primary outline-hidden ${

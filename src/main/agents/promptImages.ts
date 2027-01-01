@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import type {
   AgentPromptImage,
   AgentPromptImageAttachment,
@@ -100,6 +100,11 @@ export async function saveAgentPromptImage(
   return { path }
 }
 
+export function agentPromptImageMimeType(path: string): string | undefined {
+  const extension = extname(path).slice(1).toLowerCase()
+  return Object.entries(mimeTypeExtensions).find(([, candidate]) => candidate === extension)?.[0]
+}
+
 function comparablePath(path: string): string {
   return process.platform === 'win32' ? path.toLowerCase() : path
 }
@@ -108,7 +113,7 @@ function invalidPromptImages(): Error {
   return new Error('Invalid agent prompt images')
 }
 
-function normalizePromptImagePath(directoryKey: string, value: unknown): string {
+function normalizePromptImagePath(directoryKeys: readonly string[], value: unknown): string {
   if (typeof value !== 'string') throw invalidPromptImages()
 
   let path: string
@@ -118,7 +123,7 @@ function normalizePromptImagePath(directoryKey: string, value: unknown): string 
     throw invalidPromptImages()
   }
 
-  if (comparablePath(dirname(path)) !== directoryKey
+  if (!directoryKeys.includes(comparablePath(dirname(path)))
     || !/^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/i.test(basename(path))) {
     throw invalidPromptImages()
   }
@@ -129,21 +134,22 @@ function isPromptImageNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 999
 }
 
+/** Each image has to be directly inside one of the folders. */
 export function normalizeAgentPromptImages(
-  directory: string,
+  directory: string | readonly string[],
   value: unknown,
 ): AgentPromptImageAttachment[] {
   if (value === undefined) return []
   if (!Array.isArray(value) || value.length > 10) throw invalidPromptImages()
 
-  const directoryKey = comparablePath(resolve(directory))
+  const directoryKeys = [directory].flat().map((entry) => comparablePath(resolve(entry)))
   const images: AgentPromptImageAttachment[] = []
   const seenNumbers = new Set<number>()
   const seenPaths = new Set<string>()
 
   for (const entry of value) {
     if (!isPlainRecord(entry) || !isPromptImageNumber(entry.number)) throw invalidPromptImages()
-    const path = normalizePromptImagePath(directoryKey, entry.path)
+    const path = normalizePromptImagePath(directoryKeys, entry.path)
     const pathKey = comparablePath(path)
     // Each `[Image #n]` reference must point at exactly one file.
     if (seenNumbers.has(entry.number) || seenPaths.has(pathKey)) throw invalidPromptImages()

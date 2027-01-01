@@ -22,6 +22,8 @@ export interface WorkActions {
   events(workId: string): Promise<WorkEvent[]>
   createWork(input: WorkCreateInput): Promise<Work>
   updateWork(workId: string, patch: WorkUpdateInput): Promise<Work>
+  /** An image of the work as a data URL. */
+  readImage(workId: string, number: number): Promise<string>
   startWork(workId: string): Promise<Work>
   resolveMissingWorkspace(workId: string, workspaceId: string, resolution: 'added' | 'left-out'): Promise<Work>
   approveDesign(workId: string): Promise<Work>
@@ -54,7 +56,8 @@ export interface WorkActions {
 export type WorkActionName = keyof WorkActions
 
 export const WORK_ACTION_NAMES = [
-  'snapshot', 'events', 'createWork', 'updateWork', 'startWork', 'resolveMissingWorkspace', 'approveDesign',
+  'snapshot', 'events', 'createWork', 'updateWork', 'readImage', 'startWork', 'resolveMissingWorkspace',
+  'approveDesign',
   'requestDesignChanges', 'createTask', 'recordTaskResult', 'resumeTask', 'discardTask', 'answerQuestion',
   'recordUserDecision', 'acceptDecision', 'replaceDecision', 'includePending', 'releasePending',
   'dismissPending', 'restorePending', 'closeWork',

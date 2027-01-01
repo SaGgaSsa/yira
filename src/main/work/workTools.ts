@@ -357,6 +357,15 @@ function bullets(items: string[]): string[] {
   return items.map((item) => `- ${item.replace(/\n/g, '\n  ')}`)
 }
 
+function imageSection({ images = [] }: Work, designing: boolean): string[] {
+  if (images.length === 0) return []
+  return section('Images', [
+    'Open the ones your task needs.',
+    ...(designing ? ['Cite them as [Image #n] in the tasks that need them.'] : []),
+    ...bullets(images.map(({ number, path }) => `[Image #${number}]: ${path}`)),
+  ])
+}
+
 function decisionLine(decision: WorkDecision): string {
   const labels = [decision.author, decision.taskId ?? decision.stage, ...(decision.areas ?? [])]
   const why = decision.why ? ` Why: ${decision.why}` : ''
@@ -566,6 +575,7 @@ export function formatWorkContext(
   const blocks = [
     `# Work ${work.key}: ${work.title}\nStage: ${session.stage}`,
     ...section('Objective', [work.objective]),
+    ...imageSection(work, designing),
     ...pendingSection(snapshot, work.id, session.stage),
     ...section('Work criteria', sameCriteria ? [] : bullets(work.criteria)),
     ...section('Workspaces of this work', bullets(work.workspaceIds.map(describeWorkspace))),
