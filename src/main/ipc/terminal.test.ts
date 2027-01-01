@@ -137,8 +137,8 @@ test('attaches the Yira MCP server for bot tools or session tools, also on tile 
   assert.match(text, /const sessionTools = bridge\.sessionToolNames\(scope\)/)
   assert.match(text, /if \(botTools\.length === 0 && sessionTools\.length === 0\) return undefined/)
   assert.match(text, /autoApprovedTools: autoApprovedYiraTools\(botTools, sessionTools\)/)
-  assert.match(text, /buildYiraArgs\(spec\.provider, spec\.bot, runtimeTarget\)/)
-  assert.match(text, /buildYiraArgs\(agentLaunch\.provider, tileBot \?\? undefined, runtimeTarget\)/)
+  assert.match(text, /buildYiraArgs\(spec\.provider, spec\.bot, runtimeTarget, environment\?\.dbx\)/)
+  assert.match(text, /buildYiraArgs\(agentLaunch\.provider, tileBot \?\? undefined, runtimeTarget, environment\?\.dbx\)/)
 })
 
 test('tracks drafts from renderer input only and writes Yira input past the tracker', async () => {

@@ -65,6 +65,7 @@ import type {
   AgentSessionCreateResult,
   AgentSessionHistoryQuery,
   AgentSessionHistoryResult,
+  AgentSessionEnvironmentsInput,
   AgentSessionPinInput,
   AgentSessionPinResult,
   AgentSessionTranscriptQuery,
@@ -83,6 +84,7 @@ import type { TerminalSessionIdentity, TerminalSessionTarget } from '@shared/ter
 import type { ModPanel, ModPanelChange, ModPanelPress } from '@shared/modPanels'
 import type { BotCallConfirmRequest, BotDefinition, BotDefinitionInput, BotOpenSessionEvent } from '@shared/bots'
 import type { Routine, RoutineInput, RoutineRunResult } from '@shared/routines'
+import type { EnvironmentsApi } from '@shared/environments'
 import type { WorkApi } from '@shared/workApi'
 
 type NoteData = {
@@ -115,6 +117,8 @@ interface ElectronWorld {
     savePromptImage: (input: AgentPromptImageSaveInput) => Promise<AgentPromptImage>
     closeSession: (input: AgentSessionCloseInput) => Promise<AgentSessionCloseResult>
     pinSession: (input: AgentSessionPinInput) => Promise<AgentSessionPinResult>
+    /** Restarts the agent of a temporary session with other environments, keeping its conversation. */
+    setSessionEnvironments: (input: AgentSessionEnvironmentsInput) => Promise<void>
     sessionsSnapshot: (workspaceId?: string) => Promise<AgentActiveSessionSnapshot>
     subscribeSessions: (workspaceId?: string) => Promise<string | false>
     unsubscribeSessions: (token: string) => Promise<boolean>
@@ -126,6 +130,7 @@ interface ElectronWorld {
     history: (query?: AgentSessionHistoryQuery) => Promise<AgentSessionHistoryResult>
     historyTranscript: (query: AgentSessionTranscriptQuery) => Promise<AgentSessionTranscriptResult>
   }
+  environments: EnvironmentsApi
   bots: {
     list: () => Promise<BotDefinition[]>
     save: (input: BotDefinitionInput) => Promise<BotDefinition>

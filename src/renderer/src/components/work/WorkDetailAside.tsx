@@ -12,6 +12,7 @@ import {
   workButtonClass,
   type WorkViewContext,
 } from './shared'
+import { WorkEnvironments } from './WorkEnvironments'
 
 export function WorkDetailAside({ context, work, onAddTask }: {
   context: WorkViewContext
@@ -75,6 +76,7 @@ export function WorkDetailAside({ context, work, onAddTask }: {
           </div>
         )}
       </section>
+      <WorkEnvironments context={context} work={work} />
       {active && (
         <section aria-label={t('work.detail.actions')} className="flex flex-col items-start gap-3 border-t border-border pt-4">
           <button type="button" className={workButtonClass.secondary} onClick={onAddTask}>{t('work.detail.addTask')}</button>

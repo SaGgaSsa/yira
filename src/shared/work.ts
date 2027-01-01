@@ -40,6 +40,25 @@ export interface WorkDesignTask {
   description: string
   criteria: string[]
   dependsOn: number[]
+  data?: WorkTaskData[]
+}
+
+/** What the design found in one environment to try a task with. */
+export interface WorkTaskData {
+  environmentId: string
+  /** False when there is no case there: one has to be created. */
+  found: boolean
+  detail: string
+}
+
+/** Result of trying a task in one environment. */
+export interface WorkTrial {
+  environmentId: string
+  /** Name at that time: the environment may be renamed or removed. */
+  environmentName: string
+  outcome: 'passed' | 'failed' | 'not-tried'
+  detail: string
+  at: string
 }
 
 export interface WorkMissingWorkspace {
@@ -69,6 +88,8 @@ export interface Work {
   objective: string
   criteria: string[]
   workspaceIds: string[]
+  /** Environments the design and the implementation can query. */
+  environmentIds?: string[]
   flow: WorkFlow
   phase: WorkPhase
   design: WorkDesign
@@ -90,6 +111,8 @@ export interface WorkTaskRound {
   passed: boolean
   note: string
   at: string
+  /** What each environment gave in this round. */
+  trials?: WorkTrial[]
 }
 
 export interface WorkTask {
@@ -106,6 +129,10 @@ export interface WorkTask {
   evidence: WorkEvidence[]
   /** What the user has to open or run to try the result, and what to look at. */
   howToTry?: string
+  /** From the approved design. */
+  data?: WorkTaskData[]
+  /** Results since the task was last submitted, one per environment. */
+  trials?: WorkTrial[]
   rounds: WorkTaskRound[]
   /** Failed rounds since the task last passed or the user let it continue. */
   failedRounds: number
@@ -199,6 +226,10 @@ export interface WorkSession {
   workId: string
   taskId?: string
   stage: WorkStage
+  /** The only environment of a test session. */
+  environmentId?: string
+  /** Folder of the worktree it runs in. */
+  worktreeRoot?: string
   openedAt: string
 }
 
@@ -246,6 +277,8 @@ export interface WorkCreateInput {
   objective: string
   criteria: string[]
   workspaceIds: string[]
+  /** In an update it replaces the whole list, at any moment of the work. */
+  environmentIds?: string[]
   flow: WorkFlow
   /** Ids of the pending entries the work takes up. In an update it replaces the whole list. */
   pending?: string[]
@@ -280,6 +313,12 @@ export interface WorkDesignInput {
   missingWorkspaces: Array<{ workspaceId: string; reason: string }>
 }
 
+export interface WorkTrialInput {
+  environmentName: string
+  outcome: WorkTrial['outcome']
+  detail: string
+}
+
 export interface WorkSessionOpenInput {
   workId: string
   /** Absent for the design session. */
@@ -287,6 +326,11 @@ export interface WorkSessionOpenInput {
   provider?: AgentProvider
   /** Run the task in a new worktree. */
   worktree?: boolean
+  /**
+   * Only to test: the session works against this environment alone, in its own copy of the code. It can be any
+   * environment of the workspace, not only the ones of the work.
+   */
+  environmentId?: string
 }
 
 // Rules shared by the store and the interface

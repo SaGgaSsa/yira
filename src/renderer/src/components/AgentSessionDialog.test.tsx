@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { DOMImplementation } from '@xmldom/xmldom'
 import React from 'react'
 import type { BotDefinition } from '@shared/bots'
+import type { Environment } from '@shared/environments'
 import type {
   AgentProvider,
   AgentPromptImage,
@@ -226,7 +227,23 @@ const translationCopy: Record<string, string> = {
   'agentsView.createSession': 'Create session',
   'agentsView.creatingSession': 'Creating session…',
   'common.cancel': 'Cancel',
+  'environments.picker': 'Environments',
+  'environments.none': 'No environment',
+  'environments.noneOption': 'None',
+  'environments.noneOptionHint': 'Your own DBX setup',
+  'environments.connectionMeta': 'DBX: {{connection}}',
+  'environments.sessionNone': 'The session sees your own DBX setup.',
+  'environments.sessionQuery': 'One session that can query {{names}}.',
+  'environments.sessionQueryFile': 'It uses the variables file of {{names}}.',
 }
+const storage = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value) },
+  },
+})
 const reactI18nextPath = require.resolve('react-i18next')
 require.cache[reactI18nextPath] = {
   exports: {
@@ -352,6 +369,7 @@ interface DialogOptions {
   initialPrompt?: string
   agents?: UserSettings['agents']
   bots?: BotDefinition[]
+  environments?: Environment[]
   capabilities?: (workspaceId: string) => Promise<AgentSessionCapabilities>
   worktrees?: (workspaceId: string) => Promise<AgentWorktreeOption[]>
   focusRequestId?: number
@@ -381,6 +399,7 @@ function renderDialog(options: DialogOptions = {}): {
     initialPrompt: options.initialPrompt,
     agents: options.agents ?? enabledAgents,
     bots: options.bots,
+    environments: options.environments,
     focusRequestId: options.focusRequestId ?? 1,
     onClose: () => { closeCount += 1 },
     onCreated: () => { createdCount += 1 },
@@ -1588,6 +1607,135 @@ test('does not show the bot row when there are no bots', async () => {
     await settle()
     assert.equal(findBotGroup(container), null)
     assert.equal(container.textContent.includes('No bot'), false)
+  } finally {
+    root.unmount()
+  }
+})
+
+function environment(id: string, options: Partial<Environment> = {}): Environment {
+  return {
+    id,
+    name: id,
+    connectionId: `db-${id}`,
+    connectionName: `${id}-local`,
+    workspaceIds: ['workspace-a'],
+    variablesFile: '',
+    variablesMode: 'compose',
+    ...options,
+  }
+}
+
+function findEnvironmentTrigger(container: any): any {
+  return (Array.from(container.getElementsByTagName('button')) as any[])
+    .find((button) => (button.getAttribute('aria-label') ?? '').startsWith('Environments: ')) ?? null
+}
+
+async function toggleEnvironments(container: any, ...names: string[]): Promise<void> {
+  dispatch(findEnvironmentTrigger(container), 'click')
+  await settle()
+  for (const name of names) {
+    const option = (Array.from(document.body.getElementsByTagName('div')) as any[])
+      .find((div) => div.getAttribute('role') === 'option' && (div.textContent ?? '').startsWith(name))
+    dispatch(option, 'click')
+    await settle()
+  }
+  // The None row closes the menu by itself.
+  if (findEnvironmentTrigger(container).getAttribute('aria-expanded') === 'true') {
+    dispatch(findEnvironmentTrigger(container), 'click')
+    await settle()
+  }
+}
+
+async function submitDialog(container: any): Promise<void> {
+  dispatch(findElement(container, 'form'), 'submit')
+  await settle()
+}
+
+test('hides the environments picker when the workspace has none', async () => {
+  storage.clear()
+  const { container, root } = renderDialog({
+    environments: [environment('elsewhere', { workspaceIds: ['other'] })],
+  })
+
+  try {
+    await settle()
+    assert.equal(findEnvironmentTrigger(container), null)
+    await submitDialog(container)
+    assert.equal('environmentIds' in payloads[0], false)
+    assert.equal(storage.size, 0)
+  } finally {
+    root.unmount()
+  }
+})
+
+test('starts one session with every chosen environment and remembers them', async () => {
+  storage.clear()
+  const environments = [environment('client-a'), environment('client-b'), environment('client-c')]
+  const first = renderDialog({ environments })
+
+  try {
+    await settle()
+    assert.equal(findEnvironmentTrigger(first.container).getAttribute('aria-label'), 'Environments: No environment')
+    await toggleEnvironments(first.container, 'client-b', 'client-a')
+    assert.equal(first.container.textContent.includes('One session that can query client-a, client-b.'), true)
+    await submitDialog(first.container)
+    assert.equal(payloads.length, 1)
+    assert.deepEqual(payloads[0].environmentIds, ['client-a', 'client-b'])
+  } finally {
+    first.root.unmount()
+  }
+
+  // One of the remembered ones is gone.
+  const second = renderDialog({ environments: [environments[1], environments[2]] })
+  try {
+    await settle()
+    assert.equal(findEnvironmentTrigger(second.container).getAttribute('aria-label'), 'Environments: client-b')
+    await toggleEnvironments(second.container, 'None')
+    await submitDialog(second.container)
+    assert.equal('environmentIds' in payloads[0], false)
+  } finally {
+    second.root.unmount()
+  }
+
+  const third = renderDialog({ environments })
+  try {
+    await settle()
+    assert.equal(findEnvironmentTrigger(third.container).getAttribute('aria-label'), 'Environments: No environment')
+  } finally {
+    third.root.unmount()
+  }
+})
+
+test('says that a single environment with a variables file is used to start the application', async () => {
+  storage.clear()
+  const { container, root } = renderDialog({
+    environments: [environment('client-a', { variablesFile: 'D:\\env\\client-a.env' })],
+  })
+
+  try {
+    await settle()
+    await toggleEnvironments(container, 'client-a')
+    assert.equal(container.textContent.includes('It uses the variables file of client-a.'), true)
+  } finally {
+    root.unmount()
+  }
+})
+
+test('offers and remembers the environments of each workspace', async () => {
+  storage.clear()
+  storage.set('yira.agentSessionEnvironments', JSON.stringify({ 'workspace-b': ['client-b'] }))
+  const { container, root } = renderDialog({
+    workspaces: [workspace('workspace-a', { agentProvider: 'claude' }), workspace('workspace-b', { agentProvider: 'claude' })],
+    environments: [environment('client-a'), environment('client-b', { workspaceIds: ['workspace-b'] })],
+  })
+
+  try {
+    await settle()
+    await toggleEnvironments(container, 'client-a')
+    await chooseWorkspace(container, 'workspace-b')
+    assert.equal(findEnvironmentTrigger(container).getAttribute('aria-label'), 'Environments: client-b')
+    await submitDialog(container)
+    assert.deepEqual(payloads[0].environmentIds, ['client-b'])
   } finally {
     root.unmount()
   }

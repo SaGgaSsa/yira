@@ -26,6 +26,10 @@ function cloneAgentSettings(agents: UserSettings['agents']): UserSettings['agent
   }
 }
 
+function cloneEnvironments(environments: UserSettings['environments']): UserSettings['environments'] {
+  return environments.map((environment) => ({ ...environment, workspaceIds: [...environment.workspaceIds] }))
+}
+
 export function createUserSettingsDraft(settings: UserSettings): UserSettings {
   return {
     agents: cloneAgentSettings(settings.agents),
@@ -50,6 +54,7 @@ export function createUserSettingsDraft(settings: UserSettings): UserSettings {
       creationAvailability: { ...settings.tiles.creationAvailability },
     },
     work: { ...settings.work },
+    environments: cloneEnvironments(settings.environments),
     shortcuts: { ...settings.shortcuts },
   }
 }
@@ -92,6 +97,7 @@ function scheduleSave() {
         },
       },
       work: { ...state.work },
+      environments: cloneEnvironments(state.environments),
       shortcuts: { ...state.shortcuts },
     }
     window.electron.settings.save(settings)
@@ -127,6 +133,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       tiles: {
         creationAvailability: { ...normalized.tiles.creationAvailability },
       },
+      environments: cloneEnvironments(normalized.environments),
       shortcuts: { ...normalized.shortcuts },
     })
     await i18n.changeLanguage(normalized.language)
@@ -185,6 +192,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
             },
           },
           work: { ...normalized.work },
+          environments: cloneEnvironments(normalized.environments),
           shortcuts: { ...normalized.shortcuts },
           loaded: true,
         })

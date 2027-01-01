@@ -8,7 +8,11 @@ export interface GitCommandResult {
   stderr: string
 }
 
-export type GitCommandExecutor = (command: string, args: string[]) => Promise<GitCommandResult>
+export type GitCommandExecutor = (
+  command: string,
+  args: string[],
+  env?: Record<string, string>,
+) => Promise<GitCommandResult>
 
 function normalizeForCompare(value: string): string {
   return process.platform === 'win32' ? value.toLowerCase() : value
@@ -36,13 +40,18 @@ function toErrorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'Git operation failed'
 }
 
-export async function execGitCommand(command: string, args: string[]): Promise<GitCommandResult> {
+export async function execGitCommand(
+  command: string,
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<GitCommandResult> {
   return new Promise((resolvePromise, reject) => {
     execFile(command, args, {
       encoding: 'utf8',
       maxBuffer: 10 * 1024 * 1024,
       env: {
         ...process.env,
+        ...env,
         GIT_TERMINAL_PROMPT: '0',
         GIT_ASKPASS: '',
         SSH_ASKPASS: '',

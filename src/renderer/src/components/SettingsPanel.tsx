@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
   Monitor, Type, Grid3x3, Globe, CodeXml, Info,
-  LayoutGrid, Keyboard, Terminal, Bot, BotMessageSquare, ClipboardList,
+  LayoutGrid, Keyboard, Terminal, Bot, BotMessageSquare, ClipboardList, Database,
 } from 'lucide-react'
 import { createUserSettingsDraft, useSettingsStore } from '@/store/settingsStore'
 import { leaveUnsavedChanges } from '@/hooks/useUnsavedChanges'
@@ -21,6 +21,7 @@ import { SettingRow, SettingsGroup, SwitchRow, settingsButtonClass, settingsFiel
 import { AboutSettings } from './settings/AboutSettings'
 import { AgentsSettings } from './settings/AgentsSettings'
 import { AppearanceSettings } from './settings/AppearanceSettings'
+import { EnvironmentsSettings } from './settings/EnvironmentsSettings'
 import { FontsSettings } from './settings/FontsSettings'
 import { ShortcutsSettings } from './settings/ShortcutsSettings'
 import { TerminalSettings } from './settings/TerminalSettings'
@@ -36,6 +37,7 @@ export type SettingsSectionId =
   | 'terminal'
   | 'agents'
   | 'bots'
+  | 'environments'
   | 'work'
   | 'shortcuts'
   | 'browser'
@@ -122,6 +124,7 @@ const SETTINGS_SECTIONS: Array<{
   { id: 'terminal', icon: Terminal },
   { id: 'agents', icon: Bot },
   { id: 'bots', icon: BotMessageSquare },
+  { id: 'environments', icon: Database },
   { id: 'work', icon: ClipboardList },
   { id: 'shortcuts', icon: Keyboard },
   { id: 'browser', icon: Globe },
@@ -138,6 +141,7 @@ function getSectionLabel(t: TFunction, id: SettingsSectionId): string {
     case 'terminal': return t('settings.terminal')
     case 'agents': return t('settings.agents')
     case 'bots': return t('settings.bots')
+    case 'environments': return t('environments.title')
     case 'work': return t('work.title')
     case 'shortcuts': return t('settings.shortcuts')
     case 'browser': return t('settings.browser')
@@ -440,6 +444,10 @@ export function SettingsPanel({ onClose, onOpenJsonEditor, initialSection = 'app
 
     if (activeSection === 'bots') {
       return <BotsSettings enabledProviders={enabledProviders} />
+    }
+
+    if (activeSection === 'environments') {
+      return <EnvironmentsSettings value={draft.environments} onChange={(environments) => updateDraft({ environments })} />
     }
 
     if (activeSection === 'work') {

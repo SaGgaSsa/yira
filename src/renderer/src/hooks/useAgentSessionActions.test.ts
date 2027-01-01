@@ -48,6 +48,7 @@ const session = {
   startedAt: '2026-01-01T00:00:00.000Z',
   lastActivityAt: '2026-01-01T00:00:00.000Z',
   botId: 'bot-1234',
+  environmentIds: ['client-a'],
 } as AgentActiveSession
 
 let actions!: ReturnType<typeof useAgentSessionActions>
@@ -80,7 +81,12 @@ test('puts the tile back as it was when pinning its session fails', async () => 
   await clickButton(i18n.t('agentsView.pinSessionConfirm'))
   const pinning = useCanvasStore.getState().tiles[0]
   assert.equal(pinning.shellProfileId, 'bash')
-  assert.deepEqual(pinning.agent, { provider: 'claude', sessionId: 'session-1', botId: 'bot-1234' })
+  assert.deepEqual(pinning.agent, {
+    provider: 'claude',
+    sessionId: 'session-1',
+    botId: 'bot-1234',
+    environmentIds: ['client-a'],
+  })
 
   assert.ok(failPin)
   failPin(new Error('daemon unavailable'))
@@ -91,18 +97,25 @@ test('puts the tile back as it was when pinning its session fails', async () => 
   assert.match(document.body.textContent ?? '', /daemon unavailable/)
 })
 
-test('keeps the bot of the session in the pinned tile', async () => {
+test('keeps the bot and the environments of the session in the pinned tile', async () => {
   useCanvasStore.setState({ tiles: [tile] })
   actions.pinSessionTileById('tile-1')
   await flushReact()
   await clickButton(i18n.t('agentsView.pinSessionConfirm'))
   assert.ok(finishPin)
-  finishPin({ provider: 'claude', sessionId: 'session-1', cwd: 'packages/app', botId: 'bot-1234' })
+  finishPin({
+    provider: 'claude',
+    sessionId: 'session-1',
+    cwd: 'packages/app',
+    botId: 'bot-1234',
+    environmentIds: ['client-a'],
+  })
   await flushReact()
   assert.deepEqual(useCanvasStore.getState().tiles[0].agent, {
     provider: 'claude',
     sessionId: 'session-1',
     cwd: 'packages/app',
     botId: 'bot-1234',
+    environmentIds: ['client-a'],
   })
 })

@@ -19,6 +19,8 @@ import type {
   WorkStage,
   WorkTask,
   WorkTaskCreateInput,
+  WorkTrial,
+  WorkTrialInput,
   WorkUpdateInput,
 } from '@shared/work'
 
@@ -30,6 +32,13 @@ export class WorkError extends Error {
 /** Characters of an entry id that agents are shown, and the fewest that stand for the whole one. */
 export const SHORT_ID_LENGTH = 8
 
+export const TRIAL_OUTCOMES: readonly WorkTrial['outcome'][] = ['passed', 'failed', 'not-tried']
+
+/** How the result of one environment reads to an agent. */
+export function trialLine({ environmentName, outcome, detail }: WorkTrial): string {
+  return `${environmentName}: ${outcome === 'not-tried' ? 'not tried' : outcome}. ${detail.replace(/\n/g, '\n  ')}`
+}
+
 export interface WorkSessionInput {
   tileId: string
   workspaceId: string
@@ -37,6 +46,8 @@ export interface WorkSessionInput {
   workId: string
   taskId?: string
   stage: WorkStage
+  environmentId?: string
+  worktreeRoot?: string
 }
 
 /**
@@ -98,6 +109,8 @@ export interface WorkStore {
   addDecision(session: WorkSession, input: WorkDecisionInput & { areas?: WorkArea[]; link?: WorkDecisionLink }): WorkDecision
   addNotDone(session: WorkSession, input: WorkNotDoneInput): WorkNotDone
   submitDesign(session: WorkSession, input: WorkDesignInput): Work
+  /** Result of a test session in its environment; it replaces the previous one of that environment. */
+  submitTrial(session: WorkSession, input: WorkTrialInput): WorkTask
   /** `pendingDone`: included entries this task did. */
   submitTask(
     session: WorkSession,

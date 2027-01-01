@@ -1151,3 +1151,220 @@ test('opens a version 3 database with decisions that have no link', (t) => {
   // Before the temporary folder is removed.
   store.close()
 })
+
+const found = { environmentId: 'client-a', found: true, detail: 'Client 42 has two addresses' }
+const notFound = { environmentId: 'client-b', found: false, detail: 'Create a client with two addresses' }
+
+/** A task waiting to be tested, of a work with two environments. */
+function inTest(store: WorkStore) {
+  const { work, session } = inDesign(store, { environmentIds: ['client-a', 'client-b'] })
+  store.submitDesign(session, design({ tasks: [designTask(1, { data: [found, notFound] })] }))
+  store.approveDesign(work.id)
+  const task = store.snapshot().tasks[0]!
+  const implementer = openSession(store, work.id, 'implement', 'impl', task)
+  const submit = () => store.submitTask(implementer, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+  submit()
+  const tester = (environmentId: string) => store.registerSession({
+    tileId: `test-${environmentId}`,
+    workspaceId: task.workspaceId,
+    provider: 'claude',
+    workId: work.id,
+    taskId: task.id,
+    stage: 'test',
+    environmentId,
+    worktreeRoot: `/worktrees/${environmentId}`,
+  })
+  return { work, task, implementer, submit, tester }
+}
+
+const taskOf = (store: WorkStore) => store.snapshot().tasks[0]!
+
+test('keeps the environments of a work and changes them while it is active', (t) => {
+  const { store } = setup(t)
+  assert.equal('environmentIds' in store.createWork(workInput({ environmentIds: [] })), false)
+
+  const work = store.createWork(workInput({ environmentIds: ['client-a'] }))
+  assert.deepEqual(work.environmentIds, ['client-a'])
+  for (const ids of [['a', 'a'], ['a b'], 'client-a', Array.from({ length: 11 }, (_, index) => `e${index}`)]) {
+    const environmentIds = ids as string[]
+    rejects(() => store.createWork(workInput({ environmentIds })), /at most 10 different environment ids/)
+    rejects(() => store.updateWork(work.id, { environmentIds }), /at most 10 different environment ids/)
+  }
+
+  assert.deepEqual(store.updateWork(work.id, { workspaceIds: ['api'] }).environmentIds, ['client-a'])
+  store.startWork(work.id)
+  assert.deepEqual(store.updateWork(work.id, { environmentIds: ['client-b', 'client-a'] }).environmentIds, ['client-b', 'client-a'])
+  assert.equal(store.updateWork(work.id, { environmentIds: [] }).environmentIds, undefined)
+  store.discardWork(work.id, 'no')
+  rejects(() => store.updateWork(work.id, { environmentIds: ['client-a'] }), /can no longer change/)
+})
+
+test('takes design data only for environments of the work, each once, and gives it to the task', (t) => {
+  const { store } = setup(t)
+  const { work, session } = inDesign(store, { environmentIds: ['client-a', 'client-b'] })
+  const submit = (data: unknown) => store.submitDesign(session, design({
+    tasks: [designTask(1, { data: data as never })],
+  }))
+
+  rejects(() => submit([{ ...found, environmentId: 'client-c' }]), /client-c is not one of the work/)
+  rejects(() => submit([found, found]), /twice/)
+  rejects(() => submit([{ ...found, detail: ' ' }]), /data detail is required/)
+  rejects(() => submit([{ ...found, detail: 'x'.repeat(4_001) }]), /too long/)
+  rejects(() => submit([{ ...found, found: 'yes' }]), /true or false/)
+  assert.equal('data' in submit([]).design.tasks[0]!, false)
+
+  assert.deepEqual(submit([found, notFound]).design.tasks[0]!.data, [found, notFound])
+  store.approveDesign(work.id)
+  assert.deepEqual(taskOf(store).data, [found, notFound])
+})
+
+test('gives an environment only to a test session', (t) => {
+  const { store, open } = setup(t)
+  const { task, implementer, submit, tester } = inTest(store)
+
+  store.recordTaskResult(task.id, { passed: false, note: 'Again' })
+  rejects(() => store.registerSession({ ...implementer, environmentId: 'client-a' }), /Only a test session/)
+  submit()
+  rejects(() => tester('not valid'), /Invalid environment id/)
+  const session = tester('client-c')
+  assert.deepEqual([session.environmentId, session.worktreeRoot], ['client-c', '/worktrees/client-c'])
+  assert.equal('environmentId' in implementer, false)
+  assert.equal('worktreeRoot' in implementer, false)
+  store.close()
+
+  assert.deepEqual(open().getSession(task.workspaceId, 'test-client-c'), session)
+})
+
+test('records one result per environment and leaves the stage to the user', (t) => {
+  const { store } = setup(t)
+  const { work, task, implementer, tester } = inTest(store)
+  const a = tester('client-a')
+  const b = tester('client-b')
+  const report = (session: WorkSession, outcome: string, detail = 'Opened client 42') => store.submitTrial(session, {
+    environmentName: session.environmentId?.toUpperCase() ?? 'none', outcome: outcome as never, detail,
+  })
+  const plain = openSession(store, work.id, 'test', 'plain', task)
+
+  rejects(() => report(plain, 'passed'), /test session with an environment/)
+  rejects(() => report({ ...implementer, environmentId: 'client-a' }, 'passed'), /test session with an environment/)
+  rejects(() => report(a, 'ok'), /outcome must be one of: passed, failed, not-tried/)
+  rejects(() => report(a, 'passed', ' '), /detail is required/)
+
+  report(a, 'failed')
+  report(b, 'not-tried')
+  const tried = report(a, 'passed', 'Works now')
+  assert.equal(tried.stage, 'test')
+  assert.deepEqual(
+    tried.trials!.map(({ environmentId, environmentName, outcome, detail }) => [environmentId, environmentName, outcome, detail]),
+    [['client-b', 'CLIENT-B', 'not-tried', 'Opened client 42'], ['client-a', 'CLIENT-A', 'passed', 'Works now']],
+  )
+  const [event] = store.events(work.id, 1)
+  assert.deepEqual([event!.type, event!.author, event!.taskId], ['task-tried', 'agent', task.id])
+
+  // Without a failed result the user has to say why.
+  rejects(() => store.recordTaskResult(task.id, { passed: false, note: '' }), /note is required/)
+  const passed = store.recordTaskResult(task.id, { passed: true, note: '' })
+  assert.equal(passed.trials, undefined)
+  assert.deepEqual(passed.rounds[0]!.trials, tried.trials)
+  rejects(() => report(a, 'passed'), /is in review, not in test/)
+  assert.equal('trials' in store.recordTaskResult(task.id, { passed: true, note: '' }).rounds[1]!, false)
+})
+
+test('tries a task in several environments and sends every result back to one fix', (t) => {
+  const { store } = setup(t)
+  const { task, submit, tester } = inTest(store)
+  const own = tester('client-a')
+  const other = tester('client-c')
+  store.submitTrial(own, { environmentName: 'Client A', outcome: 'failed', detail: 'Client 42: the list is empty' })
+  store.submitTrial(other, { environmentName: 'Client C', outcome: 'passed', detail: 'Client 7: both addresses show' })
+
+  const back = store.recordTaskResult(task.id, { passed: false, note: '' })
+  assert.deepEqual([back.stage, back.trials, back.rounds[0]!.trials!.length], ['implement', undefined, 2])
+  assert.equal(store.pendingMessages()[0]!.text, [
+    `Yira: ${task.id} did not pass the test.`,
+    'Results by environment:\n- Client A: failed. Client 42: the list is empty\n- Client C: passed. Client 7: both addresses show',
+    'Make one fix that works for all these environments and submit the task again with task_submit.',
+  ].join('\n\n'))
+
+  const again = submit()
+  assert.deepEqual([again.stage, again.trials], ['test', undefined])
+  assert.deepEqual(again.rounds, back.rounds)
+})
+
+test('migrates a database without environments keeping what it had', (t) => {
+  const { databasePath } = setup(t)
+  const oldPath = `${databasePath}.v6`
+  const old = openWorkDatabase(oldPath, WORK_MIGRATIONS.slice(0, 6))
+  old.exec(`
+    INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
+    VALUES ('w', 'OLD', 'Old', 'Old', '[]', 'short', 'tasks', '{}', 'at', 'at');
+    INSERT INTO tasks (id, work_id, number, workspace_id, title, description, criteria, depends_on, stage, evidence,
+      rounds, failed_rounds, created_at, updated_at)
+    VALUES ('OLD-1', 'w', 1, 'api', 'T', '', '[]', '[]', 'test', '[]', '[]', 0, 'at', 'at');
+    INSERT INTO sessions (workspace_id, tile_id, provider, work_id, task_id, stage, opened_at)
+    VALUES ('api', 'tile', 'claude', 'w', 'OLD-1', 'test', 'at');
+  `)
+  old.close()
+
+  const store = createWorkStore({ databasePath: oldPath })
+  const { works, tasks, sessions } = store.snapshot()
+  assert.equal('environmentIds' in works[0]!, false)
+  assert.equal('data' in tasks[0]! || 'trials' in tasks[0]!, false)
+  assert.equal('environmentId' in sessions[0]! || 'worktreeRoot' in sessions[0]!, false)
+  assert.deepEqual(store.updateWork('w', { environmentIds: ['client-a'] }).environmentIds, ['client-a'])
+  assert.ok(existsSync(`${oldPath}.v6.bak`))
+  // Before the temporary folder is removed.
+  store.close()
+})
+
+test('keeps the answers and what is owed to the test of each environment apart', (t) => {
+  const { store } = setup(t)
+  const { work, task, tester } = inTest(store)
+  const a = tester('client-a')
+  const b = tester('client-b')
+  const ask = (session: WorkSession, question: string) => (
+    store.addQuestion(session, { text: question, context: '', options: [] }).id
+  )
+  const owed = () => store.pendingMessages().map((message) => [message.questionId, message.tileId])
+  const open = (environmentId: string | undefined, tileId: string) => store.registerSession({
+    tileId, workspaceId: task.workspaceId, provider: 'claude', workId: work.id, taskId: task.id, stage: 'test',
+    ...(environmentId ? { environmentId } : {}),
+  })
+
+  const first = ask(a, 'Which client?')
+  store.answerQuestion(first, '42')
+  assert.deepEqual(owed(), [[first, a.tileId]])
+
+  // Neither another environment nor a session without one takes it.
+  open('client-b', 'b-again')
+  open(undefined, 'plain')
+  assert.deepEqual(owed(), [[first, a.tileId]])
+
+  const second = ask(a, 'Which screen?')
+  store.removeSession(a.workspaceId, a.tileId)
+  store.answerQuestion(second, 'List')
+  assert.deepEqual(owed(), [[first, a.tileId], [second, a.tileId]])
+  open('client-b', 'b-third')
+  assert.deepEqual(owed(), [[first, a.tileId], [second, a.tileId]])
+  open('client-a', 'a-again')
+  assert.deepEqual(owed(), [[first, 'a-again'], [second, 'a-again']])
+
+  const third = ask(b, 'Which file?')
+  store.answerQuestion(third, 'CSV')
+  assert.deepEqual(owed().at(-1), [third, 'b-third'])
+})
+
+test('rejects the result of a test opened before the last round', (t) => {
+  const { store } = setup(t)
+  const { task, submit, tester } = inTest(store)
+  const old = tester('client-a')
+  const report = (session: WorkSession) => store.submitTrial(session, {
+    environmentName: 'Client A', outcome: 'passed', detail: 'Ran it',
+  })
+
+  store.recordTaskResult(task.id, { passed: false, note: 'Crashes' })
+  submit()
+  rejects(() => report(old), new RegExp(`This session tested an earlier version of ${task.id}\\. Ask the user to open a new test\\.`))
+  assert.equal(taskOf(store).trials, undefined)
+  assert.equal(report(tester('client-a')).trials!.length, 1)
+})

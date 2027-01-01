@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { createZstdDecompress } from 'node:zlib'
 
 import {
   AGENT_PROVIDER_COMMANDS,
@@ -197,6 +198,94 @@ export async function agentSessionExists(
     }
   }
   return false
+}
+
+export interface CodexConversation {
+  id: string
+  cwd: string
+  /** When Codex started the conversation, which is before its first message. */
+  createdAt: number
+}
+
+const ROLLOUT_NAME = /^rollout-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-.+\.jsonl(\.zst)?$/
+const MAX_ROLLOUT_HEADER_CHARS = 2 * 1024 * 1024
+const MAX_ROLLOUT_DAYS = 400
+
+/** The first line of a rollout, which can be long and, for an old one, compressed. */
+async function readFirstLine(path: string, compressed: boolean): Promise<string> {
+  const handle = await fs.open(path, 'r')
+  const file = handle.createReadStream()
+  const stream = compressed ? file.pipe(createZstdDecompress()) : file
+  if (compressed) file.on('error', (error) => stream.destroy(error))
+  try {
+    let text = ''
+    for await (const chunk of stream.setEncoding('utf8')) {
+      text += chunk
+      const end = text.indexOf('\n')
+      if (end >= 0) return text.slice(0, end)
+      if (text.length > MAX_ROLLOUT_HEADER_CHARS) break
+    }
+    throw new Error('Unreadable Codex rollout')
+  } finally {
+    file.destroy()
+  }
+}
+
+function parseConversation(line: string): CodexConversation | null {
+  const record = JSON.parse(line) as { type?: unknown; payload?: Record<string, unknown> }
+  if (record.type !== 'session_meta' || !record.payload) throw new Error('Unreadable Codex rollout')
+  const { id, cwd, timestamp, originator, source, thread_source: threadSource } = record.payload
+  // Only conversations of the terminal interface: its source is `vscode` when a background server runs it.
+  if (originator !== 'codex-tui' && originator !== 'codex_cli_rs') return null
+  if (typeof source !== 'string' || source === 'exec' || (threadSource !== undefined && threadSource !== 'user')) {
+    return null
+  }
+  const createdAt = typeof timestamp === 'string' ? Date.parse(timestamp) : Number.NaN
+  if (!normalizeResumeId(id) || typeof cwd !== 'string' || Number.isNaN(createdAt)) {
+    throw new Error('Unreadable Codex rollout')
+  }
+  return { id: id as string, cwd, createdAt }
+}
+
+/**
+ * Conversations started in the terminal since a moment. Codex writes the file of one with its first
+ * message. Only the folders of those dates are read, and a file that cannot be read throws: a caller
+ * that picks one conversation must not miss another.
+ */
+export async function listCodexConversations(
+  since: number,
+  homeDirectory = homedir(),
+): Promise<CodexConversation[]> {
+  const root = providerRoot('codex', homeDirectory)
+  const conversations: CodexConversation[] = []
+  const day = new Date(since)
+  day.setHours(0, 0, 0, 0)
+  for (let index = 0; day.getTime() <= Date.now(); index += 1, day.setDate(day.getDate() + 1)) {
+    if (index === MAX_ROLLOUT_DAYS) throw new Error('Too many Codex rollout folders')
+    const directory = join(
+      root,
+      String(day.getFullYear()),
+      String(day.getMonth() + 1).padStart(2, '0'),
+      String(day.getDate()).padStart(2, '0'),
+    )
+    let names: string[]
+    try {
+      names = await fs.readdir(directory)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+      throw error
+    }
+    for (const name of names) {
+      const match = ROLLOUT_NAME.exec(name)
+      if (!match) continue
+      const [, date, hours, minutes, seconds, compressed] = match
+      // The name has the local start time without milliseconds.
+      if (Date.parse(`${date}T${hours}:${minutes}:${seconds}`) + 1_000 <= since) continue
+      const conversation = parseConversation(await readFirstLine(join(directory, name), compressed !== undefined))
+      if (conversation && conversation.createdAt >= since) conversations.push(conversation)
+    }
+  }
+  return conversations
 }
 
 export async function detectInstalledAgentProviders(

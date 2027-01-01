@@ -5,6 +5,7 @@ import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/ty
 import { WORK_STAGES, type WorkStage } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
 import { useWork } from '@/hooks/useWork'
+import { useSettingsStore } from '@/store/settingsStore'
 import { filterEntries, isWorkActive, worksInWorkspace } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
 import { BackButton, workButtonClass, type NewWorkDraft, type WorkFocus, type WorkViewContext } from './shared'
@@ -51,6 +52,7 @@ export function WorkScreen({
   const [workspaceId, setWorkspaceId] = useState('')
   const [workId, setWorkId] = useState('')
   const [stage, setStage] = useState<WorkStage | ''>('')
+  const environments = useSettingsStore((state) => state.environments)
 
   useEffect(() => {
     if (initialWorkId) setRoute({ name: 'work', workId: initialWorkId })
@@ -67,6 +69,7 @@ export function WorkScreen({
     workspaceName: (id) => workspaces.find((workspace) => workspace.id === id)?.name || id,
     sessions,
     providers,
+    environments,
     defaults,
     run,
     onOpenSession,

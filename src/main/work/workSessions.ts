@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
+import { composeProjectName, environmentsForWorkspaces, type Environment } from '@shared/environments'
 import type { SupportedLanguage } from '@shared/language'
 import type { AgentActiveSession, AgentSessionCreateResult } from '@shared/types'
 import {
@@ -26,6 +27,7 @@ export interface WorkSessionOpenerDependencies {
   getActiveSessions: () => AgentActiveSession[]
   getWorkspaces: () => Promise<WorkSessionWorkspace[]>
   getLanguage: () => SupportedLanguage
+  getEnvironments: () => readonly Environment[]
   directoryExists?: (path: string) => Promise<boolean>
 }
 
@@ -54,17 +56,24 @@ function oneLine(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim()
 }
 
-function sessionPrompt(language: SupportedLanguage, work: Work, task: WorkTask | undefined): string {
+/** The environment goes first: the first line is the session title, which gets cut. */
+function sessionPrompt(
+  language: SupportedLanguage,
+  work: Work,
+  task: WorkTask | undefined,
+  environment: Environment | undefined,
+): string {
   const stage = TASK_STAGE_NAMES[language][task?.stage === 'test' || task?.stage === 'review' ? task.stage : 'implement']
   const title = oneLine(work.title)
+  const tried = environment ? ` [${oneLine(environment.name)}]` : ''
   if (language === 'es') {
     const heading = task
-      ? `${task.id}: ${oneLine(task.title)} (trabajo: ${title}; etapa: ${stage})`
+      ? `${task.id}${tried}: ${oneLine(task.title)} (trabajo: ${title}; etapa: ${stage})`
       : `Diseño: ${title}`
     return `${heading}\nEmpieza llamando a la herramienta work_context.`
   }
   const heading = task
-    ? `${task.id}: ${oneLine(task.title)} (work: ${title}; stage: ${stage})`
+    ? `${task.id}${tried}: ${oneLine(task.title)} (work: ${title}; stage: ${stage})`
     : `Design: ${title}`
   return `${heading}\nStart by calling the work_context tool.`
 }
@@ -92,11 +101,20 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
     return { workspaceId, addDirectories: [...folders.values()].slice(1) }
   }
 
+  /** Worktree of the latest implementation of the task, where its changes are; none if it used the workspace. */
+  async function implementationRoot(work: Work, task: WorkTask): Promise<string | undefined> {
+    const root = deps.store.snapshot().sessions.filter((session) => (
+      session.workId === work.id && session.taskId === task.id && session.stage === 'implement'
+    )).at(-1)?.worktreeRoot
+    return root !== undefined && await directoryExists(root) ? root : undefined
+  }
+
   async function launch(
     input: WorkSessionOpenInput,
     work: Work,
     task: WorkTask | undefined,
     stage: WorkStage,
+    environment: Environment | undefined,
   ): Promise<AgentSessionCreateResult> {
     const workspaces = await deps.getWorkspaces()
     let workspaceId: string
@@ -110,13 +128,18 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
       ({ workspaceId, addDirectories } = await designFolders(work, workspaces))
     }
 
+    // A task that is already implemented is checked where its changes are.
+    const checked = task && (stage === 'test' || stage === 'review') ? await implementationRoot(work, task) : undefined
+    const environmentIds = stage === 'design' || stage === 'implement' ? work.environmentIds ?? [] : []
+
     const launcher = deps.getLauncher()
     if (!launcher) throw new WorkError('Yira is still starting; try again')
     return launcher({
       workspaceId,
-      prompt: sessionPrompt(deps.getLanguage(), work, task),
+      prompt: sessionPrompt(deps.getLanguage(), work, task, environment),
       ...(input.provider ? { provider: input.provider } : {}),
       ...(input.worktree === true && stage === 'implement' ? { worktree: true } : {}),
+      ...(checked && !environment ? { existingWorktreePath: checked } : {}),
     }, {
       beforeLaunch: (target) => {
         deps.store.registerSession({
@@ -126,11 +149,23 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
           workId: work.id,
           ...(task ? { taskId: task.id } : {}),
           stage,
+          ...(environment ? { environmentId: environment.id } : {}),
+          ...(target.worktreeRoot ? { worktreeRoot: target.worktreeRoot } : {}),
         })
       },
       onLaunchFailed: (target) => deps.store.removeSession(target.workspaceId, target.tileId),
       ...(addDirectories.length > 0 ? { addDirectories } : {}),
-      ...(stage === 'implement' ? {} : { readOnly: true }),
+      ...(stage === 'implement' ? {} : { readOnly: environment ? 'edit-tools' : true }),
+      ...(checked && !environment ? { optionalWorktree: true } : {}),
+      ...(environmentIds.length > 0 ? { environments: { ids: environmentIds } } : {}),
+      // Each trial runs on its own: its copy of the code, its database and its variables file.
+      ...(task && environment ? {
+        environments: { ids: [environment.id], requireVariables: true },
+        copyWorktree: {
+          ...(checked ? { sourceRoot: checked } : {}),
+          name: `${task.id.toLowerCase()}-${composeProjectName(environment.name)}`,
+        },
+      } : {}),
     })
   }
 
@@ -151,12 +186,31 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
       throw new WorkError('This work is not in design')
     }
 
-    const key = JSON.stringify([work.id, task?.id, stage])
+    const { environmentId } = input
+    let environment: Environment | undefined
+    if (environmentId !== undefined) {
+      if (!task || stage !== 'test') throw new WorkError('Only a task in test can be tried in an environment')
+      const environments = deps.getEnvironments()
+      if (!environments.some((candidate) => candidate.id === environmentId)) {
+        throw new WorkError('This environment no longer exists')
+      }
+      environment = environmentsForWorkspaces(environments, [task.workspaceId])
+        .find((candidate) => candidate.id === environmentId)
+      if (!environment) throw new WorkError('This environment is not available in the workspace of this task')
+    }
+
+    // A trial is over once it reported, or when a later round made its copy of the code old.
+    const since = task?.rounds.at(-1)?.at ?? ''
+    const reportedAt = task?.trials?.find((trial) => trial.environmentId === environmentId)?.at
+    const key = JSON.stringify([work.id, task?.id, stage, environmentId])
     const active = deps.getActiveSessions()
     const running = snapshot.sessions.some((session) => (
       session.workId === work.id
       && session.taskId === task?.id
       && session.stage === stage
+      && session.environmentId === environmentId
+      && (environmentId === undefined
+        || (session.openedAt >= since && !(reportedAt !== undefined && reportedAt >= session.openedAt)))
       && active.some((candidate) => (
         candidate.workspaceId === session.workspaceId
         && candidate.tileId === session.tileId
@@ -164,12 +218,13 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
       ))
     ))
     if (running || opening.has(key)) {
+      if (environment) throw new WorkError(`This task is already being tried in ${environment.name}`)
       throw new WorkError(task ? 'This task already has a running session' : 'This work already has a design session')
     }
 
     opening.add(key)
     try {
-      return await launch(input, work, task, stage)
+      return await launch(input, work, task, stage, environment)
     } finally {
       opening.delete(key)
     }

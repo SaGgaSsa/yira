@@ -15,6 +15,7 @@ import type {
   AgentSessionPinResult,
   AgentSessionTranscriptQuery,
   AgentSessionTranscriptResult,
+  AgentActiveSession,
   AgentActiveSessionSnapshot,
   AgentUsageSnapshot,
   AgentUsageHistoryRequest,
@@ -27,12 +28,15 @@ import type {
 import { getAgentPromptIssue } from '@shared/agentPrompt'
 import { isBotAvailableInWorkspace, isValidBotId, type BotDefinition } from '@shared/bots'
 import { isValidWorktreeName } from '@shared/worktreeName'
+import { environmentsForWorkspaces, normalizeEnvironmentIds, type Environment } from '@shared/environments'
 import type { AgentUsageService } from '../agentUsage'
 import type { AgentUsageIndex } from '../agentUsageIndex'
 import { hasManagedAgentHooks } from '../agentHookConfiguration'
 import {
+  agentSessionExists,
   getAgentHomeDirectory,
   getAgentProviderAvailability,
+  listCodexConversations,
   normalizeResumeId,
 } from '../agents/providers'
 import { agentSessionRegistry, type AgentSessionRegistry } from '../agents/registry'
@@ -66,6 +70,7 @@ import {
   removeWorkspaceLinks,
 } from '../agents/workspaceLinks'
 import { resolveAgentCwd } from '../agents/terminal'
+import { resolveTileBot } from '../agents/botLaunch'
 import {
   isSafeAgentHistoryQueryInput,
   isAgentProvider,
@@ -116,6 +121,12 @@ export interface AgentIPCOptions {
   worktreesDirectory?: () => Promise<string>
   workspaceLinks?: AgentIPCWorkspaceLinks
   getBot?: (id: string) => Promise<BotDefinition | null>
+  environments?: () => Environment[] | Promise<Environment[]>
+  restartSession?: (target: TerminalSessionTarget, spec: AgentsViewLaunchSpec) => Promise<unknown>
+  sessionExists?: (provider: AgentProvider, sessionId: string) => Promise<boolean>
+  codexConversations?: typeof listCodexConversations
+  /** True when something else, such as a work, decides the environments of the session. */
+  hasFixedEnvironments?: (workspaceId: string, tileId: string) => boolean
 }
 
 export interface AgentIPCWorkspaceLinks {
@@ -143,6 +154,7 @@ interface NormalizedAgentSessionCreateInput {
   existingWorktreePath?: string
   provider?: AgentProvider
   botId?: string
+  environmentIds?: string[]
 }
 
 const WORKSPACE_WORKTREES_FOLDER = '.worktrees'
@@ -466,6 +478,13 @@ function normalizeCreateInput(
     botId = value.botId
   }
 
+  let environmentIds: string[] | undefined
+  if (value.environmentIds !== undefined) {
+    const ids = normalizeEnvironmentIds(value.environmentIds)
+    if (!ids) throw new Error('Invalid agent environments')
+    if (ids.length > 0) environmentIds = ids
+  }
+
   const images = resumeSessionId
     ? []
     : normalizeAgentPromptImages(promptImageDirectory, value.images)
@@ -482,6 +501,7 @@ function normalizeCreateInput(
     ...(worktreeName !== undefined ? { worktreeName } : {}),
     ...(existingWorktreePath !== undefined ? { existingWorktreePath } : {}),
     ...(value.provider !== undefined ? { provider: value.provider } : {}),
+    ...(environmentIds ? { environmentIds } : {}),
   }
 }
 
@@ -552,10 +572,34 @@ async function moveAgentSessionToTile(options: AgentIPCOptions, target: Terminal
   await terminal.moveAgentsViewSessionToTile(target)
 }
 
+async function requireOfferedEnvironments(
+  options: AgentIPCOptions,
+  workspaceId: string,
+  ids: readonly string[],
+): Promise<void> {
+  if (ids.length === 0) return
+  const environments = options.environments
+    ? await options.environments()
+    : (await import('./settings')).getEnvironments()
+  const offered = new Set(environmentsForWorkspaces(environments, [workspaceId]).map(({ id }) => id))
+  if (ids.some((id) => !offered.has(id))) {
+    throw new Error('An environment is not available in this workspace')
+  }
+}
+
+/** How each running session was launched, to restart it with other environments. */
+const launchSpecs = new Map<string, AgentsViewLaunchSpec>()
+
+function launchSpecKey({ workspaceId, tileId }: TerminalSessionTarget): string {
+  return `${workspaceId}\u0000${tileId}`
+}
+
 export interface AgentSessionLaunchTarget {
   workspaceId: string
   tileId: string
   provider: AgentProvider
+  /** Root of the new or existing worktree the session runs in. */
+  worktreeRoot?: string
 }
 
 /** Extras for main-process callers; the renderer cannot pass them. */
@@ -565,7 +609,17 @@ export interface AgentSessionLaunchOptions {
   /** Runs when beforeLaunch or the launch itself fails. */
   onLaunchFailed?: (target: AgentSessionLaunchTarget) => void
   addDirectories?: string[]
-  readOnly?: boolean
+  readOnly?: AgentsViewLaunchSpec['readOnly']
+  /** A new worktree copied from a checkout, by default the workspace folder, with its uncommitted files. */
+  copyWorktree?: {
+    sourceRoot?: string
+    /** Branch and folder name; a taken one gets a numeric suffix. */
+    name: string
+  }
+  /** The existing worktree of the input is only preferred: without it the session starts in the workspace folder. */
+  optionalWorktree?: boolean
+  /** Replaces the environments of the input and does not need the workspace to offer them. */
+  environments?: AgentsViewLaunchSpec['environments']
 }
 
 export type AgentSessionLauncher = (
@@ -607,6 +661,17 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
     const enabled = await enabledProviders(options)
     if (!config) throw new Error('This workspace has no enabled agent')
 
+    let environments: AgentsViewLaunchSpec['environments']
+    if (launchOptions.environments) {
+      const ids = normalizeEnvironmentIds(launchOptions.environments.ids)
+      if (!ids) throw new Error('Invalid agent environments')
+      const { requireVariables } = launchOptions.environments
+      if (ids.length > 0) environments = { ids, ...(requireVariables ? { requireVariables } : {}) }
+    } else if (input.environmentIds) {
+      await requireOfferedEnvironments(options, input.workspaceId, input.environmentIds)
+      environments = { ids: input.environmentIds }
+    }
+
     const bot = input.botId ? await resolveBot(getBot, input.botId, input.workspaceId) : undefined
     const requestedProvider = bot?.provider ?? input.provider
 
@@ -640,8 +705,16 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
     let sessionView: string | undefined
     let addDirectories: string[] | undefined
 
-    if (input.worktree) {
-      if (!config.rootFolderPath) throw new Error('Agent worktree requires a workspace folder')
+    const { copyWorktree } = launchOptions
+    if (copyWorktree && (input.worktree || input.existingWorktreePath || input.resumeSessionId)) {
+      throw new Error('Invalid agent worktree option')
+    }
+    const needsRepository = 'Testing in an environment needs a Git repository with at least one commit in this workspace'
+
+    if (input.worktree || copyWorktree) {
+      if (!config.rootFolderPath) {
+        throw new Error(copyWorktree ? needsRepository : 'Agent worktree requires a workspace folder')
+      }
       const workspaceRepositories = await worktrees.resolveWorkspaceWorktreeRepositories({
         rootPath: config.rootFolderPath,
         configuredRepositoryPaths: config.sourceControlRepositoryPaths,
@@ -656,7 +729,7 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
         repositories = repositories.filter(({ relativePath }) => requested.has(relativePath))
       }
       if (repositories.length === 0) {
-        throw new Error('Agent worktrees require a Git repository with at least one commit')
+        throw new Error(copyWorktree ? needsRepository : 'Agent worktrees require a Git repository with at least one commit')
       }
       if (repositories.length > 32) {
         throw new Error('Agent worktrees support up to 32 repositories')
@@ -672,6 +745,11 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
         sessionId: tileId,
         baseDirectory: base,
         ...(input.worktreeName ? { name: input.worktreeName } : {}),
+        ...(copyWorktree ? {
+          name: copyWorktree.name,
+          uniqueName: true,
+          sourceRoot: copyWorktree.sourceRoot ?? config.rootFolderPath,
+        } : {}),
       })
       worktree = createdWorktree
       cwd = worktree.root
@@ -704,15 +782,28 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
         configuredRepositoryPaths: config.sourceControlRepositoryPaths,
         activeRoots: liveWorktreeRoots(registry),
       })
-      const option = available.find((candidate) => sameWorktreePath(candidate.path, input.existingWorktreePath as string))
-      if (!option || option.missing) throw new Error('This worktree is no longer available')
-      cwd = option.path
-      worktree = {
-        root: option.path,
-        branch: option.branch ?? option.head,
-        worktrees: [],
+      const requested = input.existingWorktreePath
+      // Git lists real paths, which a stored root that goes through a link does not match as text.
+      const real = await fs.realpath(requested).catch(() => requested)
+      let option = available.find((candidate) => (
+        sameWorktreePath(candidate.path, requested) || sameWorktreePath(candidate.path, real)
+      ))
+      // A replica with a single module is listed as that module, inside its root.
+      if (!option && await links.has(requested)) {
+        const inside = available.find((candidate) => worktreePathsOverlap(candidate.path, real))
+        if (inside) option = { ...inside, path: requested }
       }
-      if (isWorkspaceContainer(repositories) && !(await links.has(option.path))) {
+      if (!option || option.missing) {
+        if (!launchOptions.optionalWorktree) throw new Error('This worktree is no longer available')
+      } else {
+        cwd = option.path
+        worktree = {
+          root: option.path,
+          branch: option.branch ?? option.head,
+          worktrees: [],
+        }
+      }
+      if (option && worktree && isWorkspaceContainer(repositories) && !(await links.has(option.path))) {
         const view = sessionViewRoot(config.rootFolderPath, tileId)
         try {
           await links.link({
@@ -732,7 +823,7 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
     }
 
     const target = { workspaceId: input.workspaceId, tileId }
-    const launchTarget = { ...target, provider }
+    const launchTarget = { ...target, provider, ...(worktree ? { worktreeRoot: worktree.root } : {}) }
     const directories = [...(addDirectories ?? []), ...(launchOptions.addDirectories ?? [])]
     const spec: AgentsViewLaunchSpec = {
       provider,
@@ -741,7 +832,7 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
       ...(input.resumeSessionId ? { resumeSessionId: input.resumeSessionId } : {}),
       cwd,
       ...(directories.length > 0 ? { addDirectories: directories } : {}),
-      ...(launchOptions.readOnly ? { readOnly: true } : {}),
+      ...(launchOptions.readOnly ? { readOnly: launchOptions.readOnly } : {}),
       title,
       ...(worktree ? {} : { relativeCwd: input.resumeCwd ?? '.' }),
       ...(worktree ? {
@@ -752,6 +843,7 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
         },
       } : {}),
       ...(bot ? { bot: { id: bot.id, role: bot.role, model: bot.model, tools: bot.tools } } : {}),
+      ...(environments ? { environments } : {}),
     }
 
     try {
@@ -768,6 +860,7 @@ export function createAgentSessionLauncher(options: AgentIPCOptions = {}): Agent
       throw error
     }
 
+    launchSpecs.set(launchSpecKey(target), spec)
     return { workspaceId: input.workspaceId, tileId, provider }
   }
 }
@@ -801,6 +894,7 @@ export function createAgentSessionCloser(options: AgentIPCOptions = {}): AgentSe
     const target = { workspaceId, tileId }
     await destroyAgentSession(options, target)
     registry.remove(workspaceId, tileId)
+    launchSpecs.delete(launchSpecKey(target))
 
     try {
       const config = await workspaceAgentConfig(workspaceId)
@@ -845,6 +939,158 @@ export function createAgentSessionCloser(options: AgentIPCOptions = {}): AgentSe
       }
     }
     return { worktree: worktreeResult, ...(worktreeResult === 'kept' && worktreeRoot ? { worktreeRoot } : {}) }
+  }
+}
+
+/** The launch of a session started before the app restarted, as far as the registry knows it. */
+async function rebuildLaunchSpec(
+  options: AgentIPCOptions,
+  session: AgentActiveSession,
+): Promise<AgentsViewLaunchSpec> {
+  const workspaceAgentConfig = options.workspaceAgentConfig ?? getWorkspaceAgentConfigById
+  const links = options.workspaceLinks ?? defaultWorkspaceLinks
+  const config = await workspaceAgentConfig(session.workspaceId)
+  if (!config) throw new Error('This workspace has no enabled agent')
+  const { provider, tileId, worktreeRoot } = session
+  const rootFolderPath = config.rootFolderPath?.trim() ? config.rootFolderPath : undefined
+
+  let cwd = worktreeRoot ?? resolveAgentCwd(rootFolderPath ?? homedir(), session.cwd)
+  let addDirectories: string[] | undefined
+  if (worktreeRoot && rootFolderPath) {
+    const view = sessionViewRoot(rootFolderPath, tileId)
+    if (await links.has(view)) {
+      cwd = view
+      addDirectories = [worktreeRoot]
+    }
+  }
+
+  let bot: AgentsViewLaunchSpec['bot']
+  if (session.botId) {
+    const definition = await (options.getBot ?? getBotById)(session.botId)
+    bot = resolveTileBot(definition, { workspaceId: session.workspaceId, provider, newConversation: true }) ?? undefined
+  }
+
+  return {
+    provider,
+    providerConfig: config.agentProviders[provider],
+    cwd,
+    ...(addDirectories ? { addDirectories } : {}),
+    ...(session.title !== undefined ? { title: session.title } : {}),
+    ...(worktreeRoot ? {
+      worktree: { root: worktreeRoot, branch: session.worktreeBranch ?? '', worktrees: session.worktrees ?? [] },
+    } : { relativeCwd: session.cwd ?? '.' }),
+    ...(bot ? { bot } : {}),
+  }
+}
+
+const UNKNOWN_CONVERSATION = 'Yira does not know the conversation of this session yet. Open a new one.'
+
+async function folderIdentity(path: string): Promise<string> {
+  const real = await fs.realpath(path).catch(() => resolve(path))
+  return process.platform === 'win32' ? real.toLowerCase() : real
+}
+
+/** Launched by this app run without a conversation or a prompt, and not seen working since. */
+function hasNotWorked(registry: AgentSessionRegistry, session: AgentActiveSession): boolean {
+  const launched = launchSpecs.get(launchSpecKey(session))
+  return launched !== undefined && launched.prompt === undefined && launched.resumeSessionId === undefined
+    && registry.turnState(session.workspaceId, session.tileId) !== 'worked'
+}
+
+/**
+ * The conversation of a Codex session Yira started without knowing its id, told apart by folder and start
+ * time. Null when it surely has none yet; throws when that is not certain or several could be it.
+ */
+async function findCodexConversation(
+  options: AgentIPCOptions,
+  registry: AgentSessionRegistry,
+  session: AgentActiveSession,
+  cwd: string,
+): Promise<string | null> {
+  let conversations: Awaited<ReturnType<typeof listCodexConversations>>
+  try {
+    const since = Date.parse(session.startedAt)
+    conversations = await (options.codexConversations ?? listCodexConversations)(since)
+  } catch {
+    throw new Error(UNKNOWN_CONVERSATION)
+  }
+
+  const folder = await folderIdentity(cwd)
+  const others = registry.snapshot().sessions.filter((other) => (
+    other.status !== 'exited' && !(other.workspaceId === session.workspaceId && other.tileId === session.tileId)
+  ))
+  const owned = new Set(others.map((other) => other.sessionId))
+  const inFolder: typeof conversations = []
+  for (const conversation of conversations) {
+    if (!owned.has(conversation.id) && await folderIdentity(conversation.cwd) === folder) inFolder.push(conversation)
+  }
+
+  if (hasNotWorked(registry, session)) {
+    // Codex writes the file with the first message. Either it reports its state and none was sent, or
+    // there is no file that could be its conversation.
+    if (registry.turnState(session.workspaceId, session.tileId) === 'idle' || inFolder.length === 0) return null
+    throw new Error(UNKNOWN_CONVERSATION)
+  }
+  if (inFolder.length !== 1) throw new Error(UNKNOWN_CONVERSATION)
+
+  // Another session with an unknown conversation in the same folder could be the one that started it.
+  for (const other of others) {
+    if (other.provider !== 'codex' || other.sessionId !== other.tileId || hasNotWorked(registry, other)) continue
+    if (Date.parse(other.startedAt) > inFolder[0].createdAt) continue
+    const otherCwd = launchSpecs.get(launchSpecKey(other))?.cwd
+      ?? await rebuildLaunchSpec(options, other).then((spec) => spec.cwd, () => undefined)
+    if (otherCwd === undefined || await folderIdentity(otherCwd) === folder) throw new Error(UNKNOWN_CONVERSATION)
+  }
+  return inFolder[0].id
+}
+
+/** Restarts the agent of a session with other environments, keeping its conversation. */
+function createAgentSessionEnvironmentsSetter(options: AgentIPCOptions): (rawInput: unknown) => Promise<void> {
+  const registry = options.registry ?? agentSessionRegistry
+  const sessionExists = options.sessionExists ?? agentSessionExists
+
+  return async (rawInput) => {
+    if (!isRecord(rawInput)) throw new Error('Invalid agent session input')
+    const workspaceId = normalizeAgentOpaqueId(rawInput.workspaceId)
+    const tileId = normalizeAgentOpaqueId(rawInput.tileId)
+    if (!workspaceId || !tileId) throw new Error('Invalid agent session id')
+    const ids = normalizeEnvironmentIds(rawInput.environmentIds)
+    if (!ids) throw new Error('Invalid agent environments')
+
+    const session = registry.get(workspaceId, tileId)
+    if (!session) throw new Error('Agent session not found')
+    if (session.surface !== 'agents-view') throw new Error('Only Agents View sessions can change environments')
+    if (session.status === 'exited') throw new Error('Agent session is no longer running')
+    if (options.hasFixedEnvironments?.(workspaceId, tileId)) {
+      throw new Error('The environments of this session come from its work.')
+    }
+    await requireOfferedEnvironments(options, workspaceId, ids)
+
+    const target = { workspaceId, tileId }
+    const key = launchSpecKey(target)
+    const launched = launchSpecs.get(key) ?? await rebuildLaunchSpec(options, session)
+    const { prompt: _prompt, resumeSessionId: _resume, environments: _previous, ...base } = launched
+    const spec: AgentsViewLaunchSpec = { ...base, ...(ids.length > 0 ? { environments: { ids } } : {}) }
+    // A session id equal to the tile id is synthetic: Codex picks its own.
+    const conversation = session.provider === 'codex' && session.sessionId === tileId
+      ? await findCodexConversation(options, registry, session, launched.cwd)
+      : await sessionExists(session.provider, session.sessionId) ? session.sessionId : null
+    const relaunch: AgentsViewLaunchSpec = conversation
+      ? {
+          ...spec,
+          resumeSessionId: conversation,
+          // A resumed conversation keeps its own model, which the user may have changed.
+          ...(spec.bot ? { bot: { ...spec.bot, model: '' } } : {}),
+        }
+      : spec
+
+    if (options.restartSession) {
+      await options.restartSession(target, relaunch)
+    } else {
+      const terminal = await import('./terminal')
+      await terminal.restartAgentsViewSession(target, relaunch)
+    }
+    launchSpecs.set(key, spec)
   }
 }
 
@@ -964,6 +1210,10 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
   ipcMain.handle('agents:sessions:close', (_event, rawInput: unknown): Promise<AgentSessionCloseResult> =>
     closeSession(rawInput))
 
+  const setSessionEnvironments = createAgentSessionEnvironmentsSetter(options)
+  ipcMain.handle('agents:sessions:setEnvironments', (_event, rawInput: unknown): Promise<void> =>
+    setSessionEnvironments(rawInput))
+
   ipcMain.handle('agents:sessions:pin', async (_event, rawInput: unknown): Promise<AgentSessionPinResult> => {
     if (!isRecord(rawInput)) throw new Error('Invalid agent session input')
     const workspaceId = normalizeAgentOpaqueId(rawInput.workspaceId)
@@ -977,6 +1227,7 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
     if (session.worktreeRoot) throw new Error('Agent sessions in a worktree cannot be moved to a tile')
 
     await moveAgentSessionToTile(options, { workspaceId, tileId })
+    launchSpecs.delete(launchSpecKey({ workspaceId, tileId }))
     return {
       provider: session.provider,
       // A sessionId equal to the tile id is synthetic (a fresh Codex session)
@@ -984,6 +1235,7 @@ export function registerAgentsIPC(options: AgentIPCOptions = {}): void {
       ...(session.sessionId !== tileId ? { sessionId: session.sessionId } : {}),
       ...(session.cwd !== undefined ? { cwd: session.cwd } : {}),
       ...(session.botId !== undefined ? { botId: session.botId } : {}),
+      ...(session.environmentIds !== undefined ? { environmentIds: session.environmentIds } : {}),
     }
   })
 

@@ -6,6 +6,7 @@ import { homedir } from 'os'
 import { is } from '@electron-toolkit/utils'
 import { YIRA_HOME } from '../paths'
 import type { AgentProvider, AgentUsageSource, ClaudeStatusLineMutationResult, ClaudeStatusLineState, UserSettings } from '@shared/types'
+import type { Environment } from '@shared/environments'
 import { CONFIGURABLE_SHORTCUT_IDS, normalizeShortcutSettings } from '@shared/shortcuts'
 import { normalizeUserSettings } from '@shared/userSettings'
 import { writeFileAtomic, writeFileAtomicFollowingLinks } from '@shared/atomicWrite'
@@ -66,6 +67,10 @@ export function getEnabledAgentUsageSources(): AgentUsageSource[] {
 /** Folder chosen for new agent worktrees, or an empty string to use the workspace default. */
 export function getWorktreesDirectory(): string {
   return currentSettings?.worktreesDirectory ?? ''
+}
+
+export function getEnvironments(): Environment[] {
+  return currentSettings?.environments ?? []
 }
 
 function getAgentHookPath(provider: AgentHookProvider): string {

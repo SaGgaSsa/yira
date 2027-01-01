@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { basename, dirname, resolve } from 'node:path'
@@ -1848,4 +1848,381 @@ test('rejects pinning an Agents View session that runs in a worktree', async () 
     /worktree cannot be moved to a tile/,
   )
   assert.equal(moves, 0)
+})
+
+function environmentOf(id: string, workspaceId: string) {
+  return {
+    id,
+    name: id,
+    connectionId: `${id}-connection`,
+    connectionName: id,
+    workspaceIds: [workspaceId],
+    variablesFile: '',
+    variablesMode: 'compose' as const,
+  }
+}
+
+interface EnvironmentIPC {
+  ipcMain: FakeIpcMain
+  module: typeof import('./agents')
+  registry: AgentSessionRegistry
+  launched: AgentsViewLaunchSpec[]
+  restarted: AgentsViewLaunchSpec[]
+}
+
+function registerEnvironmentIPC(options: Partial<import('./agents').AgentIPCOptions> = {}): EnvironmentIPC {
+  const ipcMain = new FakeIpcMain()
+  const module = loadAgentsIPC(ipcMain)
+  const registry = new AgentSessionRegistry()
+  const launched: AgentsViewLaunchSpec[] = []
+  const restarted: AgentsViewLaunchSpec[] = []
+  module.registerAgentsIPC({
+    registry,
+    enabledProviders: async () => ['claude', 'codex'],
+    workspaceAgentConfig: async () => workspaceAgentConfig(),
+    workspaceLinks: recordingWorkspaceLinks().links,
+    environments: () => [environmentOf('env-1', 'workspace-a'), environmentOf('env-2', 'workspace-b')],
+    createSession: async (target, spec) => {
+      launched.push(spec)
+      registry.register({
+        ...target,
+        sessionId: spec.resumeSessionId ?? (spec.provider === 'claude' ? 'claude-session' : target.tileId),
+        provider: spec.provider,
+        surface: 'agents-view',
+        title: spec.title,
+        cwd: spec.relativeCwd,
+      })
+    },
+    restartSession: async (_target, spec) => { restarted.push(spec) },
+    sessionExists: async () => true,
+    ...options,
+  })
+  return { ipcMain, module, registry, launched, restarted }
+}
+
+const sender = new FakeWebContents(300)
+
+function setEnvironments(ipc: EnvironmentIPC, tileId: string, environmentIds: unknown): Promise<unknown> {
+  return ipc.ipcMain.call('agents:sessions:setEnvironments', sender, {
+    workspaceId: 'workspace-a', tileId, environmentIds,
+  }) as Promise<unknown>
+}
+
+async function createWith(ipc: EnvironmentIPC, input: Record<string, unknown>): Promise<string> {
+  const result = await ipc.ipcMain.call('agents:sessions:create', sender, {
+    workspaceId: 'workspace-a', prompt: 'hello', ...input,
+  }) as { tileId: string }
+  return result.tileId
+}
+
+test('launches with the environments the workspace offers and rejects the rest', async () => {
+  const ipc = registerEnvironmentIPC()
+  await createWith(ipc, { environmentIds: ['env-1'] })
+  await createWith(ipc, { environmentIds: [] })
+  assert.deepEqual(ipc.launched.map((spec) => spec.environments), [{ ids: ['env-1'] }, undefined])
+
+  for (const environmentIds of [['env-2'], ['gone'], ['env-1', 'env-1'], 'env-1']) {
+    await assert.rejects(createWith(ipc, { environmentIds }), /environment/i)
+  }
+  assert.equal(ipc.launched.length, 2)
+})
+
+test('internal callers choose environments the workspace does not offer', async () => {
+  const ipc = registerEnvironmentIPC()
+  await ipc.module.getAgentSessionLauncher()!(
+    { workspaceId: 'workspace-a', environmentIds: ['env-1'] },
+    { environments: { ids: ['env-2'], requireVariables: true } },
+  )
+  assert.deepEqual(ipc.launched[0].environments, { ids: ['env-2'], requireVariables: true })
+})
+
+test('restarts a session with other environments, keeping how it was launched', async () => {
+  const ipc = registerEnvironmentIPC()
+  await ipc.module.getAgentSessionLauncher()!(
+    { workspaceId: 'workspace-a', prompt: 'hello', environmentIds: ['env-1'] },
+    { addDirectories: ['C:\\extra'], readOnly: true },
+  )
+  const tileId = ipc.registry.snapshot().sessions[0].tileId
+
+  await setEnvironments(ipc, tileId, [])
+  await setEnvironments(ipc, tileId, ['env-1'])
+
+  const { prompt: _prompt, environments: _environments, ...base } = ipc.launched[0]
+  assert.deepEqual(ipc.restarted, [
+    { ...base, resumeSessionId: 'claude-session' },
+    { ...base, resumeSessionId: 'claude-session', environments: { ids: ['env-1'] } },
+  ])
+})
+
+test('starts again without a prompt when the conversation was never saved', async () => {
+  const ipc = registerEnvironmentIPC({ sessionExists: async () => false })
+  const tileId = await createWith(ipc, {})
+  await setEnvironments(ipc, tileId, ['env-1'])
+  assert.equal(ipc.restarted[0].resumeSessionId, undefined)
+  assert.equal(ipc.restarted[0].prompt, undefined)
+})
+
+test('rebuilds the launch of a session from the registry after an app restart', async () => {
+  const ipc = registerEnvironmentIPC({
+    workspaceLinks: recordingWorkspaceLinks(() => true).links,
+    getBot: async () => fakeBot({ id: 'bot-1234', workspaces: { mode: 'selected', workspaceIds: ['workspace-a'] } }),
+  })
+  ipc.registry.register({
+    sessionId: 'saved', tileId: 'agent-old', workspaceId: 'workspace-a', provider: 'claude',
+    surface: 'agents-view', title: 'Old', worktreeRoot: 'C:\\worktrees\\old', worktreeBranch: 'feature',
+    botId: 'bot-1234',
+  })
+
+  await setEnvironments(ipc, 'agent-old', ['env-1'])
+
+  const [spec] = ipc.restarted
+  assert.equal(spec.resumeSessionId, 'saved')
+  assert.equal(spec.cwd, join('C:\\workspace', '.worktrees', '.sessions', basename(spec.cwd)))
+  assert.deepEqual(spec.addDirectories, ['C:\\worktrees\\old'])
+  assert.deepEqual(spec.worktree, { root: 'C:\\worktrees\\old', branch: 'feature', worktrees: [] })
+  assert.equal(spec.title, 'Old')
+  assert.equal(spec.bot?.id, 'bot-1234')
+  assert.equal(spec.bot?.model, '')
+})
+
+test('refuses to change the environments when it cannot or must not', async () => {
+  const ipc = registerEnvironmentIPC({ hasFixedEnvironments: (_workspaceId, tileId) => tileId === 'agent-work' })
+  const session = { workspaceId: 'workspace-a', surface: 'agents-view' as const, provider: 'claude' as const }
+  ipc.registry.register({ ...session, tileId: 'agent-work', sessionId: 'a' })
+  ipc.registry.register({ ...session, tileId: 'agent-codex', sessionId: 'agent-codex', provider: 'codex' })
+  ipc.registry.applyAgentState('workspace-a', 'agent-codex', 'codex', 'working')
+  ipc.registry.register({ ...session, tileId: 'tile', sessionId: 'b', surface: 'tile' })
+  ipc.registry.register({ ...session, tileId: 'agent-live', sessionId: 'c' })
+
+  await assert.rejects(setEnvironments(ipc, 'agent-work', []), {
+    message: 'The environments of this session come from its work.',
+  })
+  await assert.rejects(setEnvironments(ipc, 'agent-codex', ['env-1']), {
+    message: 'Yira does not know the conversation of this session yet. Open a new one.',
+  })
+  await assert.rejects(setEnvironments(ipc, 'tile', []), /Only Agents View sessions/)
+  await assert.rejects(setEnvironments(ipc, 'agent-live', ['env-2']), /not available in this workspace/)
+  ipc.registry.markExited('workspace-a', 'agent-live')
+  await assert.rejects(setEnvironments(ipc, 'agent-live', []), /no longer running/)
+  assert.equal(ipc.restarted.length, 0)
+})
+
+type Conversations = Array<{ id: string; cwd: string; createdAt: number }>
+
+const UNKNOWN = { message: 'Yira does not know the conversation of this session yet. Open a new one.' }
+
+function codexIPC(conversations: Conversations): EnvironmentIPC {
+  return registerEnvironmentIPC({ codexConversations: async () => conversations })
+}
+
+function conversation(id: string, cwd = 'C:\\workspace'): Conversations[number] {
+  return { id, cwd, createdAt: Date.now() + 1_000 }
+}
+
+async function createCodex(ipc: EnvironmentIPC, prompt?: string): Promise<string> {
+  return createWith(ipc, { provider: 'codex', prompt })
+}
+
+function work(ipc: EnvironmentIPC, tileId: string): void {
+  ipc.registry.applyAgentState('workspace-a', tileId, 'codex', 'working')
+  ipc.registry.applyAgentState('workspace-a', tileId, 'codex', 'done')
+}
+
+test('resumes the only Codex conversation of the folder that no other session has', async () => {
+  const conversations: Conversations = []
+  const ipc = codexIPC(conversations)
+  const tileId = await createCodex(ipc, 'hello')
+  ipc.registry.register({
+    sessionId: 'taken', tileId: 'agent-resumed', workspaceId: 'workspace-a', provider: 'codex', surface: 'agents-view',
+  })
+  conversations.push(conversation('taken'), conversation('elsewhere', 'C:\\other'), conversation('mine'))
+
+  await setEnvironments(ipc, tileId, ['env-1'])
+
+  assert.equal(ipc.restarted[0].resumeSessionId, 'mine')
+})
+
+test('keeps the error when the Codex conversation could be another one or was not found', async () => {
+  for (const conversations of [[], [conversation('a'), conversation('b')]]) {
+    const ipc = codexIPC(conversations)
+    await assert.rejects(setEnvironments(ipc, await createCodex(ipc, 'hello'), ['env-1']), UNKNOWN)
+    assert.equal(ipc.restarted.length, 0)
+  }
+
+  const unreadable = registerEnvironmentIPC({ codexConversations: async () => { throw new Error('broken') } })
+  await assert.rejects(setEnvironments(unreadable, await createCodex(unreadable), []), UNKNOWN)
+})
+
+test('two Codex sessions in one folder are only told apart when one surely has no conversation', async () => {
+  const conversations: Conversations = []
+  const ipc = codexIPC(conversations)
+  const first = await createCodex(ipc)
+  const second = await createCodex(ipc)
+  work(ipc, first)
+  work(ipc, second)
+  conversations.push(conversation('one'))
+  await assert.rejects(setEnvironments(ipc, first, []), UNKNOWN)
+
+  const idle = codexIPC(conversations)
+  const worked = await createCodex(idle)
+  const untouched = await createCodex(idle)
+  work(idle, worked)
+  idle.registry.applyAgentState('workspace-a', untouched, 'codex', 'done')
+
+  await setEnvironments(idle, untouched, ['env-1'])
+  assert.equal(idle.restarted[0].resumeSessionId, undefined)
+  await setEnvironments(idle, worked, ['env-1'])
+  assert.equal(idle.restarted[1].resumeSessionId, 'one')
+})
+
+test('a Codex session without messages starts again; an unreported one only when no file could be its own', async () => {
+  const empty = codexIPC([])
+  await setEnvironments(empty, await createCodex(empty), ['env-1'])
+  assert.equal(empty.restarted[0].resumeSessionId, undefined)
+
+  const unsure = codexIPC([conversation('external')])
+  await assert.rejects(setEnvironments(unsure, await createCodex(unsure), ['env-1']), UNKNOWN)
+})
+
+test('after an app restart only a single Codex conversation is enough', async () => {
+  const session = {
+    sessionId: 'agent-old', tileId: 'agent-old', workspaceId: 'workspace-a', provider: 'codex' as const,
+    surface: 'agents-view' as const,
+  }
+  const none = codexIPC([])
+  none.registry.register(session)
+  await assert.rejects(setEnvironments(none, 'agent-old', []), UNKNOWN)
+
+  const one = codexIPC([conversation('found')])
+  one.registry.register(session)
+  await setEnvironments(one, 'agent-old', [])
+  assert.equal(one.restarted[0].resumeSessionId, 'found')
+})
+
+interface CopyWorkspace {
+  directory: string
+  root: string
+  ipc: FakeIpcMain
+  module: typeof import('./agents')
+  launched: AgentsViewLaunchSpec[]
+}
+
+async function repository(path: string): Promise<void> {
+  await mkdir(path, { recursive: true })
+  await execGitCommand('git', ['-C', path, 'init', '--quiet'])
+  await execGitCommand('git', ['-C', path, 'config', 'user.name', 'Yira Test'])
+  await execGitCommand('git', ['-C', path, 'config', 'user.email', 'yira-test@example.invalid'])
+  await writeFile(join(path, 'app.txt'), 'committed\n')
+  await execGitCommand('git', ['-C', path, 'add', 'app.txt'])
+  await execGitCommand('git', ['-C', path, 'commit', '--quiet', '-m', 'initial'])
+}
+
+/** A workspace on disk with real worktrees; `module` makes it a folder holding one repository. */
+async function copyWorkspace(
+  t: import('node:test').TestContext,
+  options: { module?: string; fail?: boolean; git?: boolean } = {},
+): Promise<CopyWorkspace> {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'yira-copy-')))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const root = join(directory, 'workspace')
+  await mkdir(root, { recursive: true })
+  if (options.git !== false) await repository(options.module ? join(root, options.module) : root)
+  const ipc = new FakeIpcMain()
+  const module = loadAgentsIPC(ipc)
+  const launched: AgentsViewLaunchSpec[] = []
+  module.registerAgentsIPC({
+    registry: new AgentSessionRegistry(),
+    enabledProviders: async () => ['claude', 'codex'],
+    workspaceAgentConfig: async () => ({ ...workspaceAgentConfig(), rootFolderPath: root }),
+    worktreesDirectory: async () => join(directory, 'worktrees'),
+    createSession: async (_target, spec) => {
+      if (options.fail) throw new Error('launch failed')
+      launched.push(spec)
+    },
+  })
+  return { directory, root, ipc, module, launched }
+}
+
+const copyInput = { workspaceId: 'workspace-a', prompt: 'test it' }
+
+test('copies the folder with its uncommitted files, one copy per trial at once', async (t) => {
+  const { root, module, launched } = await copyWorkspace(t)
+  await writeFile(join(root, 'app.txt'), 'changed\n')
+  await writeFile(join(root, 'new.txt'), 'new\n')
+  const launcher = module.getAgentSessionLauncher()!
+  const roots: string[] = []
+  const open = (name: string) => launcher(copyInput, {
+    copyWorktree: { name },
+    readOnly: 'edit-tools',
+    beforeLaunch: ({ worktreeRoot }) => { roots.push(worktreeRoot!) },
+  })
+
+  await Promise.all([open('cli-1-one'), open('cli-1-two')])
+  await open('cli-1-one')
+
+  assert.deepEqual(launched.map((spec) => spec.worktree?.branch).sort(), ['cli-1-one', 'cli-1-one-2', 'cli-1-two'])
+  assert.deepEqual(roots.sort(), launched.map((spec) => spec.cwd).sort())
+  for (const spec of launched) {
+    assert.equal(spec.readOnly, 'edit-tools')
+    assert.equal((await readFile(join(spec.cwd, 'app.txt'), 'utf8')).replace(/\r/g, ''), 'changed\n')
+    assert.equal((await readFile(join(spec.cwd, 'new.txt'), 'utf8')).replace(/\r/g, ''), 'new\n')
+  }
+
+  // A copy of a copy takes what that one has.
+  await writeFile(join(roots[0], 'app.txt'), 'implemented\n')
+  await launcher(copyInput, { copyWorktree: { name: 'cli-1-three', sourceRoot: roots[0] } })
+  assert.equal((await readFile(join(launched[3].cwd, 'app.txt'), 'utf8')).replace(/\r/g, ''), 'implemented\n')
+})
+
+test('a trial that fails to launch leaves no worktree or branch', async (t) => {
+  const { directory, root, module } = await copyWorkspace(t, { fail: true })
+  await writeFile(join(root, 'app.txt'), 'changed\n')
+  let failed: string | undefined
+  await assert.rejects(module.getAgentSessionLauncher()!(copyInput, {
+    copyWorktree: { name: 'cli-1-one' },
+    onLaunchFailed: ({ worktreeRoot }) => { failed = worktreeRoot },
+  }), /launch failed/)
+
+  assert.equal(failed, join(directory, 'worktrees', 'cli-1-one'))
+  await assert.rejects(access(failed!))
+  assert.equal((await execGitCommand('git', ['-C', root, 'branch', '--list', 'cli-1-one'])).stdout, '')
+})
+
+test('a trial needs a repository in the workspace', async (t) => {
+  const { module } = await copyWorkspace(t, { git: false })
+  await assert.rejects(
+    module.getAgentSessionLauncher()!(copyInput, { copyWorktree: { name: 'cli-1-one' } }),
+    /needs a Git repository with at least one commit/,
+  )
+})
+
+test('opens in the worktree of a folder with one repository, or in the folder once it is gone', async (t) => {
+  const { root, module, launched } = await copyWorkspace(t, { module: 'app' })
+  const launcher = module.getAgentSessionLauncher()!
+  await launcher({ ...copyInput, worktree: true })
+  const worktreeRoot = launched[0].worktree!.root
+  const reopen = () => {
+    let registered: string | undefined
+    return launcher({ ...copyInput, existingWorktreePath: worktreeRoot }, {
+      optionalWorktree: true,
+      readOnly: true,
+      beforeLaunch: (target) => { registered = target.worktreeRoot },
+    }).then(() => registered)
+  }
+
+  assert.equal(await reopen(), worktreeRoot)
+  assert.equal(launched[1].cwd, worktreeRoot)
+
+  await rm(worktreeRoot, { recursive: true, force: true })
+  assert.equal(await reopen(), undefined)
+  assert.equal(launched[2].cwd, root)
+  assert.equal(launched[2].worktree, undefined)
+})
+
+test('copies the repositories of a folder that only holds them', async (t) => {
+  const { root, module, launched } = await copyWorkspace(t, { module: 'app' })
+  await writeFile(join(root, 'app', 'app.txt'), 'changed\n')
+  await module.getAgentSessionLauncher()!(copyInput, { copyWorktree: { name: 'cli-1-one' } })
+  const copy = join(launched[0].cwd, 'app', 'app.txt')
+  assert.equal((await readFile(copy, 'utf8')).replace(/\r/g, ''), 'changed\n')
 })

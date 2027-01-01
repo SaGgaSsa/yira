@@ -4,6 +4,7 @@ import { GripVertical } from 'lucide-react'
 import type { GridLayoutNode, TileState, WorkspaceConfig } from '@shared/types'
 import type { FileTileOpenOptions } from '@shared/types'
 import { getTileTypeLabel, TileContent, TILE_META } from './TileContent'
+import { AgentEnvironmentChip } from './AgentEnvironmentChip'
 import { TileActionButtons } from './TileActionButtons'
 import { useAgentSessionTileButtons } from './AgentSessionTileContext'
 import { TerminalTileActivityIcon } from './TerminalActivityIcon'
@@ -122,6 +123,7 @@ export function GridView({
           </button>
           {tile.type === 'terminal' ? <TerminalTileActivityIcon tileId={tile.id} size={15} /> : <Icon size={15} className="shrink-0 text-text-secondary" />}
           <div className="min-w-0 flex-1 truncate text-sm text-text-display">{title}</div>
+          <AgentEnvironmentChip tile={tile} className="max-w-[40%]" />
           <GridTileActionButtons
             tile={tile}
             onConfigure={(event) => onConfigureTile(tile, event.currentTarget)}

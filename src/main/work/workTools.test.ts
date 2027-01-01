@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import type { Environment } from '@shared/environments'
 import type { Work, WorkSession, WorkSnapshot, WorkStage, WorkTask } from '@shared/work'
 
 import {
@@ -21,6 +22,12 @@ const workspaces = [
   { id: 'ws-twin-1', name: 'Twin' },
   { id: 'ws-twin-2', name: 'twin' },
 ]
+
+const environments: Environment[] = [['env-a', 'Client A'], ['env-b', 'Client B'], ['env-c', 'Client C']]
+  .map(([id, name]) => ({
+    id: id!, name: name!, connectionId: `db-${id}`, connectionName: `${name} db`, workspaceIds: ['ws-api'],
+    variablesFile: '', variablesMode: 'compose',
+  }))
 
 function session(stage: WorkStage, taskId?: string): WorkSession {
   return { ...scope, provider: 'claude', workId: 'work-1', stage, openedAt: at, ...(taskId ? { taskId } : {}) }
@@ -110,8 +117,11 @@ function setup(current: WorkSession | null, data: WorkSnapshot = snapshot()) {
     addNotDone: record('addNotDone', { id: 'N9' }),
     submitDesign: record('submitDesign', {}),
     submitTask: record('submitTask', { id: 'CLI-2' }),
+    submitTrial: record('submitTrial', { id: 'CLI-2' }),
   }
-  const provider = createWorkToolProvider({ store, getWorkspaces: async () => workspaces })
+  const provider = createWorkToolProvider({
+    store, getWorkspaces: async () => workspaces, getEnvironments: () => environments,
+  })
   return { provider, calls, messages, call: (name: string, args: Record<string, unknown> = {}) => provider.call(name, args, scope) }
 }
 
@@ -529,6 +539,7 @@ test('decision_record and ask_user pass the areas on', async () => {
     addNotDone: () => ({}) as never,
     submitDesign: () => ({}) as never,
     submitTask: () => ({}) as never,
+    submitTrial: () => ({}) as never,
   }
   const recording = createWorkToolProvider({ store, getWorkspaces: async () => workspaces })
 
@@ -630,4 +641,149 @@ test('work_context counts the decisions of other works by area and says what a d
 
   data.decisions = data.decisions.filter((decision) => decision.workId !== 'old')
   assert.equal(context(data).includes('Earlier decisions'), false)
+})
+
+const trial = (environmentId = 'env-a'): WorkSession => ({ ...session('test', 'CLI-2'), environmentId })
+
+/** The snapshot of a work with two environments and what the design found for the second task. */
+function withEnvironments(): WorkSnapshot {
+  const data = snapshot()
+  data.works[0]!.environmentIds = ['env-a', 'env-b']
+  data.tasks[1]!.data = [
+    { environmentId: 'env-a', found: true, detail: 'Client 42 has two addresses' },
+    { environmentId: 'env-b', found: false, detail: 'Create one with two addresses' },
+  ]
+  return data
+}
+
+const toolOf = (current: WorkSession, data: WorkSnapshot, name: string) => (
+  setup(current, data).provider.definitions(scope).find((tool) => tool.name === name)
+)
+
+test('asks for design data only with environments, and for a result only from a test of one', async () => {
+  const dataSchema = (data: WorkSnapshot) => (
+    (toolOf(session('design'), data, 'design_submit')!.inputSchema as { properties: any })
+      .properties.tasks.items.properties.data
+  )
+  assert.equal(dataSchema(snapshot()), undefined)
+  assert.equal(dataSchema(withEnvironments()).items.additionalProperties, false)
+
+  assert.ok(toolOf(trial(), withEnvironments(), 'test_submit'))
+  assert.equal(names(session('test', 'CLI-2')).includes('test_submit'), false)
+  await assert.rejects(setup(session('test', 'CLI-2')).call('test_submit'), /not available in the test stage/)
+
+  const instructions = setup(trial()).provider.instructions(scope)
+  assert.ok(instructions.includes('Finish with test_submit.'))
+  assert.equal(instructions.includes('the user records it'), false)
+  assert.ok(Buffer.byteLength(instructions) < 1_900)
+  assert.ok(setup(session('test', 'CLI-2')).provider.instructions(scope).includes('the user records it'))
+})
+
+test('work_context gives design and implementation every environment of the work', () => {
+  const context = (current: WorkSession, data = withEnvironments()) => (
+    formatWorkContext(data, current, workspaces, environments)
+  )
+  const listed = '## Environments\n- Client A: DBX connection "Client A db"\n- Client B: DBX connection "Client B db"\nQuery them'
+
+  const designing = context(session('design'))
+  assert.ok(designing.includes(listed))
+  assert.ok(designing.includes('found false'))
+  assert.equal(designing.includes('Client C'), false)
+
+  const implementing = context(session('implement', 'CLI-2'))
+  assert.ok(implementing.includes(listed))
+  assert.equal(implementing.includes('found false'), false)
+  assert.ok(implementing.includes([
+    '## What the design found per environment',
+    '- Client A: There is a case. Client 42 has two addresses',
+    '- Client B: No case. Create one with two addresses',
+  ].join('\n')))
+
+  const gone = withEnvironments()
+  gone.works[0]!.environmentIds = ['env-gone']
+  assert.ok(context(session('design'), gone).includes('- env-gone: this environment no longer exists.'))
+  assert.equal(context(session('review', 'CLI-2')).includes('## Environment'), false)
+  assert.equal(context(session('test', 'CLI-2')).includes('## Environment'), false)
+  assert.equal(context(session('implement', 'CLI-2'), snapshot()).includes('## Environment'), false)
+})
+
+test('work_context gives a test only its environment, also one that is not of the work', () => {
+  const data = withEnvironments()
+  const own = formatWorkContext(data, trial('env-b'), workspaces, environments)
+  for (const expected of [
+    '## Environment of this test\nClient B: DBX connection "Client B db"', 'do not modify it', 'not-tried', 'test_submit',
+    'What the design found here: No case. Create one with two addresses',
+  ]) {
+    assert.ok(own.includes(expected), expected)
+  }
+  assert.equal(own.includes('Client A'), false)
+  assert.equal(own.includes('## Environments'), false)
+
+  const other = formatWorkContext(data, trial('env-c'), workspaces, environments)
+  assert.ok(other.includes('Client C: DBX connection'))
+  assert.equal(other.includes('What the design found'), false)
+  assert.ok(formatWorkContext(data, trial('env-gone'), workspaces).includes('env-gone: this environment no longer exists.'))
+})
+
+test('work_context repeats each result of a failed round and the data of the previous design', () => {
+  const data = withEnvironments()
+  data.tasks[1]!.rounds = [{
+    stage: 'test', passed: false, note: '', at,
+    trials: [
+      { environmentId: 'env-a', environmentName: 'Client A', outcome: 'failed', detail: 'Empty list', at },
+      { environmentId: 'env-c', environmentName: 'Client C', outcome: 'not-tried', detail: 'No access', at },
+    ],
+  }]
+  assert.ok(formatWorkContext(data, session('implement', 'CLI-2'), workspaces, environments).includes(
+    '## Failed rounds\n- test:\n  Client A: failed. Empty list\n  Client C: not tried. No access',
+  ))
+
+  data.works[0]!.design.tasks = [{
+    number: 1, workspaceId: 'ws-web', title: 'Screen', description: 'List', criteria: [], dependsOn: [],
+    data: data.tasks[1]!.data!,
+  }]
+  assert.ok(formatWorkContext(data, session('design'), workspaces, environments).includes(
+    '1. [Web] Screen: List\n   - Client A: There is a case. Client 42 has two addresses\n   - Client B: No case.',
+  ))
+})
+
+test('design_submit takes the environment of each data by name or id', async () => {
+  const { call, calls } = setup(session('design'), withEnvironments())
+  const submit = (data: unknown) => call('design_submit', {
+    summary: 's', contract: '', tasks: [{ workspace: 'Api', title: 't', description: 'd', criteria: ['c'], data }],
+  })
+
+  await assert.rejects(
+    submit([{ environment: 'Client C', found: true, detail: 'x' }]),
+    /No environment of this work is named "Client C"\. Environments: Client A \(id env-a\), Client B \(id env-b\)\./,
+  )
+  await assert.rejects(submit([{ environment: 'env-a', found: 'yes', detail: 'x' }]), /"tasks\[0\]\.data\[0\]\.found"/)
+  await assert.rejects(submit([{ environment: 'env-a', found: true }]), /"tasks\[0\]\.data\[0\]\.detail"/)
+  assert.equal(calls.length, 0)
+
+  await submit([{ environment: 'client a', found: true, detail: ' x ' }, { environment: 'env-b', found: false, detail: 'y' }])
+  assert.deepEqual((calls[0]!.args[1] as { tasks: Array<{ data: unknown }> }).tasks[0]!.data, [
+    { environmentId: 'env-a', found: true, detail: 'x' },
+    { environmentId: 'env-b', found: false, detail: 'y' },
+  ])
+
+  await assert.rejects(
+    setup(session('design')).call('design_submit', {
+      summary: 's', contract: '', tasks: [{ workspace: 'Api', title: 't', description: 'd', criteria: ['c'], data: [{ environment: 'Client A', found: true, detail: 'x' }] }],
+    }),
+    /no environments: leave out "data"/,
+  )
+})
+
+test('test_submit records the result under the name of the environment of the session', async () => {
+  const { call, calls } = setup(trial('env-c'), withEnvironments())
+
+  await assert.rejects(call('test_submit', { outcome: 'ok', detail: 'd' }), /"outcome" must be/)
+  await assert.rejects(call('test_submit', { outcome: 'passed' }), /"detail" is required/)
+  assert.match(await call('test_submit', { outcome: 'passed', detail: ' Ran it ' }), /^Result of CLI-2 in Client C recorded\./)
+  assert.deepEqual(calls.map(({ args }) => args[1]), [{ environmentName: 'Client C', outcome: 'passed', detail: 'Ran it' }])
+
+  const gone = setup(trial('env-gone'))
+  await gone.call('test_submit', { outcome: 'not-tried', detail: 'd' })
+  assert.equal((gone.calls[0]!.args[1] as { environmentName: string }).environmentName, 'env-gone')
 })

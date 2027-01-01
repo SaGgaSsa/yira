@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { mapWithConcurrency } from '@shared/mapWithConcurrency'
 import type { AgentWorktreeOption } from '@shared/types'
@@ -29,6 +30,10 @@ export interface AgentWorkspaceWorktreeCreateInput {
   sessionId: string
   baseDirectory: string
   name?: string
+  /** `name` is only a base: a taken branch or folder gets `-2`, `-3`… instead of failing. */
+  uniqueName?: boolean
+  /** Checkout of the workspace to copy, with its uncommitted files. Without it they start from the last commit. */
+  sourceRoot?: string
 }
 
 export interface AgentWorkspaceWorktree {
@@ -174,6 +179,36 @@ async function resolveHead(rootPath: string, executor: GitCommandExecutor): Prom
   const baseSha = result.stdout.trim()
   validateBaseSha(baseSha)
   return baseSha
+}
+
+/** Commit with everything a checkout has now, which stays as it is. Ignored files are left out. */
+async function snapshotCheckout(
+  path: string,
+  excludedPaths: readonly string[],
+  executor: GitCommandExecutor,
+): Promise<string> {
+  const head = await resolveHead(path, executor)
+  const excluded = excludedPaths
+    .filter((candidate) => resolve(candidate) !== resolve(path) && isPathInside(resolve(path), resolve(candidate)))
+    .map((candidate) => `:(exclude,top,literal)${relative(resolve(path), resolve(candidate)).split(sep).join('/')}`)
+  const directory = await fs.mkdtemp(join(tmpdir(), 'yira-snapshot-'))
+  try {
+    // A separate index keeps what the user has staged untouched.
+    const env = { GIT_INDEX_FILE: join(directory, 'index') }
+    const git = async (...args: string[]): Promise<string> => (await executor('git', ['-C', path, ...args], env)).stdout.trim()
+    await git('read-tree', 'HEAD')
+    await git('add', '--all', '--', ':(top)', ...excluded)
+    const tree = await git('write-tree')
+    if (tree === await git('rev-parse', '--verify', 'HEAD^{tree}')) return head
+    const snapshot = await git(
+      '-c', 'user.name=Yira', '-c', 'user.email=yira@localhost',
+      'commit-tree', tree, '-p', head, '-m', 'Yira: copy with uncommitted changes',
+    )
+    validateBaseSha(snapshot)
+    return snapshot
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true })
+  }
 }
 
 /** Match Source Control repository selection and retain only repositories with a committed HEAD. */
@@ -448,6 +483,25 @@ async function assertNamedBranchAvailable(
   }
 }
 
+async function nextFreeName(
+  repositories: AgentWorktreeRepository[],
+  name: string,
+  baseDirectory: string,
+  executor: GitCommandExecutor,
+): Promise<string> {
+  for (let suffix = 1; suffix < 1_000; suffix += 1) {
+    const candidate = suffix === 1 ? name : `${name}-${suffix}`
+    validateBranch(candidate)
+    if (await folderExists(join(resolve(baseDirectory), worktreeFolderName(candidate)))) continue
+    let taken = false
+    for (const repository of repositories) {
+      taken ||= await branchExistsInRepository(repository, candidate, executor)
+    }
+    if (!taken) return candidate
+  }
+  throw new Error(`No free name for a worktree called "${name}"`)
+}
+
 async function folderExists(targetPath: string): Promise<boolean> {
   try {
     await fs.lstat(targetPath)
@@ -458,10 +512,22 @@ async function folderExists(targetPath: string): Promise<boolean> {
   }
 }
 
+let pendingCreation: Promise<unknown> = Promise.resolve()
+
 /** Create one shared branch across the selected repositories under a single workspace container. */
-export async function createAgentWorkspaceWorktrees(
+export function createAgentWorkspaceWorktrees(
   input: AgentWorkspaceWorktreeCreateInput,
   executor: GitCommandExecutor = execGitCommand,
+): Promise<AgentWorkspaceWorktree> {
+  // One at a time: creations in the same repository compete for Git locks and for branch names.
+  const creation = pendingCreation.then(() => createWorktrees(input, executor))
+  pendingCreation = creation.catch(() => undefined)
+  return creation
+}
+
+async function createWorktrees(
+  input: AgentWorkspaceWorktreeCreateInput,
+  executor: GitCommandExecutor,
 ): Promise<AgentWorkspaceWorktree> {
   if (!input || typeof input.rootPath !== 'string' || !input.rootPath.trim()) {
     throw new Error('Agent worktree root path is required')
@@ -476,8 +542,6 @@ export async function createAgentWorkspaceWorktrees(
   const shortId = normalizeSessionSuffix(input.sessionId)
   const canonicalRoot = await fs.realpath(resolve(input.rootPath))
   const workspaceName = basename(resolve(input.rootPath)) || 'workspace'
-  const folder = input.name ? worktreeFolderName(input.name) : `${workspaceName}-${shortId}`
-  const root = join(resolve(input.baseDirectory), folder)
   const repositories = [...input.repositories].sort(compareRepositories)
   const baseShas = new Map<string, string>()
 
@@ -489,21 +553,39 @@ export async function createAgentWorkspaceWorktrees(
     }
     const relativePath = relativeFromRoot.split(/\\|\//).join('/') || '.'
     if (relativePath !== repository.relativePath) throw new Error('Agent worktree repository path changed')
-    const sha = await resolveHead(canonicalRepositoryPath, executor)
+    // A repository the copied worktree does not cover starts from its last commit.
+    const sourcePath = input.sourceRoot === undefined
+      ? undefined
+      : repository.relativePath === '.' ? input.sourceRoot : join(input.sourceRoot, ...repository.relativePath.split('/'))
+    const copies = sourcePath !== undefined && await folderExists(join(sourcePath, '.git'))
+    const sha = copies
+      ? await snapshotCheckout(sourcePath, [
+        input.baseDirectory,
+        ...repositories.filter(({ relativePath }) => relativePath !== '.')
+          .map(({ relativePath }) => join(input.sourceRoot!, ...relativePath.split('/'))),
+      ], executor)
+      : await resolveHead(canonicalRepositoryPath, executor)
     baseShas.set(repository.relativePath, sha)
   }
 
   let branch: string
+  let folder = `${workspaceName}-${shortId}`
   if (input.name) {
     validateBranch(input.name)
-    if (await folderExists(root)) {
-      throw new Error(`A worktree folder named "${folder}" already exists`)
+    branch = input.uniqueName
+      ? await nextFreeName(repositories, input.name, input.baseDirectory, executor)
+      : input.name
+    folder = worktreeFolderName(branch)
+    if (!input.uniqueName) {
+      if (await folderExists(join(resolve(input.baseDirectory), folder))) {
+        throw new Error(`A worktree folder named "${folder}" already exists`)
+      }
+      await assertNamedBranchAvailable(repositories, branch, executor)
     }
-    await assertNamedBranchAvailable(repositories, input.name, executor)
-    branch = input.name
   } else {
     branch = await nextAvailableBranch(repositories, shortId, executor)
   }
+  const root = join(resolve(input.baseDirectory), folder)
 
   await fs.mkdir(resolve(input.baseDirectory), { recursive: true })
   const created: AgentWorkspaceWorktree['worktrees'] = []
@@ -523,7 +605,7 @@ export async function createAgentWorkspaceWorktrees(
       if (input.name) {
         await runGitAt(
           repository.absolutePath,
-          ['config', `branch.${input.name}.yiraAgent`, 'true'],
+          ['config', `branch.${branch}.yiraAgent`, 'true'],
           executor,
         )
       }

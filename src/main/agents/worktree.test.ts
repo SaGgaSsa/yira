@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import test from 'node:test'
@@ -741,4 +741,67 @@ test('removes a clean named worktree and its marker, but keeps one with commits'
     )).stdout.trim(),
     'true',
   )
+})
+
+test('copies a worktree with its uncommitted files and leaves it as it was', async (t) => {
+  const temporaryDirectory = await makeTempDirectory()
+  t.after(() => rm(temporaryDirectory, { recursive: true, force: true }))
+
+  const rootPath = join(temporaryDirectory, 'monorepo')
+  const baseDirectory = join(rootPath, '.worktrees')
+  await initializeRepository(rootPath)
+  await initializeRepository(join(rootPath, 'child'))
+  const repositories = await resolveWorkspaceWorktreeRepositories({ rootPath, configuredRepositoryPaths: [] })
+  const create = (sessionId: string, sourceRoot?: string) => (
+    createAgentWorkspaceWorktrees({ rootPath, repositories, sessionId, baseDirectory, ...(sourceRoot ? { sourceRoot } : {}) })
+  )
+  const source = await create('agent-aaaaaaaa')
+  await writeFile(join(source.root, '.gitignore'), 'ignored.txt\n')
+  await writeFile(join(source.root, 'ignored.txt'), 'secret\n')
+  await writeFile(join(source.root, 'README.md'), 'changed\n')
+  await writeFile(join(source.root, 'child', 'new.txt'), 'new\n')
+  await execGitCommand('git', ['-C', source.root, 'add', 'README.md'])
+  const status = async (path: string): Promise<string> => (
+    (await execGitCommand('git', ['-C', path, 'status', '--porcelain'])).stdout
+  )
+  const before = [await status(source.root), await status(join(source.root, 'child'))]
+
+  const copies = [await create('agent-bbbbbbbb', source.root), await create('agent-cccccccc', source.root)]
+  for (const copy of copies) {
+    assert.equal((await readFile(join(copy.root, 'README.md'), 'utf8')).trim(), 'changed')
+    assert.equal((await readFile(join(copy.root, 'child', 'new.txt'), 'utf8')).trim(), 'new')
+    await assert.rejects(access(join(copy.root, 'ignored.txt')))
+    assert.deepEqual(await readdir(join(copy.root)).then((names) => names.sort()), ['.git', '.gitignore', 'README.md', 'child'])
+    for (const entry of [...copy.worktrees].reverse()) {
+      assert.equal(await removeAgentWorktreeIfClean({ ...entry, branch: copy.branch }), 'removed')
+    }
+  }
+  assert.deepEqual([await status(source.root), await status(join(source.root, 'child'))], before)
+
+  // The folder of the workspace can be copied too, without the worktrees inside it.
+  await writeFile(join(rootPath, 'README.md'), 'changed in the workspace\n')
+  const fromWorkspace = await create('agent-dddddddd', rootPath)
+  assert.equal((await readFile(join(fromWorkspace.root, 'README.md'), 'utf8')).trim(), 'changed in the workspace')
+  await assert.rejects(access(join(fromWorkspace.root, '.worktrees')))
+})
+
+test('a unique name gets the next free suffix, also when two are created at once', async (t) => {
+  const temporaryDirectory = await makeTempDirectory()
+  t.after(() => rm(temporaryDirectory, { recursive: true, force: true }))
+  const rootPath = join(temporaryDirectory, 'workspace')
+  await initializeRepository(rootPath)
+  await execGitCommand('git', ['-C', rootPath, 'branch', 'cli-1-client-3'])
+  const repositories = await resolveWorkspaceWorktreeRepositories({ rootPath, configuredRepositoryPaths: [] })
+  const baseDirectory = join(temporaryDirectory, 'agent-worktrees')
+  await mkdir(join(baseDirectory, 'cli-1-client'), { recursive: true })
+  const create = (sessionId: string) => createAgentWorkspaceWorktrees({
+    rootPath, repositories, sessionId, baseDirectory, name: 'cli-1-client', uniqueName: true,
+  })
+
+  const [first, second] = await Promise.all([create('agent-first'), create('agent-second')])
+
+  // The folder takes `cli-1-client` and a branch takes `-3`.
+  assert.deepEqual([first.branch, second.branch], ['cli-1-client-2', 'cli-1-client-4'])
+  assert.equal(first.root, join(baseDirectory, 'cli-1-client-2'))
+  assert.equal(second.root, join(baseDirectory, 'cli-1-client-4'))
 })

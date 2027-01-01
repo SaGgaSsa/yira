@@ -70,6 +70,8 @@ import {
 import { createDefaultAgentProvidersConfig } from '@shared/workspaceConfig'
 import { isAgentSessionTile } from './utils/agentSessionTiles'
 import { AgentSessionTileContext } from './components/AgentSessionTileContext'
+import { AgentEnvironmentChip } from './components/AgentEnvironmentChip'
+import { useAgentTileEnvironments } from './hooks/useAgentTileEnvironments'
 import { getAgentSessionSurface, selectRestoredAgentSessions } from './utils/activityPalette'
 import { sanitizeAgentCwd } from './utils/agentPanel'
 import { getAttachedTiles, isTileDetached } from '@shared/floatingTiles'
@@ -182,6 +184,7 @@ function AppContent(): React.ReactElement {
   useFontSize()
   const initializeUpdates = useUpdateStore((s) => s.initialize)
   const agentSettings = useSettingsStore((s) => s.agents)
+  const environments = useSettingsStore((s) => s.environments)
   const enabledAgentProviders = useMemo(() => getEnabledAgentProviders(agentSettings), [agentSettings])
   const shortcuts = useSettingsStore((s) => s.shortcuts)
   const newAgentSessionShortcut = useSettingsStore((s) => s.shortcuts.newAgentSession)
@@ -1590,6 +1593,17 @@ function AppContent(): React.ReactElement {
     canOpenSessionInSplit,
     closeAgentsSession,
   })
+  const tileEnvironments = useAgentTileEnvironments({
+    workspaceId: activeWorkspaceId,
+    sessions: liveAgentSessions,
+    environments,
+    registry,
+  })
+  const tileContextActions = useMemo(
+    () => ({ ...agentSessionTileActions, environments: tileEnvironments }),
+    [agentSessionTileActions, tileEnvironments],
+  )
+  const focusViewTile = viewMode === 'fullview' ? tiles.find((tile) => tile.id === fullviewActiveTileId) : undefined
 
   const activeTileMenu = tileMenu ? tiles.find((tile) => tile.id === tileMenu.tileId) ?? null : null
   const tileMenuItems: MenuItem[] = activeTileMenu
@@ -1917,6 +1931,11 @@ function AppContent(): React.ReactElement {
           onSelect: openActivityWorkspace,
           onOpenHome: openHome,
         }}
+        focusedTileControls={focusViewTile?.agent && (
+          <AgentSessionTileContext.Provider value={tileContextActions}>
+            <AgentEnvironmentChip key={focusViewTile.id} tile={focusViewTile} />
+          </AgentSessionTileContext.Provider>
+        )}
         onSetViewMode={selectViewMode}
         onFitToContent={() => getCanvasMethods()?.fitViewToContent()}
         onZoomToggle={handleZoomToggle}
@@ -1987,7 +2006,7 @@ function AppContent(): React.ReactElement {
         value={agentTextSendContext}
         className={settingsOpen ? 'hidden' : 'flex min-w-0 flex-1 flex-col'}
       >
-        <AgentSessionTileContext.Provider value={agentSessionTileActions}>
+        <AgentSessionTileContext.Provider value={tileContextActions}>
         <UpdateBanner />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -2223,6 +2242,7 @@ function AppContent(): React.ReactElement {
             initialPrompt={agentsView.sessionDialogInitialPrompt}
             agents={agentSettings}
             bots={bots}
+            environments={environments}
             focusRequestId={agentsView.sessionDialogFocusRequestId}
             onClose={agentsView.closeSessionDialog}
             onCreated={handleAgentSessionCreated}

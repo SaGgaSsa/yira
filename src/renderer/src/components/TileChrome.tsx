@@ -5,6 +5,7 @@ import { getSplitPanelFrame } from '@/utils/splitViewLayout'
 import type { TileState, ViewMode, SplitPanelId, SplitOrientation } from '@shared/types'
 import { getTileSizePreset, NOTE_COLORS } from '@shared/types'
 import { GripVertical, StickyNote, Globe, Terminal, Lock } from 'lucide-react'
+import { AgentEnvironmentChip } from './AgentEnvironmentChip'
 import { TileActionButtons } from './TileActionButtons'
 import { useAgentSessionTileButtons } from './AgentSessionTileContext'
 import { TerminalTileActivityIcon } from './TerminalActivityIcon'
@@ -320,6 +321,8 @@ export function TileChrome({
                 }}
               />
             )}
+
+            <AgentEnvironmentChip tile={tile} className="max-w-[40%]" />
 
             <TileActionButtons
               {...sessionButtons}

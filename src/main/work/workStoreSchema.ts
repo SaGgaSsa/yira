@@ -163,6 +163,15 @@ export const WORK_MIGRATIONS: readonly string[] = [
     AND NOT (stage = 'design' AND (what LIKE 'Add the workspace %' OR what LIKE 'Leave the workspace %'));
   `,
   'ALTER TABLE tasks ADD COLUMN how_to_try TEXT',
+  `
+  ALTER TABLE works ADD COLUMN environments TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE tasks ADD COLUMN data TEXT;
+  ALTER TABLE tasks ADD COLUMN trials TEXT;
+  ALTER TABLE sessions ADD COLUMN environment_id TEXT;
+  ALTER TABLE sessions ADD COLUMN worktree_root TEXT;
+  ALTER TABLE messages ADD COLUMN environment_id TEXT;
+  ALTER TABLE question_sessions ADD COLUMN environment_id TEXT;
+  `,
 ]
 
 function schemaVersion(database: DatabaseSync): number {

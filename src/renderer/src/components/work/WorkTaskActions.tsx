@@ -1,8 +1,16 @@
-import React, { useState } from 'react'
+import React, { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isTaskFinished, isTaskStopped, pendingDependencies, type Work, type WorkTask } from '@shared/work'
+import {
+  WORK_LIMITS,
+  isTaskFinished,
+  isTaskStopped,
+  pendingDependencies,
+  type Work,
+  type WorkTask,
+} from '@shared/work'
 import { liveWorkSessions } from '@/utils/workView'
-import { SessionLauncher, askText, workButtonClass, type WorkViewContext } from './shared'
+import { SessionLauncher, askText, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+import { WorkTrials, trialRows } from './WorkTrials'
 
 /** Description, criteria with their evidence and past rounds. The text size comes from the container. */
 export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElement {
@@ -55,8 +63,28 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
           <h3 className="font-semibold text-text-display">{t('work.task.checks')}</h3>
           {task.rounds.map((round, index) => {
             const stage = t(`work.stages.${round.stage}`)
-            const key = !round.passed ? 'failedRound' : round.note ? 'passedRound' : 'passedRoundNoNote'
-            return <p key={index} className="break-words">{t(`work.task.${key}`, { stage, note: round.note })}</p>
+            // A failed round can rely on the trials instead of a note.
+            const key = !round.passed
+              ? round.note ? 'failedRound' : 'failedRoundNoNote'
+              : round.note ? 'passedRound' : 'passedRoundNoNote'
+            return (
+              <div key={index} className="break-words">
+                <p>{t(`work.task.${key}`, { stage, note: round.note })}</p>
+                {round.trials && (
+                  <ul className="list-disc pl-4">
+                    {round.trials.map((trial) => (
+                      <li key={trial.environmentId} className="whitespace-pre-wrap">
+                        {t('work.task.roundTrial', {
+                          environment: trial.environmentName,
+                          outcome: t(`work.trials.${trial.outcome}`),
+                          detail: trial.detail,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )
           })}
         </section>
       )}
@@ -85,23 +113,40 @@ export function TaskActions({ context, work, task }: {
 }): React.ReactElement | null {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
+  // The note typed to send back a task whose trials already say what failed; null while that form is closed.
+  const [note, setNote] = useState<string | null>(null)
+  const noteId = useId()
   if (work.phase !== 'tasks' || isTaskFinished(task)) return null
 
+  // The sessions of one environment have their own button in the list of environments.
   const live = liveWorkSessions(context.snapshot, context.sessions, work.id, task.id)
+    .filter(({ record }) => record.environmentId === undefined)
   const current = live.find(({ record }) => record.stage === task.stage)
   const session = current ?? live[0]
   const stopped = isTaskStopped(task)
   const blocked = task.stage === 'implement' && pendingDependencies(task, context.snapshot.tasks).length > 0
   const checking = task.stage === 'test' || task.stage === 'review'
+  const rows = task.stage === 'test' ? trialRows(context, work, task, t('work.environments.removed')) : []
+  const running = rows.filter((row) => row.running).length
+  const failedTrial = rows.some((row) => row.trial?.outcome === 'failed')
 
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true)
     await context.run(action)
     setBusy(false)
   }
+  const record = (reason: string) => act(async () => {
+    await context.api.recordTaskResult(task.id, { passed: false, note: reason })
+    setNote(null)
+  })
   const sendBack = async () => {
-    const note = await askText(t('work.prompt.backTitle'), t('work.prompt.backMessage'), t('work.prompt.backConfirm'))
-    if (note) await act(() => context.api.recordTaskResult(task.id, { passed: false, note }))
+    // The dialog requires a text, so an optional note is asked in the row.
+    if (failedTrial) {
+      setNote('')
+      return
+    }
+    const reason = await askText(t('work.prompt.backTitle'), t('work.prompt.backMessage'), t('work.prompt.backConfirm'))
+    if (reason) await record(reason)
   }
   const discard = async () => {
     const title = t('work.prompt.discardTaskTitle', { id: task.id })
@@ -111,7 +156,7 @@ export function TaskActions({ context, work, task }: {
     if (resumeWhen) await act(() => context.api.discardTask(task.id, reason, resumeWhen))
   }
 
-  return (
+  const actions = (
     <div className="flex flex-wrap items-center gap-2">
       {session && (
         <button
@@ -122,7 +167,7 @@ export function TaskActions({ context, work, task }: {
           {t('work.session.goTo')}
         </button>
       )}
-      {!current && !stopped && !blocked && (
+      {rows.length === 0 && !current && !stopped && !blocked && (
         <SessionLauncher
           context={context}
           input={{ workId: work.id, taskId: task.id }}
@@ -158,6 +203,37 @@ export function TaskActions({ context, work, task }: {
       <button type="button" className={workButtonClass.danger} disabled={busy} onClick={() => { void discard() }}>
         {t('work.task.discard')}
       </button>
+    </div>
+  )
+  if (rows.length === 0) return actions
+
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-3">
+      {actions}
+      {running > 0 && <p className="text-sm text-warning">{t('work.trials.stillRunning', { count: running })}</p>}
+      {note !== null && failedTrial && (
+        <div className="flex flex-col items-start gap-2">
+          <label htmlFor={noteId} className="text-sm text-text-secondary">{t('work.trials.note')}</label>
+          <textarea
+            id={noteId}
+            className={workFieldClass}
+            rows={3}
+            autoFocus
+            value={note}
+            maxLength={WORK_LIMITS.text}
+            onChange={(event) => setNote(event.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={workButtonClass.secondary} disabled={busy} onClick={() => { void record(note.trim()) }}>
+              {t('work.prompt.backConfirm')}
+            </button>
+            <button type="button" className={workButtonClass.secondary} onClick={() => setNote(null)}>
+              {t('work.task.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+      <WorkTrials context={context} work={work} task={task} rows={rows} hasPlainSession={current !== undefined} />
     </div>
   )
 }

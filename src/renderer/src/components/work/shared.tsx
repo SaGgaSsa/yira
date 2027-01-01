@@ -1,7 +1,8 @@
 import React, { useId, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
+import type { Environment } from '@shared/environments'
 import type { WorkDecision, WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
 import { entryWorkspaceIds } from '@shared/workEarlier'
@@ -40,6 +41,8 @@ export interface WorkViewContext {
   workspaceName: (workspaceId: string) => string
   sessions: readonly AgentActiveSession[]
   providers: readonly AgentProvider[]
+  /** The ones saved in Settings. */
+  environments: readonly Environment[]
   defaults: Omit<WorkSettings, 'enabled'>
   run: (action: () => Promise<unknown>) => Promise<boolean>
   onOpenSession: (workspaceId: string, tileId: string) => void
@@ -79,6 +82,27 @@ export function WorkspaceChip({ name }: { name: string }): React.ReactElement {
   return (
     <span className="max-w-[160px] shrink-0 truncate rounded-full border border-border-visible px-2 py-0.5 text-xs text-text-secondary">
       {name}
+    </span>
+  )
+}
+
+/** One of the choices made in a form, with the button that takes it out. */
+export function RemovableChip({ name, removeLabel, onRemove }: {
+  name: string
+  removeLabel: string
+  onRemove: () => void
+}): React.ReactElement {
+  return (
+    <span className="inline-flex min-w-0 max-w-60 items-center gap-1 rounded-full border border-border-visible bg-bg-tertiary py-1 pl-3 pr-1.5 text-base text-text-primary">
+      <span className="min-w-0 truncate" title={name}>{name}</span>
+      <button
+        type="button"
+        aria-label={removeLabel}
+        className="shrink-0 rounded-full p-0.5 text-text-secondary hover:text-text-display focus-visible:outline-2 focus-visible:outline-accent"
+        onClick={onRemove}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
     </span>
   )
 }
@@ -165,15 +189,35 @@ interface SessionLauncherProps {
   primary?: boolean
 }
 
+/** Agent to open: the one chosen here, else the default of Settings, else the first enabled. */
+export function useProviderChoice(context: WorkViewContext): {
+  provider: AgentProvider | undefined
+  /** Null when there is nothing to choose. */
+  menu: React.ReactElement | null
+} {
+  const { t } = useTranslation()
+  const [choice, setChoice] = useState<AgentProvider | null>(null)
+  const { providers, defaults } = context
+  const provider = [choice, defaults.defaultProvider].find((item) => item && providers.includes(item)) ?? providers[0]
+  const menu = providers.length > 1 ? (
+    <SelectMenu
+      ariaLabel={t('work.session.provider')}
+      value={provider}
+      options={providers.map((item) => ({ value: item, label: t(item === 'claude' ? 'agentsView.claude' : 'agentsView.codex') }))}
+      onChange={setChoice}
+    />
+  ) : null
+  return { provider, menu }
+}
+
 /** Opens a new agent session and goes to it. */
 export function SessionLauncher({ context, input, label, allowWorktree, primary }: SessionLauncherProps): React.ReactElement {
   const { t } = useTranslation()
   const id = useId()
-  const [choice, setChoice] = useState<AgentProvider | null>(null)
   const [worktree, setWorktree] = useState(context.defaults.worktree)
   const [opening, setOpening] = useState(false)
-  const { providers, defaults } = context
-  const provider = [choice, defaults.defaultProvider].find((item) => item && providers.includes(item)) ?? providers[0]
+  const { providers } = context
+  const { provider, menu } = useProviderChoice(context)
 
   const open = async () => {
     setOpening(true)
@@ -190,14 +234,7 @@ export function SessionLauncher({ context, input, label, allowWorktree, primary 
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {providers.length > 1 && (
-        <SelectMenu
-          ariaLabel={t('work.session.provider')}
-          value={provider}
-          options={providers.map((item) => ({ value: item, label: t(item === 'claude' ? 'agentsView.claude' : 'agentsView.codex') }))}
-          onChange={setChoice}
-        />
-      )}
+      {menu}
       {allowWorktree && (
         <label htmlFor={id} className="flex items-center gap-1.5 text-sm text-text-secondary">
           <input id={id} type="checkbox" checked={worktree} onChange={(event) => setWorktree(event.target.checked)} />

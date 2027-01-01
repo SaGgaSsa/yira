@@ -107,6 +107,7 @@ export function useAgentSessionActions({
         provider: session.provider,
         sessionId: session.sessionId,
         ...(session.botId ? { botId: session.botId } : {}),
+        ...(session.environmentIds?.length ? { environmentIds: session.environmentIds } : {}),
       },
     })
     try {
@@ -118,6 +119,7 @@ export function useAgentSessionActions({
           ...(result.sessionId ? { sessionId: result.sessionId } : {}),
           ...(cwd ? { cwd } : {}),
           ...(result.botId ? { botId: result.botId } : {}),
+          ...(result.environmentIds?.length ? { environmentIds: result.environmentIds } : {}),
         },
       })
     } catch (error) {

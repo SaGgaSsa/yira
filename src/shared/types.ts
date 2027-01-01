@@ -2,6 +2,7 @@ import type { AppThemeId } from './appThemes'
 import type { TerminalThemeId } from './terminalThemes'
 import type { TerminalSessionIdentity } from './terminalSessionIdentity'
 import { DEFAULT_SHORTCUTS, type ShortcutSettings } from './shortcuts'
+import type { Environment } from './environments'
 import type { WorkFlow } from './work'
 
 // ─── Agents ────────────────────────────────────────────────────────────────
@@ -66,6 +67,8 @@ export interface TerminalAgentMetadata {
   surface?: AgentSessionSurface
   /** Bot the session was launched with; relaunching the tile applies its role and tools again. */
   botId?: string
+  /** Environments whose databases the session can query. */
+  environmentIds?: string[]
 }
 
 export interface AgentActiveSession {
@@ -90,6 +93,8 @@ export interface AgentActiveSession {
   worktrees?: Array<{ path: string; baseSha: string }>
   /** Bot the session was launched with; the UI shows its icon. */
   botId?: string
+  /** Environments whose databases the session can query. */
+  environmentIds?: string[]
   /** The agent waits, failed or finished and the user has not focused its terminal since then. */
   unseen?: boolean
 }
@@ -175,6 +180,8 @@ export interface AgentSessionCreateInput {
   existingWorktreePath?: string
   /** Launch the session as this bot: its provider, model and role replace the defaults. */
   botId?: string
+  /** Environments whose databases the session can query. */
+  environmentIds?: string[]
   /** Images saved with `savePromptImage`; the prompt refers to each one as `[Image #number]`. */
   images?: AgentPromptImageAttachment[]
 }
@@ -225,6 +232,13 @@ export interface AgentSessionPinResult {
   sessionId?: string
   cwd?: string
   botId?: string
+  environmentIds?: string[]
+}
+
+export interface AgentSessionEnvironmentsInput {
+  workspaceId: string
+  tileId: string
+  environmentIds: string[]
 }
 
 export interface AgentSessionCapabilities {
@@ -664,6 +678,8 @@ export interface UserSettings {
     creationAvailability: TileCreationAvailability
   }
   work: WorkSettings
+  /** Databases and variables files the agents can work against. */
+  environments: Environment[]
   shortcuts: ShortcutSettings
 }
 
@@ -710,6 +726,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     defaultProvider: null,
     worktree: false,
   },
+  environments: [],
   shortcuts: { ...DEFAULT_SHORTCUTS },
 }
 

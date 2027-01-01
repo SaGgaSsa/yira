@@ -4,6 +4,7 @@ import type { TerminalProcessActivitySnapshot } from '@shared/terminalProcessAct
 import type { ModPanel, ModPanelChange, ModPanelPress } from '@shared/modPanels'
 import type { BotCallConfirmRequest, BotDefinition, BotDefinitionInput, BotOpenSessionEvent } from '@shared/bots'
 import type { Routine, RoutineInput, RoutineRunResult } from '@shared/routines'
+import type { DbxConnectionsResult } from '@shared/environments'
 import { WORK_ACTION_NAMES, WORK_CALL_CHANNEL, WORK_CHANGED_CHANNEL, type WorkActions } from '@shared/workApi'
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
@@ -23,6 +24,7 @@ import type {
   AgentSessionCreateResult,
   AgentSessionHistoryQuery,
   AgentSessionHistoryResult,
+  AgentSessionEnvironmentsInput,
   AgentSessionPinInput,
   AgentSessionPinResult,
   AgentSessionTranscriptQuery,
@@ -104,6 +106,8 @@ contextBridge.exposeInMainWorld('electron', {
       ipcRenderer.invoke('agents:sessions:close', input) as Promise<AgentSessionCloseResult>,
     pinSession: (input: AgentSessionPinInput) =>
       ipcRenderer.invoke('agents:sessions:pin', input) as Promise<AgentSessionPinResult>,
+    setSessionEnvironments: (input: AgentSessionEnvironmentsInput) =>
+      ipcRenderer.invoke('agents:sessions:setEnvironments', input) as Promise<void>,
     sessionsSnapshot: (workspaceId?: string) =>
       ipcRenderer.invoke('agents:sessions:snapshot', workspaceId) as Promise<AgentActiveSessionSnapshot>,
     subscribeSessions: (workspaceId?: string) =>
@@ -132,6 +136,13 @@ contextBridge.exposeInMainWorld('electron', {
       ipcRenderer.invoke('agents:history', query) as Promise<AgentSessionHistoryResult>,
     historyTranscript: (query: AgentSessionTranscriptQuery) =>
       ipcRenderer.invoke('agents:history:transcript', query) as Promise<AgentSessionTranscriptResult>,
+  },
+
+  // Environments join a DBX connection and the variables file of an application.
+  environments: {
+    listConnections: () => ipcRenderer.invoke('environments:connections') as Promise<DbxConnectionsResult>,
+    missingFiles: (paths: string[]) => ipcRenderer.invoke('environments:missingFiles', paths) as Promise<string[]>,
+    chooseFile: () => ipcRenderer.invoke('environments:chooseFile') as Promise<string | null>,
   },
 
   // Bots are saved agent definitions (profile, model and role) stored in the Yira home.

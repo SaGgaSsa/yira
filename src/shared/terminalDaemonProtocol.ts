@@ -25,6 +25,8 @@ export interface TerminalDaemonAgent {
   worktrees?: Array<{ path: string; baseSha: string }>
   /** Bot the session was launched with; the UI shows its icon. */
   botId?: string
+  /** Environments whose databases the session can query. */
+  environmentIds?: string[]
   /** The agent was launched with a first prompt, so its startup idle report is not a finished turn. */
   startsWithPrompt?: boolean
 }

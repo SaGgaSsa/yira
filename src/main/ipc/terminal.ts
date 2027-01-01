@@ -32,7 +32,13 @@ import {
 import { buildRemoteSshLaunch } from '../remote-ssh'
 import { ensureRemoteSshReady } from '../remote-host-readiness'
 import { SemanticAgentAlertState } from '../agentAlerts'
-import { getEnabledAgentProviders } from './settings'
+import { getEnabledAgentProviders, getEnvironments } from './settings'
+import { normalizeEnvironmentIds } from '@shared/environments'
+import {
+  buildEnvironmentLaunch,
+  type EnvironmentLaunch,
+  type EnvironmentLaunchRequest,
+} from '../environments/environmentLaunch'
 import { clearAllWindowAttention, dismissAgentAlertNotification } from './notifications'
 import { agentSessionRegistry } from '../agents/registry'
 import { normalizeAgentOpaqueId } from '../agents/query'
@@ -220,8 +226,8 @@ export interface AgentsViewLaunchSpec {
   cwd: string
   /** Folders outside `cwd` the agent may edit. */
   addDirectories?: string[]
-  /** The agent may read but not modify files. */
-  readOnly?: boolean
+  /** The agent may read but not modify files; see `buildAgentAccessArgs` for `edit-tools`. */
+  readOnly?: boolean | 'edit-tools'
   /** Workspace-relative directory; absent when the session runs in a worktree. */
   relativeCwd?: string
   title?: string
@@ -231,6 +237,8 @@ export interface AgentsViewLaunchSpec {
     worktrees: Array<{ path: string; baseSha: string }>
   }
   bot?: { id: string; role: string; model: string; tools: BotToolId[] }
+  /** Environments whose databases the session can query. */
+  environments?: EnvironmentLaunchRequest
 }
 
 let terminalProcessActivityMonitor: TerminalProcessActivityMonitor | null = null
@@ -527,31 +535,63 @@ async function buildYiraMcpLaunch(
     : join(process.resourcesPath, 'yira-bot-mcp.mjs')
   const server = { scriptPath, bridgeFile: bridge.discoveryFilePath, token }
   if (provider !== 'claude') return server
-
-  const claudeConfigPath = join(YIRA_HOME, 'bots', 'sessions', `${target.tileId}.mcp.json`)
-  await fs.mkdir(dirname(claudeConfigPath), { recursive: true })
-  await writeFileAtomic(claudeConfigPath, buildBotMcpConfigJson(server))
-  return { ...server, claudeConfigPath, autoApprovedTools: autoApprovedYiraTools(botTools, sessionTools) }
+  return { ...server, autoApprovedTools: autoApprovedYiraTools(botTools, sessionTools) }
 }
 
 /**
- * Model, role and Yira tools of a session; empty for one without a bot or tools.
+ * Model, role, Yira tools and databases of a session; empty for one without a bot, tools or environments.
  * Claude reads the role from a file; Codex gets it inline, so only Claude needs the file written.
  */
 async function buildYiraArgs(
   provider: AgentProvider,
   bot: AgentsViewLaunchSpec['bot'],
   target: TerminalSessionTarget,
+  dbx?: EnvironmentLaunch['dbx'],
 ): Promise<string[]> {
   const roleFilePath = bot && provider === 'claude' && bot.role.trim() ? await writeBotRoleFile(bot) : undefined
   const mcp = await buildYiraMcpLaunch(provider, bot, target)
-  return buildBotLaunchArgs({ provider, model: bot?.model ?? '', role: bot?.role ?? '', roleFilePath, mcp })
+  let claudeConfigPath: string | undefined
+  if (provider === 'claude' && (mcp || dbx)) {
+    claudeConfigPath = join(YIRA_HOME, 'bots', 'sessions', `${target.tileId}.mcp.json`)
+    await fs.mkdir(dirname(claudeConfigPath), { recursive: true })
+    // Holds the bridge token and the variables of the DBX server.
+    await writeFileAtomic(claudeConfigPath, buildBotMcpConfigJson(mcp, dbx), 0o600)
+  }
+  return buildBotLaunchArgs({
+    provider,
+    model: bot?.model ?? '',
+    role: bot?.role ?? '',
+    roleFilePath,
+    mcp: mcp && { ...mcp, claudeConfigPath },
+    dbx: dbx && { ...dbx, claudeConfigPath },
+  })
+}
+
+function prepareEnvironments(
+  provider: AgentProvider,
+  request: EnvironmentLaunchRequest | undefined,
+): Promise<EnvironmentLaunch | null> {
+  return buildEnvironmentLaunch(provider, request, { environments: getEnvironments() })
 }
 
 export async function createAgentsViewSession(
   target: TerminalSessionTarget,
   spec: AgentsViewLaunchSpec,
 ): Promise<TerminalCreateResult> {
+  const { runtimeTarget, build } = prepareAgentsViewLaunch(target, spec)
+  return terminalResultFromSnapshot(await persistentTerminalSessions.create(runtimeTarget, build))
+}
+
+/** Replace the agent of a running session with a new launch under the same tile. */
+export async function restartAgentsViewSession(
+  target: TerminalSessionTarget,
+  spec: AgentsViewLaunchSpec,
+): Promise<TerminalCreateResult> {
+  const { runtimeTarget, build } = prepareAgentsViewLaunch(target, spec)
+  return terminalResultFromSnapshot(await persistentTerminalSessions.replace(runtimeTarget, build))
+}
+
+function prepareAgentsViewLaunch(target: TerminalSessionTarget, spec: AgentsViewLaunchSpec) {
   const runtimeTarget = normalizeTerminalSessionTarget(target, true)
   if (spec.provider !== 'claude' && spec.provider !== 'codex') {
     throw new Error('Invalid agent provider')
@@ -564,7 +604,7 @@ export async function createAgentsViewSession(
   if (spec.resumeSessionId !== undefined && !resumeSessionId) {
     throw new Error('Invalid agent resume id')
   }
-  const snapshot = await persistentTerminalSessions.create(runtimeTarget, async () => {
+  const build = async (): Promise<TerminalDaemonSpawn> => {
     const shellProfile = resolveCompatibleAgentShellProfile()
     const startupDir = process.platform !== 'win32' ? join(YIRA_HOME, 'agent-shell') : undefined
     if (startupDir) await ensureAgentShellStartupFiles(startupDir)
@@ -586,7 +626,8 @@ export async function createAgentsViewSession(
     // it later, the same mechanism buildFixedProviderCommand uses for tiles.
     const presetSessionId = spec.provider === 'claude' && !resumeSessionId ? randomUUID() : undefined
     if (presetSessionId) args.push('--session-id', presetSessionId)
-    args.push(...await buildYiraArgs(spec.provider, spec.bot, runtimeTarget))
+    const environment = await prepareEnvironments(spec.provider, spec.environments)
+    args.push(...await buildYiraArgs(spec.provider, spec.bot, runtimeTarget, environment?.dbx))
 
     const launch = buildAgentShellCommand({
       shellProfileId: shellProfile.id,
@@ -612,6 +653,7 @@ export async function createAgentsViewSession(
         worktrees: spec.worktree.worktrees.map(({ path, baseSha }) => ({ path, baseSha })),
       } : {}),
       ...(spec.bot ? { botId: spec.bot.id } : {}),
+      ...(environment ? { environmentIds: environment.ids } : {}),
       ...(!resumeSessionId && spec.prompt !== undefined ? { startsWithPrompt: true } : {}),
     }
 
@@ -620,15 +662,15 @@ export async function createAgentsViewSession(
       executable: shellProfile.shell,
       args: agentShellArgs(shellProfile, launch),
       cwd: spec.cwd,
-      env: { ...daemonSpawnEnvironment(), ...launch.env },
+      env: { ...daemonSpawnEnvironment(), ...environment?.variables, ...launch.env },
       cols: 80,
       rows: 24,
       local: true,
       agent,
       ...(launch.initialCommand !== undefined ? { initialCommand: launch.initialCommand } : {}),
     }
-  })
-  return terminalResultFromSnapshot(snapshot)
+  }
+  return { runtimeTarget, build }
 }
 
 /** Write Yira's own input to the running session of a tile; it does not count as a user draft. */
@@ -647,7 +689,7 @@ export function moveAgentsViewSessionToTile(target: TerminalSessionTarget): Prom
   return persistentTerminalSessions.setAgentSurface(normalizeTerminalSessionTarget(target, true), 'tile')
 }
 
-/** Agent conversations launched since the app started. */
+/** Agent conversations launched or shown running since the app started. */
 const launchedAgentSessionIds = new Set<string>()
 
 /**
@@ -716,6 +758,7 @@ async function buildTerminalDaemonSpawn(
   let agentLaunch: AgentTerminalLaunch | null = null
   let tileBot: ReturnType<typeof resolveTileBot> = null
   let agentShellCommand: ReturnType<typeof buildAgentShellCommand> | null = null
+  let environment: EnvironmentLaunch | null = null
   if (isAgent) {
     const startupDir = process.platform !== 'win32' ? join(YIRA_HOME, 'agent-shell') : undefined
     if (startupDir) await ensureAgentShellStartupFiles(startupDir)
@@ -742,7 +785,11 @@ async function buildTerminalDaemonSpawn(
       })
       if (!tileBot) console.warn('[bots] the bot of this tile is no longer available; starting without its role and tools')
     }
-    const yiraArgs = await buildYiraArgs(agentLaunch.provider, tileBot ?? undefined, runtimeTarget)
+    const environmentIds = normalizeEnvironmentIds(agent.environmentIds ?? [])
+    if (!environmentIds) throw new Error('Invalid agent environments')
+    environment = await prepareEnvironments(agentLaunch.provider, { ids: environmentIds })
+    if (environment) Object.assign(spawnEnv, environment.variables)
+    const yiraArgs = await buildYiraArgs(agentLaunch.provider, tileBot ?? undefined, runtimeTarget, environment?.dbx)
     launchedAgentSessionIds.add(agentLaunch.sessionId)
     agentShellCommand = buildAgentShellCommand({
       shellProfileId: agentShellProfile!.id,
@@ -769,6 +816,7 @@ async function buildTerminalDaemonSpawn(
         sessionId: agentLaunch.sessionId,
         startedAt: new Date().toISOString(),
         ...(tileBot ? { botId: tileBot.id } : {}),
+        ...(environment ? { environmentIds: environment.ids } : {}),
       }
     : undefined
   const initialCommand = agentShellCommand?.initialCommand
@@ -858,6 +906,8 @@ export function registerTerminalIPC(getWindow: () => BrowserWindow | null): void
       runtimeIdentity,
       toPersistentSubscriber(event.sender),
     )
+    // Restarting an agent that outlived the app, or that was pinned, continues its conversation.
+    if (snapshot.agent && !snapshot.exitEvent) launchedAgentSessionIds.add(snapshot.agent.sessionId)
     return terminalResultFromSnapshot(snapshot)
   })
 

@@ -4,6 +4,7 @@ import type { SplitPanelId, SplitViewState, TileState } from '@shared/types'
 import { useCanvasStore } from '@/store/canvasStore'
 import { getTerminalDisplayTitle } from '@/utils/terminalDisplayTitle'
 import { SPLIT_TAB_STRIP_HEIGHT_PX } from '@/utils/splitViewLayout'
+import { AgentEnvironmentChip } from './AgentEnvironmentChip'
 import { AgentSessionTileContext } from './AgentSessionTileContext'
 import { ContextMenu } from './ContextMenu'
 import { TileListItem } from './TileListItem'
@@ -61,6 +62,7 @@ function PanelTabStrip({
   const { t } = useTranslation()
   const terminalTitles = useCanvasStore((s) => s.terminalTitles)
   const horizontal = orientation === 'horizontal'
+  const activeTile = tiles.find((tile) => tile.id === activeTileId)
 
   return (
     <div
@@ -84,55 +86,59 @@ function PanelTabStrip({
         if (tileId) onMoveTile(tileId, panel)
       }}
     >
-      <div className="flex h-full items-stretch gap-2 overflow-x-auto">
-        {tiles.length === 0 ? (
-          <div className="nd-panel-raised flex min-w-[220px] items-center px-5 text-text-secondary">
-            <span className="nd-label">{t('ui.noItemsOpen')}</span>
-          </div>
-        ) : (
-          tiles.map((tile) => {
-            const isActive = tile.id === activeTileId
-            const displayLabel = tile.type === 'terminal'
-              ? getTerminalDisplayTitle(tile, terminalTitles, agentTitles)
-              : undefined
+      <div className="flex h-full items-center gap-2">
+        <div className="flex h-full min-w-0 flex-1 items-stretch gap-2 overflow-x-auto">
+          {tiles.length === 0 ? (
+            <div className="nd-panel-raised flex min-w-[220px] items-center px-5 text-text-secondary">
+              <span className="nd-label">{t('ui.noItemsOpen')}</span>
+            </div>
+          ) : (
+            tiles.map((tile) => {
+              const isActive = tile.id === activeTileId
+              const displayLabel = tile.type === 'terminal'
+                ? getTerminalDisplayTitle(tile, terminalTitles, agentTitles)
+                : undefined
 
-            return (
-              <TileListItem
-                key={tile.id}
-                tile={tile}
-                active={isActive}
-                displayLabel={displayLabel}
-                attentionCount={attentionCounts[tile.id] ?? 0}
-                className="min-w-[200px] max-w-[260px]"
-                draggable={tiles.length > 1}
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('application/x-yira-tile-id', tile.id)
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault()
-                  event.dataTransfer.dropEffect = 'move'
-                }}
-                onDrop={(event) => {
-                  event.preventDefault()
-                  const draggedTileId = event.dataTransfer.getData('application/x-yira-tile-id')
-                  if (draggedTileId) onMoveTile(draggedTileId, panel)
-                }}
-                onClick={() => onActivateTile(panel, tile.id)}
-                onConfigure={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect()
-                  onConfigureTile(tile.id, rect.left, rect.bottom + 6)
-                }}
-                onFocusTile={() => {
-                  onFocusTile(tile)
-                }}
-                onClose={() => {
-                  void onCloseTile(panel, tile.id)
-                }}
-              />
-            )
-          })
-        )}
+              return (
+                <TileListItem
+                  key={tile.id}
+                  tile={tile}
+                  active={isActive}
+                  displayLabel={displayLabel}
+                  attentionCount={attentionCounts[tile.id] ?? 0}
+                  className="min-w-[200px] max-w-[260px]"
+                  draggable={tiles.length > 1}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('application/x-yira-tile-id', tile.id)
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'move'
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    const draggedTileId = event.dataTransfer.getData('application/x-yira-tile-id')
+                    if (draggedTileId) onMoveTile(draggedTileId, panel)
+                  }}
+                  onClick={() => onActivateTile(panel, tile.id)}
+                  onConfigure={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    onConfigureTile(tile.id, rect.left, rect.bottom + 6)
+                  }}
+                  onFocusTile={() => {
+                    onFocusTile(tile)
+                  }}
+                  onClose={() => {
+                    void onCloseTile(panel, tile.id)
+                  }}
+                />
+              )
+            })
+          )}
+        </div>
+        {/* Of the tile on screen in this panel; in a tab it would leave no room for the name. */}
+        {activeTile && <AgentEnvironmentChip tile={activeTile} className="max-w-[30%]" />}
       </div>
     </div>
   )
