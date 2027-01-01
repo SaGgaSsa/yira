@@ -6,6 +6,7 @@ import type { Work, WorkSession, WorkSnapshot, WorkStage, WorkTask } from '@shar
 import {
   createWorkToolProvider,
   formatWorkContext,
+  MAX_SEARCH_LENGTH,
   MAX_SEARCH_RESULTS,
   MAX_WORK_CONTEXT_LENGTH,
   type WorkToolDependencies,
@@ -148,7 +149,7 @@ test('work_context gives a task what it needs', () => {
   for (const expected of [
     '# Work CLI: Clients', 'Stage: implement', 'Manage clients', 'Clients can be listed',
     'Api (id ws-api), where this session runs', 'Description CLI-2', 'Criterion CLI-2', 'test: It returns 500',
-    'GET /clients', 'The summary', 'P1: Soft delete?', 'Recommended: yes', 'Your task waits for it',
+    'GET /clients', 'P1: Soft delete?', 'Recommended: yes', 'Your task waits for it',
     '- [user, design] User choice\n  Answer: 50', 'Export Reason: Out of scope Resume when: Asked',
     'CLI-1 Title CLI-1 [done]', 'tests pass',
   ]) {
@@ -180,7 +181,7 @@ test('work_context gives the design session the feedback, previous design and ot
   const folders = workspaces.map((workspace) => ({ ...workspace, rootFolderPath: `/code/${workspace.id}` }))
   const text = formatWorkContext(data, session('design'), folders)
 
-  for (const expected of ['Split the task', '1. [Web] Screen: List', 'Docs: Manual (user: left-out)', 'Docs (id ws-docs, folder /code/ws-docs)', 'GET /clients']) {
+  for (const expected of ['Split the task', '1. [Web] Screen: List', 'Docs: Manual (user: left-out)', 'Docs (id ws-docs, folder /code/ws-docs)', 'GET /clients', 'The summary']) {
     assert.ok(text.includes(expected), expected)
   }
   assert.ok(text.includes('Web (id ws-web, folder /code/ws-web)'))
@@ -190,7 +191,7 @@ test('work_context gives the design session the feedback, previous design and ot
 })
 
 test('cuts a context that is too long and says so', () => {
-  const text = formatWorkContext(snapshot({ summary: 'x'.repeat(50_000) }), session('implement', 'CLI-2'), workspaces)
+  const text = formatWorkContext(snapshot({ contract: 'x'.repeat(50_000) }), session('implement', 'CLI-2'), workspaces)
 
   assert.equal(text.length, MAX_WORK_CONTEXT_LENGTH)
   assert.match(text, /\[Truncated:[^\]]+\]$/)
@@ -310,7 +311,7 @@ test('work_context says what another work applies and what the user will not cha
   data.decisions[2]!.dismissedAt = at
   const text = formatWorkContext(data, session('implement', 'CLI-2'), workspaces)
 
-  assert.ok(text.includes('Agent choice Why: w If wrong: low Another work applies it: do not do it here.'))
+  assert.ok(text.includes('Agent choice Why: w Another work applies it: do not do it here.'))
   assert.ok(text.includes('Resume when: Asked Another work applies it: do not do it here.'))
   assert.ok(text.includes('Answer: 50 The user does not want the code changed for it.'))
 })
@@ -336,8 +337,8 @@ function withEarlier(): WorkSnapshot {
   data.tasks.push(task('OLD-1', { workId: 'old', title: 'Pantalla de búsqueda', stage: 'done' }))
   const settled = { workId: 'old', stage: 'implement', ifWrong: '', state: 'accepted' } as const
   data.decisions.push(
-    { ...settled, id: 'E1', what: 'Los borradores se guardan solos', why: 'Para no perder el formulario', author: 'user', createdAt: on(1), pendingAt: on(1) },
-    { ...settled, id: 'E2', taskId: 'OLD-1', what: 'El filtro ignora acentos', why: '', author: 'agent', createdAt: on(2) },
+    { ...settled, id: 'E1', areas: [], what: 'Los borradores se guardan solos', why: 'Para no perder el formulario', author: 'user', createdAt: on(1), pendingAt: on(1) },
+    { ...settled, id: 'E2', areas: ['ui', 'code'], taskId: 'OLD-1', what: 'El filtro ignora acentos', why: '', author: 'agent', createdAt: on(2) },
   )
   const out = { workId: 'old', stage: 'implement', author: 'agent' } as const
   data.notDone.push(
@@ -347,23 +348,53 @@ function withEarlier(): WorkSnapshot {
   return data
 }
 
-const search = (data: WorkSnapshot, query?: string) => (
-  setup(session('implement', 'CLI-2'), data).provider.call('decisions_search', query === undefined ? {} : { query }, scope)
+/** Without the messages that travel with the answer. */
+const search = async (data: WorkSnapshot, query?: string, areas?: string[]) => (
+  (await setup(session('implement', 'CLI-2'), data).provider.call('decisions_search', {
+    ...(query === undefined ? {} : { query }),
+    ...(areas === undefined ? {} : { areas }),
+  }, scope)).split('\n\n---')[0]!
 )
 
-const foundIds = async (data: WorkSnapshot, query: string) => (
-  [...(await search(data, query)).matchAll(/^- \[(\w+)\]/gm)].map((match) => match[1])
+const foundIds = async (data: WorkSnapshot, query?: string, areas?: string[]) => (
+  [...(await search(data, query, areas)).matchAll(/^- \[([\w-]+)\]/gm)].map((match) => match[1])
 )
 
-test('decisions_search lists what other works settled, latest first, with where it comes from', async () => {
-  const [reply] = (await search(withEarlier())).split('\n\n---')
+test('decisions_search gives one short line for each entry', async () => {
+  const data = withEarlier()
+  data.decisions.find(({ id }) => id === 'E2')!.link = { entryId: 'E1-of-another-work', relation: 'against' }
 
-  assert.equal(reply, [
-    '- [E4] Dismissed by the user: Imprimir el formulario Reason: No hace falta From Importación (Api).',
-    '- [E3] Left out: Exportar a planilla Reason: Nadie lo pidió Resume when: Lo piden From Importación (Api).',
-    '- [E2] Decision of an agent, accepted by the user: El filtro ignora acentos From OLD-1: Pantalla de búsqueda (Api).',
-    '- [E1] Decision of the user: Los borradores se guardan solos Why: Para no perder el formulario From Importación (Api). Not in the code yet.',
+  assert.equal(await search(data, 'formulario borradores acentos planilla'), [
+    '- [E1] User: Los borradores se guardan solos Why: Para no perder el formulario Not in the code yet.',
+    '- [E3] Left out: Exportar a planilla Why: Nadie lo pidió',
+    '- [E2] Agent: El filtro ignora acentos Goes against [E1-of-an].',
   ].join('\n'))
+  assert.equal(await search(data, 'imprimir'), '- [E4] Dismissed by the user: Imprimir el formulario Why: No hace falta')
+})
+
+test('decisions_search filters by area, and words also reach what has none', async () => {
+  const data = withEarlier()
+  const [first] = data.decisions.filter(({ id }) => id === 'E2')
+  data.decisions.push({ ...first!, id: 'E5', areas: ['data'], what: 'El formulario guarda en la base', createdAt: on(5) })
+
+  assert.deepEqual(await foundIds(data, undefined, ['code', 'data']), ['E5', 'E2'])
+  assert.deepEqual(await foundIds(data, undefined, ['ui']), ['E2'])
+  // The general decision and the thing left out come by words, not by area.
+  assert.deepEqual(await foundIds(data, 'formulario', ['data']), ['E5', 'E4', 'E1'])
+  assert.deepEqual(await foundIds(data, 'formulario', ['ui']), ['E4', 'E1'])
+  assert.deepEqual(await foundIds(data, 'borradores'), ['E1'])
+  assert.deepEqual(await foundIds(data, 'acentos', ['data']), [])
+  assert.match(await search(data, 'acentos', ['data']), /^Nothing earlier about that in those areas\. Try again without "areas"/)
+  assert.equal(await search(data, undefined, ['infra']), 'Nothing earlier in those areas.')
+})
+
+test('decisions_search needs areas or words, and only known areas', async () => {
+  const { call } = setup(session('implement', 'CLI-2'), withEarlier())
+
+  await assert.rejects(call('decisions_search'), /Pass "areas", "query" or both/)
+  await assert.rejects(call('decisions_search', { areas: [] }), /Pass "areas", "query" or both/)
+  await assert.rejects(call('decisions_search', { areas: ['frontend'] }), /areas must list at most 2 of: ui, ux/)
+  await assert.rejects(call('decisions_search', { areas: ['ui', 'ux', 'api'] }), /areas must list at most 2/)
 })
 
 test('decisions_search says whether a change of the user still has to reach the code', async () => {
@@ -387,11 +418,13 @@ test('decisions_search finds entries by any word, ignoring accents and plurals, 
   assert.deepEqual(await foundIds(data, 'filtros exportares'), ['E3', 'E2'])
   // By the title of the task, and short words do not count next to longer ones.
   assert.deepEqual(await foundIds(data, 'la busqueda de'), ['E2'])
-  // One matching word is enough; more words go first, then the latest.
-  assert.deepEqual(await foundIds(data, 'formulario, borradores'), ['E1', 'E4'])
+  // One matching word is enough; the latest first.
+  assert.deepEqual(await foundIds(data, 'formulario'), ['E4', 'E1'])
+  // Far behind the best match, an entry is dropped.
+  assert.deepEqual(await foundIds(data, 'formulario, borradores'), ['E1'])
   assert.deepEqual(await foundIds(data, 'a'), ['E4', 'E3', 'E2', 'E1'])
-  assert.match(await search(data, 'zzz'), /^Nothing earlier about that\. Call decisions_search without a query/)
-  assert.match(await search(snapshot()), /^No other work has decided or left out anything/)
+  assert.match(await search(data, 'zzz'), /^Nothing earlier about that\. Try other words/)
+  assert.match(await search(snapshot(), 'zzz'), /^No other work has decided or left out anything/)
 })
 
 test('decisions_search puts an uncommon word before one that many entries have', async () => {
@@ -401,24 +434,42 @@ test('decisions_search puts an uncommon word before one that many entries have',
     { ...entry!, id: `M${index}`, what: `El color del tema ${index}`, createdAt: on(5) }
   )))
 
-  const ids = await foundIds(data, 'formato del filtro')
-  assert.equal(ids[0], 'E2')
-  assert.equal(ids.length, 11)
+  // The common word scores under half of the uncommon one.
+  assert.deepEqual(await foundIds(data, 'color filtro'), ['E2'])
+})
+
+test('decisions_search lists the general decisions and keeps the answer of a long question', async () => {
+  const data = withEarlier()
+  data.decisions.push({
+    ...data.decisions.at(-1)!, id: 'E9', taskId: undefined, author: 'user', areas: [],
+    what: `${'Long question '.repeat(60)}\nAnswer: Only name and province`, why: '',
+  })
+  const general = data.decisions.filter(({ workId, areas }) => workId === 'old' && areas?.length === 0).map(({ id }) => id)
+
+  assert.deepEqual((await foundIds(data, undefined, ['general'])).sort(), general.sort())
+  assert.ok((await foundIds(data, undefined, ['general', 'ui'])).length >= general.length)
+  await assert.rejects(search(data, undefined, ['general', 'nope']), /areas must list/)
+  assert.match(await search(data, 'province'), /…\n  Answer: Only name and province/)
 })
 
 test('decisions_search limits how many results it gives and how long they are', async () => {
   const data = withEarlier()
   const [entry] = data.notDone.slice(-1)
-  data.notDone = Array.from({ length: MAX_SEARCH_RESULTS + 1 }, (_, index) => ({ ...entry!, id: `M${index}` }))
-  const reply = await search(data)
+  data.decisions = []
+  data.notDone = Array.from({ length: MAX_SEARCH_RESULTS + 3 }, (_, index) => ({ ...entry!, id: `M${index}` }))
+  const reply = await search(data, 'formulario')
 
-  assert.match(reply, /^3 more not shown: narrow the search/)
+  assert.match(reply, /^3 more not shown: use more specific words\.\n/)
   assert.equal(reply.match(/^- \[/gm)!.length, MAX_SEARCH_RESULTS)
 
-  data.notDone = data.notDone.map((item) => ({ ...item, what: 'x'.repeat(4_000) }))
-  const long = (await search(data)).split('\n\n---')[0]!
-  assert.equal(long.length, MAX_WORK_CONTEXT_LENGTH)
-  assert.match(long, /\[Truncated:[^\]]+\]$/)
+  data.notDone = data.notDone.map((item) => ({ ...item, what: 'formulario '.repeat(300), reason: 'y'.repeat(900) }))
+  const long = await search(data, 'formulario')
+  const lines = long.split('\n').slice(1)
+  assert.ok(long.length <= MAX_SEARCH_LENGTH, String(long.length))
+  assert.equal(lines.length, 4)
+  assert.match(long, /^7 more not shown/)
+  // Whole lines only, each text cut on its own.
+  for (const line of lines) assert.match(line, /^- \[M\d\] Dismissed by the user: .{399}… Why: y{399}…$/)
 })
 
 test('decision_record says what it follows or goes against', async () => {
@@ -427,7 +478,7 @@ test('decision_record says what it follows or goes against', async () => {
   const input = { what: 'w', why: 'y', if_wrong: 'i' }
   const stored = { what: 'w', why: 'y', ifWrong: 'i' }
 
-  assert.match(await call('decision_record', { ...input, follows: 'E1' }), /^Decision D9 recorded\.\n/)
+  assert.match(await call('decision_record', { ...input, follows: 'E1' }), /^Decision D9 recorded\. It stays in this task\.\n/)
   assert.match(await call('decision_record', { ...input, goes_against: 'E2' }), /next to the earlier one/)
   await assert.rejects(call('decision_record', { ...input, follows: 'E1', goes_against: 'E2' }), /not both/)
   assert.deepEqual(calls.map(({ args }) => args[1]), [
@@ -436,7 +487,101 @@ test('decision_record says what it follows or goes against', async () => {
   ])
 })
 
-test('work_context counts what other works settled and says what a decision follows or goes against', () => {
+test('says what each area covers once, in decision_record', () => {
+  const definitions = setup(session('design')).provider.definitions(scope)
+  assert.equal(JSON.stringify(definitions).split('steps, notices, confirmations').length, 2)
+  for (const name of ['decision_record', 'ask_user', 'decisions_search']) {
+    const schema = definitions.find((tool) => tool.name === name)!.inputSchema as { properties: { areas: any } }
+    assert.equal(schema.properties.areas.maxItems, 2, name)
+    assert.equal(schema.properties.areas.items.enum.includes('general'), name === 'decisions_search', name)
+  }
+})
+
+test('decision_record and ask_user pass the areas on', async () => {
+  const current = session('implement', 'CLI-2')
+  const calls: unknown[] = []
+  const { provider } = setup(current)
+  const store: WorkToolDependencies['store'] = {
+    snapshot,
+    getSession: () => current,
+    pendingMessages: () => [],
+    markMessageDelivered: () => {},
+    addQuestion: (_, input) => { calls.push(input); return { id: 'P3' } as never },
+    joinQuestion: () => ({ id: 'P1' }) as never,
+    addDecision: (_, input) => { calls.push(input); return { id: 'D9', areas: input.areas } as never },
+    addNotDone: () => ({}) as never,
+    submitDesign: () => ({}) as never,
+    submitTask: () => ({}) as never,
+  }
+  const recording = createWorkToolProvider({ store, getWorkspaces: async () => workspaces })
+
+  assert.equal(
+    await recording.call('decision_record', { what: 'w', why: 'y', if_wrong: 'i', areas: ['ui', 'ux', 'ui'] }, scope),
+    'Decision D9 recorded under ui, ux.',
+  )
+  await recording.call('ask_user', { question: 'Q?', context: 'C', options: [], areas: ['data'] }, scope)
+  await recording.call('ask_user', { question: 'Q?', context: 'C', options: [], areas: [] }, scope)
+  assert.deepEqual(calls, [
+    { what: 'w', why: 'y', ifWrong: 'i', areas: ['ui', 'ux'] },
+    { text: 'Q?', context: 'C', options: [], areas: ['data'] },
+    { text: 'Q?', context: 'C', options: [] },
+  ])
+  await assert.rejects(
+    provider.call('decision_record', { what: 'w', why: 'y', if_wrong: 'i', areas: ['frontend'] }, scope),
+    /areas must list at most 2 of/,
+  )
+})
+
+test('work_context gives a task the decisions and skipped items that concern it', () => {
+  const data = snapshot()
+  data.tasks.push(task('CLI-3'), task('CLI-4', { dependsOn: ['CLI-2'] }))
+  const [base] = data.decisions
+  data.decisions = [
+    { ...base!, id: 'own', taskId: 'CLI-2', what: 'Own detail' },
+    { ...base!, id: 'dependency', taskId: 'CLI-1', what: 'Dependency detail' },
+    { ...base!, id: 'whole', taskId: undefined, stage: 'design', what: 'Design detail' },
+    { ...base!, id: 'shared', taskId: 'CLI-3', what: 'Shared rule', areas: ['ui', 'ux'] },
+    { ...base!, id: 'general', taskId: 'CLI-3', what: 'General rule', areas: [] },
+    { ...base!, id: 'other', taskId: 'CLI-3', what: 'Other detail' },
+    { ...base!, id: 'later', taskId: 'CLI-4', what: 'Later detail' },
+  ]
+  const [skipped] = data.notDone
+  data.notDone = [
+    { ...skipped!, id: 'whole-skip', what: 'Whole skip' },
+    { ...skipped!, id: 'dependency-skip', taskId: 'CLI-1', what: 'Dependency skip' },
+    { ...skipped!, id: 'other-skip', taskId: 'CLI-3', what: 'Other skip' },
+  ]
+  const text = formatWorkContext(data, session('implement', 'CLI-2'), workspaces)
+
+  for (const expected of ['Own detail', 'Dependency detail', 'Design detail', '[agent, CLI-3, ui, ux] Shared rule', '[agent, CLI-3] General rule', 'Whole skip', 'Dependency skip']) {
+    assert.ok(text.includes(expected), expected)
+  }
+  for (const hidden of ['Other detail', 'Later detail', 'Other skip', 'If wrong']) {
+    assert.equal(text.includes(hidden), false, hidden)
+  }
+  assert.ok(text.includes('General rule Why: w\n2 more are details of other tasks.\n\n## Not done'))
+  assert.ok(text.includes('Dependency skip Reason: Out of scope Resume when: Asked\n1 more is a detail of another task.'))
+
+  const designing = formatWorkContext(data, session('design'), workspaces)
+  for (const expected of ['Other detail', 'Later detail', 'Other skip']) assert.ok(designing.includes(expected), expected)
+  assert.equal(designing.includes('details of other tasks'), false)
+  assert.equal(designing.includes('If wrong'), false)
+})
+
+test('work_context does not repeat the objective or the criteria in the task', () => {
+  const data = snapshot()
+  Object.assign(data.tasks[1]!, { description: 'Manage clients', criteria: ['Clients can be listed'] })
+  const text = formatWorkContext(data, session('implement', 'CLI-2'), workspaces)
+
+  assert.equal(text.split('Manage clients').length, 2)
+  assert.equal(text.split('Clients can be listed').length, 2)
+  assert.equal(text.includes('## Work criteria'), false)
+  assert.ok(text.includes('## Task CLI-2: Title CLI-2\n\n## Acceptance criteria\n- Clients can be listed'))
+  assert.equal(text.includes('Approved design: summary'), false)
+  assert.ok(text.includes('## Approved design: contract\nGET /clients'))
+})
+
+test('work_context counts the decisions of other works by area and says what a decision follows or goes against', () => {
   const context = (data: WorkSnapshot) => formatWorkContext(data, session('implement', 'CLI-2'), workspaces)
   const data = withEarlier()
   data.decisions[0]!.link = { entryId: 'E1', relation: 'against' }
@@ -445,18 +590,27 @@ test('work_context counts what other works settled and says what a decision foll
 
   assert.ok(text.includes([
     '## Earlier decisions in these workspaces',
-    'Other works settled 2 decisions and 2 things left out. They still stand. Before you decide about a subject, look it up with decisions_search.',
+    'Other works settled decisions about: ui (1), code (1), general (1). Look them up with decisions_search before you decide about one of these.',
   ].join('\n')))
   assert.ok(text.indexOf('## Workspaces of this work') < text.indexOf('## Earlier decisions'))
-  assert.ok(text.includes('If wrong: low Goes against an earlier decision: Los borradores se guardan solos.'))
+  assert.ok(text.includes('Agent choice Why: w Goes against an earlier decision: Los borradores se guardan solos.'))
   assert.ok(text.includes('Answer: 50 Follows something left out: Exportar a planilla.'))
 
   data.decisions.find(({ id }) => id === 'E1')!.state = 'replaced'
   assert.equal(context(data).includes('Goes against'), false)
   data.decisions.find(({ id }) => id === 'E1')!.state = 'accepted'
 
-  data.decisions = data.decisions.filter(({ id }) => id !== 'E2')
-  data.notDone = data.notDone.filter(({ id }) => id !== 'E3' && id !== 'E4')
-  assert.match(context(data), /Other works settled 1 decision\. It still stands\./)
-  assert.equal(context(snapshot()).includes('Earlier decisions'), false)
+  const draft = data.decisions.find(({ id }) => id === 'E1')!
+  data.decisions.push(
+    { ...draft, id: 'E5' },
+    { ...draft, id: 'E6' },
+    { ...draft, id: 'E7', areas: ['data', 'code'] },
+    { ...draft, id: 'E8', areas: ['data'] },
+    { ...draft, id: 'E9', areas: ['data'] },
+  )
+  // By amount and then by the order of the list, with the general ones last.
+  assert.ok(context(data).includes('about: data (3), code (2), ui (1), general (3). Look'))
+
+  data.decisions = data.decisions.filter((decision) => decision.workId !== 'old')
+  assert.equal(context(data).includes('Earlier decisions'), false)
 })

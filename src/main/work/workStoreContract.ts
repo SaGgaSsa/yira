@@ -1,6 +1,7 @@
 import type { AgentProvider } from '@shared/types'
 import type {
   Work,
+  WorkArea,
   WorkCreateInput,
   WorkDecision,
   WorkDecisionInput,
@@ -25,6 +26,9 @@ import type {
 export class WorkError extends Error {
   readonly name = 'WorkError'
 }
+
+/** Characters of an entry id that agents are shown, and the fewest that stand for the whole one. */
+export const SHORT_ID_LENGTH = 8
 
 export interface WorkSessionInput {
   tileId: string
@@ -90,8 +94,8 @@ export interface WorkStore {
   addQuestion(session: WorkSession, input: WorkQuestionInput): WorkQuestion
   /** The session waits for a question another one already asked in the same work. */
   joinQuestion(session: WorkSession, questionId: string): WorkQuestion
-  /** `link`: only to what `earlierEntries` gives for the work of the session. */
-  addDecision(session: WorkSession, input: WorkDecisionInput & { link?: WorkDecisionLink }): WorkDecision
+  /** `link`: only to what `earlierEntries` gives for the work of the session; its id may be abbreviated. */
+  addDecision(session: WorkSession, input: WorkDecisionInput & { areas?: WorkArea[]; link?: WorkDecisionLink }): WorkDecision
   addNotDone(session: WorkSession, input: WorkNotDoneInput): WorkNotDone
   submitDesign(session: WorkSession, input: WorkDesignInput): Work
   /** `pendingDone`: included entries this task did. */

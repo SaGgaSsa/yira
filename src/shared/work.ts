@@ -10,6 +10,12 @@ export type WorkPhase = 'define' | 'design' | 'tasks' | 'done' | 'discarded'
 export type WorkTaskStage = 'implement' | 'test' | 'review' | 'done' | 'discarded'
 export type WorkAuthor = 'user' | 'agent'
 
+/** What a decision can be about. */
+export const WORK_AREAS = [
+  'ui', 'ux', 'business', 'data', 'api', 'server', 'security', 'performance', 'code', 'testing', 'infra',
+] as const
+export type WorkArea = typeof WORK_AREAS[number]
+
 export const WORK_LIMITS = {
   title: 140,
   text: 4_000,
@@ -20,6 +26,8 @@ export const WORK_LIMITS = {
   options: 6,
   /** Pending entries one work can include. */
   pendingPerWork: 50,
+  /** Areas of one decision. */
+  areas: 2,
   /** Consecutive failed rounds after which a task stops and waits for the user. */
   failedRounds: 2,
 } as const
@@ -109,6 +117,8 @@ export interface WorkQuestion {
   context: string
   options: string[]
   recommended?: string
+  /** The decision recorded with the answer takes them. */
+  areas?: WorkArea[]
   answer?: string
   answeredAt?: string
   createdAt: string
@@ -130,6 +140,11 @@ export interface WorkDecision {
   stage: WorkStage
   what: string
   why: string
+  /**
+   * What it is about. With areas, the decision holds for other tasks and later works. An empty list is general: it holds
+   * for them too and belongs to no area. Absent, it is a detail of its task and other sessions do not get it.
+   */
+  areas?: WorkArea[]
   /** Cost of changing it later. */
   ifWrong: string
   author: WorkAuthor
@@ -250,6 +265,7 @@ export interface WorkQuestionInput {
   context: string
   options: string[]
   recommended?: string
+  areas?: WorkArea[]
 }
 
 export interface WorkDesignInput {

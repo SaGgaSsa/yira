@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
 
-import type { WorkCreateInput, WorkDesignInput, WorkDesignTask, WorkSession, WorkStage } from '@shared/work'
+import type { WorkArea, WorkCreateInput, WorkDesignInput, WorkDesignTask, WorkSession, WorkStage } from '@shared/work'
 import { createWorkStore } from './workStore'
 import { WorkError, type WorkStore } from './workStoreContract'
 import { openWorkDatabase, WORK_MIGRATIONS } from './workStoreSchema'
@@ -931,7 +931,9 @@ test('fills in what is pending and resolved when migrating a version 2 database'
 /** A finished work that settled a decision and left something out, and another one running in its workspace. */
 function withEarlier(store: WorkStore) {
   const source = shortWork(store, 'Old export')
-  const taken = store.addDecision(source.session, { what: 'Use int ids', why: 'Simple', ifWrong: 'Migration' })
+  const taken = store.addDecision(source.session, {
+    what: 'Use int ids', why: 'Simple', ifWrong: 'Migration', areas: ['data'],
+  })
   const skipped = store.addNotDone(source.session, { what: 'Export', reason: 'Later', resumeWhen: 'v2' })
   store.submitTask(source.session, { evidence: evidenceFor(source.task.criteria), decisions: 'recorded' })
   store.recordTaskResult(source.task.id, { passed: true, note: '' })
@@ -1013,6 +1015,106 @@ test('changes nothing when there is no earlier decision to replace', (t) => {
   rejects(() => store.acceptDecision(late.id, true), /already replaced/)
   rejects(() => store.acceptDecision(late.id, 'yes' as never), /true or false/)
   assert.deepEqual(store.snapshot(), before)
+})
+
+test('makes general what the user had decided when migrating a version 4 database', (t) => {
+  const { databasePath } = setup(t)
+  const oldPath = `${databasePath}.v4`
+  const old = openWorkDatabase(oldPath, WORK_MIGRATIONS.slice(0, 4))
+  old.exec(`
+    INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
+    VALUES ('w', 'OLD', 'Old', 'Old', '[]', 'full', 'done', '{}', 'at', 'at');
+    INSERT INTO questions (work_id, stage, text, context, options, created_at)
+    VALUES ('w', 'design', 'Q', '', '[]', 'at');
+  `)
+  const add = old.prepare(
+    `INSERT INTO decisions (id, work_id, stage, what, why, if_wrong, author, state, created_at)
+     VALUES (?, 'w', ?, ?, '', '', ?, 'accepted', ?)`,
+  )
+  add.run('user', 'design', 'Use REST', 'user', '1')
+  add.run('added', 'design', 'Add the workspace web to the work', 'user', '2')
+  add.run('left', 'design', 'Leave the workspace docs out of the work', 'user', '3')
+  add.run('later', 'implement', 'Add the workspace switcher', 'user', '4')
+  add.run('agent', 'design', 'Use int', 'agent', '5')
+  old.close()
+
+  const store = createWorkStore({ databasePath: oldPath })
+  assert.deepEqual(
+    store.snapshot().decisions.map((decision) => [decision.id, decision.areas]),
+    [['user', []], ['added', undefined], ['left', undefined], ['later', []], ['agent', undefined]],
+  )
+  assert.equal(store.snapshot().questions[0]!.areas, undefined)
+  assert.ok(existsSync(`${oldPath}.v4.bak`))
+  // Before the temporary folder is removed.
+  store.close()
+})
+
+test('keeps the areas when a decision is replaced or a question answered', (t) => {
+  const { store } = setup(t)
+  const { work, session } = inDesign(store)
+  const decide = (what: string, areas?: WorkArea[]) => store.addDecision(session, {
+    what, why: 'y', ifWrong: 'i', ...(areas === undefined ? {} : { areas }),
+  })
+
+  const first = decide('one', ['ux', 'ui'])
+  assert.deepEqual(first.areas, ['ux', 'ui'])
+  assert.deepEqual(store.replaceDecision(first.id, { what: 'new', why: 'y' }).areas, ['ux', 'ui'])
+  assert.deepEqual(store.replaceDecision(decide('two').id, { what: 'new', why: 'y' }).areas, [])
+  assert.deepEqual(store.recordUserDecision(work.id, { what: 'mine', why: 'y' }).areas, [])
+
+  const asked = store.addQuestion(session, { text: 'Which?', context: '', options: [], areas: ['data'] })
+  assert.deepEqual(asked.areas, ['data'])
+  store.addQuestion(session, { text: 'Where?', context: '', options: [] })
+  store.answerQuestion(asked.id, 'this')
+  store.answerQuestion('P2', 'there')
+  const areasOf = (start: string) => store.snapshot().decisions.find((decision) => decision.what.startsWith(start))!.areas
+  assert.deepEqual([areasOf('Which?'), areasOf('Where?')], [['data'], []])
+
+  store.submitDesign(session, design({ missingWorkspaces: [{ workspaceId: 'docs', reason: 'Manual' }] }))
+  store.resolveMissingWorkspace(work.id, 'docs', 'left-out')
+  assert.equal(areasOf('Leave the workspace'), undefined)
+})
+
+test('takes one or two known areas from an agent, each once', (t) => {
+  const { store } = setup(t)
+  const { session } = inDesign(store)
+  const decide = (areas: unknown) => store.addDecision(session, {
+    what: 'w', why: 'y', ifWrong: 'i', areas: areas as WorkArea[],
+  })
+
+  assert.deepEqual(decide(['api', 'data', 'api']).areas, ['api', 'data'])
+  assert.equal(decide([]).areas, undefined)
+  const before = store.snapshot()
+  for (const areas of [['frontend'], ['ui', 'ux', 'api'], 'ui', [1]]) {
+    rejects(() => decide(areas), /at most 2 of: ui, ux, business, data, api, server, security, performance, code, testing, infra/)
+    rejects(() => store.addQuestion(session, { text: 'Q', context: '', options: [], areas: areas as WorkArea[] }), /at most 2 of/)
+  }
+  assert.deepEqual(store.snapshot(), before)
+})
+
+test('links by an abbreviated id when it stands for one entry', (t) => {
+  const { store, databasePath } = setup(t)
+  const { session, taken, skipped } = withEarlier(store)
+
+  assert.equal(store.addDecision(session, against(taken.id.slice(0, 8))).link!.entryId, taken.id)
+  assert.equal(store.addDecision(session, against(skipped.id.slice(0, 13))).link!.entryId, skipped.id)
+  rejects(() => store.addDecision(session, against(taken.id.slice(0, 7))), /Use an id from decisions_search/)
+  rejects(() => store.addDecision(session, against('%%%%%%%%')), /Use an id from decisions_search/)
+
+  const raw = new DatabaseSync(databasePath)
+  const rename = (table: string, from: string, to: string) => (
+    raw.prepare(`UPDATE ${table} SET id = ? WHERE id = ?`).run(to, from)
+  )
+  rename('decisions', taken.id, 'abcdefgh')
+  rename('not_done', skipped.id, 'abcdefgh-2')
+  raw.close()
+
+  // The whole id wins over the ones that begin like it.
+  assert.equal(store.addDecision(session, against('abcdefgh')).link!.entryId, 'abcdefgh')
+  const other = new DatabaseSync(databasePath)
+  other.prepare("UPDATE decisions SET id = 'abcdefgh-1' WHERE id = 'abcdefgh'").run()
+  other.close()
+  rejects(() => store.addDecision(session, against('abcdefgh')), /Several entries start with abcdefgh.+abcdefgh-1, abcdefgh-2/)
 })
 
 test('opens a version 3 database with decisions that have no link', (t) => {

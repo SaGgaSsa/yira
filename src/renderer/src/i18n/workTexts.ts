@@ -265,6 +265,7 @@ export const workTexts = {
     what: 'Decision',
     why: 'Why',
     ifWrong: 'If wrong',
+    areas: 'Area: {{areas}}',
     replaces: 'Replaces',
     replacedBy: 'Replaced by',
     reason: 'Reason',

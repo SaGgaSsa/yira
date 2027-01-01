@@ -59,11 +59,13 @@ function seedWorks(databasePath: string): void {
         what: 'Al cerrar con cambios sin guardar aparece un diálogo con "Seguir editando" y "Cerrar sin guardar".',
         why: 'Es la última salida posible y ahí un aviso dentro de la pantalla no se llega a ver.',
         ifWrong: 'Bajo: se saca una verificación.',
+        areas: ['ux'],
       })
       store.addDecision(session, {
         what: 'Los ajustes generales se guardan solos al cerrar, sin preguntar.',
         why: 'Se guardan solos en cualquier otro momento, así que preguntar solo al cerrar sería raro.',
         ifWrong: 'Bajo: se agrega la misma pregunta que tiene el editor.',
+        areas: ['ux', 'data'],
       })
       store.addNotDone(session, {
         what: 'Guardar un borrador cada pocos segundos mientras se escribe.',
@@ -137,6 +139,7 @@ function seedWorks(databasePath: string): void {
         what: 'Un CUIT repetido se guarda con un aviso en lugar de rechazarse, y los dos registros quedan visibles.',
         why: 'El sistema actual los deja pasar y ya hay clientes que comparten uno. Rechazarlos impediría editarlos.',
         ifWrong: 'Medio: el aviso pasa a ser un error y hay que revisar los clientes repetidos.',
+        areas: ['business', 'data'],
       })
       submit(session, server!, 'Se dio de alta un cliente y se probaron tres errores en el mismo pedido.')
     })
@@ -177,6 +180,7 @@ function seedWorks(databasePath: string): void {
         what: 'El archivo sale en CSV con punto y coma y con la marca de UTF-8.',
         why: 'Es lo que una planilla en español abre directo, con los acentos bien.',
         ifWrong: 'Bajo: se cambia el separador.',
+        areas: ['api'],
       })
       store.submitDesign(session, {
         summary: 'Un botón en cada reporte arma el archivo con las filas que se ven, filtros incluidos.',

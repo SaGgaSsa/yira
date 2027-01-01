@@ -154,6 +154,14 @@ export const WORK_MIGRATIONS: readonly string[] = [
   ALTER TABLE decisions ADD COLUMN link_entry TEXT;
   ALTER TABLE decisions ADD COLUMN link_relation TEXT;
   `,
+  // What the user decided holds for other works, except adding or leaving out a workspace, which concerns only its own.
+  `
+  ALTER TABLE decisions ADD COLUMN areas TEXT;
+  ALTER TABLE questions ADD COLUMN areas TEXT;
+  UPDATE decisions SET areas = '[]'
+  WHERE author = 'user'
+    AND NOT (stage = 'design' AND (what LIKE 'Add the workspace %' OR what LIKE 'Leave the workspace %'));
+  `,
 ]
 
 function schemaVersion(database: DatabaseSync): number {

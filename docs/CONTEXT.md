@@ -112,6 +112,10 @@ _Avoid_: Card, ticket
 A choice recorded in a **Work** with its reason, made by the user or by an agent.
 _Avoid_: Note, comment
 
+**Work Area**:
+What a **Work Decision** is about, from a fixed list. An agent gives one or two only to a decision that other Work Tasks or later Works must respect; without one, it is a detail of its Work Task.
+_Avoid_: Tag, topic, category
+
 **Not Done**:
 Something left out of a **Work** on purpose, with the reason and when to pick it up again.
 _Avoid_: Backlog, pending

@@ -20,8 +20,9 @@ import {
   type WorkTask,
 } from '@shared/work'
 import { earlierEntries } from '@shared/workEarlier'
-import { WorkError, type WorkStore } from './workStoreContract'
+import { SHORT_ID_LENGTH, WorkError, type WorkStore } from './workStoreContract'
 import {
+  areaList,
   criteriaList,
   decisionFields,
   designTasks,
@@ -113,6 +114,16 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
     return entry
   }
 
+  /** The whole id behind an abbreviated one, such as decisions_search shows. */
+  function fullEntryId(entryId: string): string {
+    if (entryId.length < SHORT_ID_LENGTH || read.findDecision(entryId) || read.findNotDone(entryId)) return entryId
+    const matches = read.entryIdsStartingWith(entryId)
+    if (matches.length > 1) {
+      throw new WorkError(`Several entries start with ${entryId}. Use one of these ids: ${matches.join(', ')}.`)
+    }
+    return matches[0] ?? entryId
+  }
+
   function setDismissed(entryId: string, dismissed: boolean): void {
     const entry = requireEntry(entryId)
     const isDecision = 'state' in entry
@@ -176,6 +187,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       ...(previous.taskId === undefined ? {} : { taskId: previous.taskId }),
       stage: previous.stage,
       ...decisionFields(input, 'user'),
+      areas: previous.areas ?? [],
       author: 'user',
       state: 'accepted',
       pending: carried || followUp?.suggested === true,
@@ -217,11 +229,12 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
   /** A link of an agent, checked against what other works settled for this one. */
   function requireLink(work: Work, value: unknown): WorkDecisionLink {
     const fields = record(value, 'link')
-    const entryId = requiredText(fields.entryId, 'link.entryId')
+    const reference = requiredText(fields.entryId, 'link.entryId')
     const { relation } = fields
     if (relation !== 'follows' && relation !== 'against') {
       throw new WorkError("link.relation must be 'follows' or 'against'.")
     }
+    const entryId = fullEntryId(reference)
     const decision = read.findDecision(entryId)
     if (decision?.state === 'replaced') {
       throw new WorkError(`The decision “${decision.what}” was already replaced. Search again with decisions_search.`)
@@ -534,6 +547,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         what: `${question.text}\nAnswer: ${reply}`,
         why: '',
         ifWrong: '',
+        areas: question.areas ?? [],
         author: 'user',
         state: 'accepted',
       })
@@ -549,6 +563,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         workId: work.id,
         stage: workStageOf(work, read.tasksOf(work.id)),
         ...decisionFields(input, 'user'),
+        areas: [],
         author: 'user',
         state: 'accepted',
       })
@@ -690,11 +705,13 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       if (recommended && !options.includes(recommended)) {
         throw new WorkError('recommended must be one of the options.')
       }
+      const areas = areaList(input.areas)
       const result = run(
-        `INSERT INTO questions (work_id, stage, text, context, options, recommended, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO questions (work_id, stage, text, context, options, recommended, areas, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         work.id, session.stage, questionText, optionalText(input.context, 'context', WORK_LIMITS.longText),
-        JSON.stringify(options), recommended || null, timestamp(),
+        JSON.stringify(options), recommended || null,
+        areas ? JSON.stringify(areas) : null, timestamp(),
       )
       const number = Number(result.lastInsertRowid)
       rememberAsker(number, session)
@@ -718,12 +735,14 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
     addDecision: (session, input) => mutate(() => {
       const { work } = sessionContext(session)
       const fields = decisionFields(input, 'agent')
+      const areas = areaList(input.areas)
       const link = input.link === undefined ? undefined : requireLink(work, input.link)
       const decision = insertDecision({
         workId: work.id,
         ...(session.taskId === undefined ? {} : { taskId: session.taskId }),
         stage: session.stage,
         ...fields,
+        ...(areas ? { areas } : {}),
         ...(link ? { link } : {}),
         author: 'agent',
         state: 'to-review',

@@ -3,6 +3,7 @@ import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
 import type { AgentProvider } from '@shared/types'
 import type {
   Work,
+  WorkArea,
   WorkAuthor,
   WorkDecision,
   WorkDecisionLink,
@@ -70,6 +71,7 @@ function toQuestion(row: Row, taskIds: string[]): WorkQuestion {
     context: text(row.context),
     options: json<string[]>(row.options),
     ...(row.recommended === null ? {} : { recommended: text(row.recommended) }),
+    ...(row.areas === null ? {} : { areas: json<WorkArea[]>(row.areas) }),
     ...(row.answer === null ? {} : { answer: text(row.answer), answeredAt: text(row.answered_at) }),
     createdAt: text(row.created_at),
     taskIds,
@@ -84,6 +86,7 @@ function toDecision(row: Row): WorkDecision {
     stage: text(row.stage) as WorkStage,
     what: text(row.what),
     why: text(row.why),
+    ...(row.areas === null ? {} : { areas: json<WorkArea[]>(row.areas) }),
     ifWrong: text(row.if_wrong),
     author: text(row.author) as WorkAuthor,
     state: text(row.state) as WorkDecision['state'],
@@ -210,6 +213,15 @@ export function createWorkReader(database: DatabaseSync) {
     findNotDone(notDoneId: string): WorkNotDone | null {
       const row = typeof notDoneId === 'string' ? one('SELECT * FROM not_done WHERE id = ?', notDoneId) : undefined
       return row ? toNotDone(row) : null
+    },
+
+    /** Ids of the decisions and left undone entries that begin like this. */
+    entryIdsStartingWith(prefix: string): string[] {
+      return all(
+        `SELECT id FROM decisions WHERE substr(id, 1, ?) = ?
+         UNION ALL SELECT id FROM not_done WHERE substr(id, 1, ?) = ?`,
+        prefix.length, prefix, prefix.length, prefix,
+      ).map((row) => text(row.id))
     },
 
     /** The work that takes up a pending entry, if any. */
@@ -382,10 +394,11 @@ export function createWorkWriter(
     const at = timestamp()
     run(
       `INSERT INTO decisions (id, work_id, task_id, stage, what, why, if_wrong, author, state, created_at, pending_at,
-       link_entry, link_relation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       link_entry, link_relation, areas) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, decision.workId, decision.taskId ?? null, decision.stage, decision.what, decision.why,
       decision.ifWrong, decision.author, decision.state, at, decision.pending ? at : null,
       decision.link?.entryId ?? null, decision.link?.relation ?? null,
+      decision.areas ? JSON.stringify(decision.areas) : null,
     )
     return read.requireDecision(id)
   }
