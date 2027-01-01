@@ -26,6 +26,7 @@ export interface AgentCommandOptions {
 
 export interface InstalledCommandOptions {
   env?: NodeJS.ProcessEnv
+  /** Defaults to the platform Yira runs on. */
   platform?: NodeJS.Platform
 }
 
@@ -58,13 +59,12 @@ function providerRoot(provider: AgentProvider, homeDirectory: string): string {
   return join(getAgentHomeDirectory(provider, homeDirectory), provider === 'claude' ? 'projects' : 'sessions')
 }
 
-function pathEntries(command: string, options: InstalledCommandOptions): string[] {
-  const env = options.env ?? process.env
+function pathEntries(command: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
   const pathValue = env.PATH ?? env.Path ?? ''
   if (!pathValue) return []
 
   const entries = pathValue.split(delimiter).filter(Boolean)
-  if (options.platform !== 'win32') return entries.map((entry) => join(entry, command))
+  if (platform !== 'win32') return entries.map((entry) => join(entry, command))
 
   const extensions = (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
   const candidates = [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)]
@@ -80,8 +80,9 @@ export async function detectInstalledCommand(
   options: InstalledCommandOptions = {},
 ): Promise<boolean> {
   if (!/^[A-Za-z0-9._-]+$/.test(command)) return false
-  const accessMode = options.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK
-  for (const candidate of pathEntries(command, options)) {
+  const platform = options.platform ?? process.platform
+  const accessMode = platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK
+  for (const candidate of pathEntries(command, options.env ?? process.env, platform)) {
     try {
       await fs.access(candidate, accessMode)
       const stats = await fs.stat(candidate)

@@ -86,3 +86,14 @@ test('detects provider executables from PATH without invoking either provider', 
     await fs.rm(root, { recursive: true, force: true })
   }
 })
+
+test('finds a provider installed only as a native executable when no platform is given', async () => {
+  const root = await fs.mkdtemp(join(process.cwd(), '.tmp-agent-provider-'))
+  try {
+    const executable = process.platform === 'win32' ? 'claude.exe' : 'claude'
+    await fs.writeFile(join(root, executable), '', { mode: 0o755 })
+    assert.deepEqual(await detectInstalledAgentProviders({ env: { PATH: root } }), { claude: true, codex: false })
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
