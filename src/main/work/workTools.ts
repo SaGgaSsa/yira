@@ -427,13 +427,30 @@ function queryWords(query: string): string[] {
   return [...new Set((long.length > 0 ? long : words).map((word) => (word.length > 4 ? word.replace(/e?s$/, '') : word)))]
 }
 
-function matchedWords(snapshot: WorkSnapshot, entry: WorkDecision | WorkNotDone, words: string[]): number {
+function matchedWords(snapshot: WorkSnapshot, entry: WorkDecision | WorkNotDone, words: string[]): string[] {
   const task = snapshot.tasks.find((candidate) => candidate.id === entry.taskId)
   const work = snapshot.works.find((candidate) => candidate.id === entry.workId)
   const content = searchText([
     entry.what, 'state' in entry ? entry.why : entry.reason, work?.title, task?.title, task?.id,
   ].join('\n'))
-  return words.filter((word) => content.includes(word)).length
+  return words.filter((word) => content.includes(word))
+}
+
+/** The entries with any of the words, best first: a word found in many of them says little about the subject. */
+function rankEntries<T extends WorkDecision | WorkNotDone>(snapshot: WorkSnapshot, entries: T[], words: string[]): T[] {
+  const found = entries
+    .map((entry) => ({ entry, matches: matchedWords(snapshot, entry, words) }))
+    .filter(({ matches }) => matches.length > 0)
+  const weights = new Map(words.map((word) => [
+    word,
+    Math.log(1 + entries.length / Math.max(1, found.filter(({ matches }) => matches.includes(word)).length)),
+  ]))
+  const score = (matches: string[]): number => matches.reduce((total, word) => total + weights.get(word)!, 0)
+  // The sort is stable, so entries with the same words stay latest first.
+  return found
+    .map(({ entry, matches }) => ({ entry, score: score(matches) }))
+    .sort((left, right) => right.score - left.score)
+    .map(({ entry }) => entry)
 }
 
 function earlierLine(
@@ -475,16 +492,7 @@ function searchDecisions(
   if (!work) throw new WorkError(NO_SESSION_MESSAGE)
   const entries = earlierEntries(snapshot, work)
   if (entries.length === 0) return 'No other work has decided or left out anything in these workspaces.'
-  let found = entries
-  if (query !== undefined) {
-    const words = queryWords(query)
-    // The sort is stable, so entries with as many words stay latest first.
-    found = entries
-      .map((entry) => ({ entry, matches: matchedWords(snapshot, entry, words) }))
-      .filter(({ matches }) => matches > 0)
-      .sort((left, right) => right.matches - left.matches)
-      .map(({ entry }) => entry)
-  }
+  const found = query === undefined ? entries : rankEntries(snapshot, entries, queryWords(query))
   if (found.length === 0) return 'Nothing earlier about that. Call decisions_search without a query to list them all.'
   const workspaceName = (id: string): string => workspaces.find((workspace) => workspace.id === id)?.name ?? id
   const hidden = found.length - MAX_SEARCH_RESULTS

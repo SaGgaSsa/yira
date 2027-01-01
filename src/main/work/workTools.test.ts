@@ -394,6 +394,18 @@ test('decisions_search finds entries by any word, ignoring accents and plurals, 
   assert.match(await search(snapshot()), /^No other work has decided or left out anything/)
 })
 
+test('decisions_search puts an uncommon word before one that many entries have', async () => {
+  const data = withEarlier()
+  const [entry] = data.notDone.slice(-1)
+  data.notDone.push(...Array.from({ length: 10 }, (_, index) => (
+    { ...entry!, id: `M${index}`, what: `El color del tema ${index}`, createdAt: on(5) }
+  )))
+
+  const ids = await foundIds(data, 'formato del filtro')
+  assert.equal(ids[0], 'E2')
+  assert.equal(ids.length, 11)
+})
+
 test('decisions_search limits how many results it gives and how long they are', async () => {
   const data = withEarlier()
   const [entry] = data.notDone.slice(-1)
