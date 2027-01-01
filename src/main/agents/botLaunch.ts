@@ -19,8 +19,6 @@ export interface DbxMcpLaunch {
   env: Record<string, string>
   /** Required for claude: the JSON file passed to --mcp-config, shared with the Yira server. */
   claudeConfigPath?: string
-  /** Codex only: pass --no-daemon. */
-  noDaemon?: boolean
 }
 
 export interface BotLaunchInput {
@@ -34,6 +32,8 @@ export interface BotLaunchInput {
   /** Yira MCP server to attach to the session. */
   mcp?: BotMcpLaunch
   dbx?: DbxMcpLaunch
+  /** Codex only: pass --no-daemon. */
+  noDaemon?: boolean
 }
 
 const MCP_SERVER_NAME = 'yira'
@@ -137,7 +137,7 @@ function codexDbxArgs({ name, command, args, env }: DbxMcpLaunch): string[] {
   ]
 }
 
-function buildCodexBotArgs({ model, role, mcp, dbx }: BotLaunchInput): string[] {
+function buildCodexBotArgs({ model, role, mcp, dbx, noDaemon }: BotLaunchInput): string[] {
   const args: string[] = []
   if (model) args.push('-m', model)
   const instructions = flattenBotRoleForCodex(role)
@@ -154,10 +154,8 @@ function buildCodexBotArgs({ model, role, mcp, dbx }: BotLaunchInput): string[] 
       '-c', `mcp_servers.${MCP_SERVER_NAME}.args=[${tomlArray}]`,
     )
   }
-  if (dbx) {
-    args.push(...codexDbxArgs(dbx))
-    if (dbx.noDaemon) args.push('--no-daemon')
-  }
+  if (dbx) args.push(...codexDbxArgs(dbx))
+  if (noDaemon) args.push('--no-daemon')
   return args
 }
 

@@ -105,6 +105,7 @@ test('applySettings persists the complete draft before replacing the active sett
         },
       },
       work: { enabled: true, defaultFlow: 'short', defaultProvider: 'codex', worktree: true },
+      dbx: { enabled: true },
       shortcuts: { ...DEFAULT_SHORTCUTS, newAgentSession: 'Alt+K' },
     }
 

@@ -642,6 +642,11 @@ export interface WorkSettings {
   worktree: boolean
 }
 
+export interface DbxSettings {
+  /** Agent sessions with environments query their databases through the DBX MCP server. */
+  enabled: boolean
+}
+
 export interface UserSettings {
   agents: Record<AgentProvider, { enabled: boolean }> & { opencode?: { enabled: boolean } }
   /** Absolute folder for new agent worktrees. Empty uses `worktrees` under the Yira home. */
@@ -678,6 +683,7 @@ export interface UserSettings {
     creationAvailability: TileCreationAvailability
   }
   work: WorkSettings
+  dbx: DbxSettings
   /** Databases and variables files the agents can work against. */
   environments: Environment[]
   shortcuts: ShortcutSettings
@@ -726,6 +732,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     defaultProvider: null,
     worktree: false,
   },
+  dbx: { enabled: false },
   environments: [],
   shortcuts: { ...DEFAULT_SHORTCUTS },
 }

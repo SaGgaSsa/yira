@@ -19,7 +19,7 @@ export function WorkEnvironments({ context, work }: {
   const [extra, setExtra] = useState('')
   const ids = work.environmentIds ?? []
   const offered = environmentsForWorkspaces(context.environments, work.workspaceIds)
-  if (offered.length === 0 && ids.length === 0) return null
+  if (!context.dbxEnabled || (offered.length === 0 && ids.length === 0)) return null
 
   const editable = work.phase === 'tasks' || work.phase === 'design'
   const others = offered.filter((environment) => !ids.includes(environment.id))

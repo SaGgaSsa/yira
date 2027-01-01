@@ -4,7 +4,7 @@ import type { TerminalProcessActivitySnapshot } from '@shared/terminalProcessAct
 import type { ModPanel, ModPanelChange, ModPanelPress } from '@shared/modPanels'
 import type { BotCallConfirmRequest, BotDefinition, BotDefinitionInput, BotOpenSessionEvent } from '@shared/bots'
 import type { Routine, RoutineInput, RoutineRunResult } from '@shared/routines'
-import type { DbxConnectionsResult } from '@shared/environments'
+import type { DbxConnectionsResult, EnvironmentVariablesResult } from '@shared/environments'
 import { WORK_ACTION_NAMES, WORK_CALL_CHANNEL, WORK_CHANGED_CHANNEL, type WorkActions } from '@shared/workApi'
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
@@ -138,10 +138,12 @@ contextBridge.exposeInMainWorld('electron', {
       ipcRenderer.invoke('agents:history:transcript', query) as Promise<AgentSessionTranscriptResult>,
   },
 
-  // Environments join a DBX connection and the variables file of an application.
+  // An environment has the name of its DBX connection and the variables file of an application.
   environments: {
     listConnections: () => ipcRenderer.invoke('environments:connections') as Promise<DbxConnectionsResult>,
     missingFiles: (paths: string[]) => ipcRenderer.invoke('environments:missingFiles', paths) as Promise<string[]>,
+    readVariables: (path: string) =>
+      ipcRenderer.invoke('environments:readVariables', path) as Promise<EnvironmentVariablesResult>,
     chooseFile: () => ipcRenderer.invoke('environments:chooseFile') as Promise<string | null>,
   },
 

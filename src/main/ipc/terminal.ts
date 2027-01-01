@@ -32,7 +32,7 @@ import {
 import { buildRemoteSshLaunch } from '../remote-ssh'
 import { ensureRemoteSshReady } from '../remote-host-readiness'
 import { SemanticAgentAlertState } from '../agentAlerts'
-import { getEnabledAgentProviders, getEnvironments } from './settings'
+import { getEnabledAgentProviders, getEnvironments, isDbxEnabled } from './settings'
 import { normalizeEnvironmentIds } from '@shared/environments'
 import {
   buildEnvironmentLaunch,
@@ -574,6 +574,7 @@ async function buildYiraArgs(
     roleFilePath,
     mcp: mcp && { ...mcp, claudeConfigPath },
     dbx: dbx && { ...dbx, claudeConfigPath },
+    noDaemon: environment?.noDaemon,
   })
 }
 
@@ -581,7 +582,10 @@ function prepareEnvironments(
   provider: AgentProvider,
   request: EnvironmentLaunchRequest | undefined,
 ): Promise<EnvironmentLaunch | null> {
-  return buildEnvironmentLaunch(provider, request, { environments: getEnvironments() })
+  return buildEnvironmentLaunch(provider, request, {
+    environments: getEnvironments(),
+    dbxEnabled: isDbxEnabled(),
+  })
 }
 
 export async function createAgentsViewSession(

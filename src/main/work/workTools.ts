@@ -39,6 +39,8 @@ export interface WorkToolDependencies {
   getWorkspaces: () => Promise<WorkToolWorkspace[]>
   /** The ones configured on this computer. */
   getEnvironments?: () => readonly Environment[]
+  /** Without DBX only the tests use the environments, for their variables. */
+  isDbxEnabled?: () => boolean
 }
 
 export interface WorkToolWorkspace {
@@ -202,7 +204,7 @@ const TASK_SUBMIT: McpToolDefinition = {
   }, ['evidence', 'decisions']),
 }
 
-/** `withData`: the work has environments, so the design says what each one has. */
+/** `withData`: the work has environments to query, so the design says what each one has. */
 function definitionsFor(session: WorkSession, withData = false): McpToolDefinition[] {
   return [
     WORK_CONTEXT,
@@ -339,7 +341,7 @@ function environmentName(environments: readonly Environment[], id: string): stri
 function describeEnvironment(environments: readonly Environment[], id: string): string {
   const environment = environments.find((candidate) => candidate.id === id)
   return environment
-    ? `${environment.name}: DBX connection "${environment.connectionName}"`
+    ? environment.name
     : `${id}: this environment no longer exists.`
 }
 
@@ -372,13 +374,14 @@ function environmentSection(
   session: WorkSession,
   task: WorkTask | undefined,
   environments: readonly Environment[],
+  dbxEnabled: boolean,
 ): string[] {
   if (session.stage === 'design' || session.stage === 'implement') {
     const ids = work.environmentIds ?? []
-    if (ids.length === 0) return []
+    if (ids.length === 0 || !dbxEnabled) return []
     return section('Environments', [
       ...bullets(ids.map((id) => describeEnvironment(environments, id))),
-      'Query them with the DBX tools and always say which environment each piece of data comes from. Do not start the application against them in this session: each test does it later, in one environment.',
+      'Each one is the DBX connection with that name. Query them with the DBX tools and always say which environment each piece of data comes from. Do not start the application against them in this session: each test does it later, in one environment.',
       ...(session.stage === 'design'
         ? ['For each task that depends on data, look for a real case in every environment and declare it in the data of the task. Declare an environment without one too, with found false and what would have to be created.', 'Do not write in the tasks that the application cannot be started against an environment: that is only for this session.']
         : []),
@@ -390,7 +393,8 @@ function environmentSection(
   const hasVariables = Boolean(environments.find((environment) => environment.id === environmentId)?.variablesFile)
   return section('Environment of this test', [
     describeEnvironment(environments, environmentId),
-    'The DBX tools only show this one. The code is your own copy: do not modify it.',
+    ...(dbxEnabled ? ['Its database is the DBX connection with that name, the only one the DBX tools show here.'] : []),
+    'The code is your own copy: do not modify it.',
     `Start the application against this environment${hasVariables ? ', with the variables this session already has' : ''}, and stop it when you finish. This test is meant for that, even if the task says not to: that limit was for the design and the implementation. Do not test against a copy of the database.`,
     'If there is no case to try with, create one in this environment using the application itself (its screens or its API), not by writing to the database. If you cannot, report not-tried with the reason. Do not look for one in another environment.',
     'Finish with test_submit.',
@@ -522,6 +526,7 @@ export function formatWorkContext(
   session: WorkSession,
   workspaces: WorkToolWorkspace[],
   environments: readonly Environment[] = [],
+  dbxEnabled = false,
 ): string {
   const work = snapshot.works.find((candidate) => candidate.id === session.workId)
   if (!work) throw new WorkError(NO_SESSION_MESSAGE)
@@ -564,7 +569,7 @@ export function formatWorkContext(
     ...pendingSection(snapshot, work.id, session.stage),
     ...section('Work criteria', sameCriteria ? [] : bullets(work.criteria)),
     ...section('Workspaces of this work', bullets(work.workspaceIds.map(describeWorkspace))),
-    ...environmentSection(work, session, task, environments),
+    ...environmentSection(work, session, task, environments, dbxEnabled),
     ...earlierSection(snapshot, work),
     ...(designing ? section('Changes the user asked for', work.design.feedback ? [work.design.feedback] : []) : []),
     ...(designing ? section('Other workspaces in Yira (ask for one with missing_workspaces)', bullets(
@@ -783,7 +788,7 @@ async function runTool(
   switch (name) {
     case 'work_context':
       return formatWorkContext(
-        deps.store.snapshot(), session, await deps.getWorkspaces(), deps.getEnvironments?.() ?? [],
+        deps.store.snapshot(), session, await deps.getWorkspaces(), deps.getEnvironments?.() ?? [], deps.isDbxEnabled?.() === true,
       )
     case 'decisions_search': {
       const areas = readSearchAreas(args)
@@ -882,7 +887,7 @@ export function createWorkToolProvider(deps: WorkToolDependencies): SessionToolP
     definitions(scope) {
       const session = deps.store.getSession(scope.workspaceId, scope.tileId)
       if (!session) return []
-      const withData = session.stage === 'design'
+      const withData = session.stage === 'design' && deps.isDbxEnabled?.() === true
         && deps.store.snapshot().works.some((work) => work.id === session.workId && work.environmentIds !== undefined)
       return definitionsFor(session, withData)
     },

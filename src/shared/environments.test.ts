@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   composeProjectName,
   environmentsForWorkspaces,
+  findEnvironmentConnection,
   normalizeEnvironmentIds,
   normalizeEnvironments,
 } from './environments'
@@ -10,8 +11,6 @@ import {
 const environment = {
   id: 'env-a',
   name: 'cliente-a',
-  connectionId: '56e45b5b-b97a-4372-bf93-7fbf835d3bf4',
-  connectionName: 'cliente-a-local',
   workspaceIds: ['server', 'web'],
   variablesFile: 'D:\\entornos\\cliente-a.env',
   variablesMode: 'session',
@@ -26,7 +25,7 @@ test('normalizeEnvironments keeps valid entries and drops broken or repeated one
     { ...environment, id: 'env-b', name: ' CLIENTE-A ' },
     { ...environment, name: 'other' },
     { ...environment, id: 'env-c', name: '' },
-    { ...environment, id: 'env-d', name: 'd', connectionId: 'a,b' },
+    { ...environment, id: 'env,d', name: 'd' },
   ]), [environment])
 })
 
@@ -49,6 +48,16 @@ test('environmentsForWorkspaces filters by any of the workspaces', () => {
   const list = normalizeEnvironments([environment, { ...environment, id: 'env-b', name: 'b', workspaceIds: ['mobile'] }])
   assert.deepEqual(environmentsForWorkspaces(list, ['web']).map(({ id }) => id), ['env-a'])
   assert.deepEqual(environmentsForWorkspaces(list, []), [])
+})
+
+test('findEnvironmentConnection uses the connection with the same name, if there is only one', () => {
+  const connection = (id: string, name: string) => ({ id, name, type: 'sqlite' })
+  const list = [connection('1', 'cliente-a'), connection('2', 'Cliente-A'), connection('3', 'B'), connection('4', 'c'), connection('5', 'c')]
+  assert.deepEqual(findEnvironmentConnection(' cliente-a ', list), { status: 'ok', connection: list[0] })
+  assert.deepEqual(findEnvironmentConnection('b', list), { status: 'ok', connection: list[2] })
+  assert.deepEqual(findEnvironmentConnection('CLIENTE-A', list), { status: 'repeated' })
+  assert.deepEqual(findEnvironmentConnection('c', list), { status: 'repeated' })
+  assert.deepEqual(findEnvironmentConnection('d', list), { status: 'missing' })
 })
 
 test('composeProjectName gives a name Docker Compose accepts', () => {

@@ -46,8 +46,6 @@ function task(stage: WorkTaskStage): WorkTask {
 const environments: Environment[] = ['Client Número 1', 'Client two', 'Elsewhere'].map((name, index) => ({
   id: `env-${index + 1}`,
   name,
-  connectionId: `conn-${index + 1}`,
-  connectionName: name,
   workspaceIds: [name === 'Elsewhere' ? 'ws-api' : 'ws-web'],
   variablesFile: '',
   variablesMode: 'compose',

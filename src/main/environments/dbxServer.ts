@@ -2,10 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, promises as fs, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, extname, join } from 'node:path'
-import { isEnvironmentId, type DbxConnection, type DbxConnectionsResult } from '@shared/environments'
+import { DBX_SCOPE_VARIABLE, isEnvironmentId, type DbxConnection, type DbxConnectionsResult } from '@shared/environments'
 import type { AgentProvider } from '@shared/types'
-
-export const DBX_SCOPE_VARIABLE = 'DBX_MCP_SCOPE_CONNECTION_IDS'
 
 const DEFAULT_TIMEOUT_MS = 10_000
 const MAX_OUTPUT_CHARS = 4 * 1024 * 1024
@@ -375,14 +373,21 @@ function requestConnections(server: DbxServer, env: NodeJS.ProcessEnv, timeoutMs
   })
 }
 
-/** Every connection DBX knows. Only id, name and type leave this module. */
-export async function listDbxConnections(
-  options: DbxServerPaths & { timeoutMs?: number } = {},
+/** The connections one server knows. Only id, name and type leave this module. */
+export function listServerConnections(
+  server: DbxServer,
+  options: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
 ): Promise<DbxConnectionsResult> {
-  const server = await findDbxServer('claude', options) ?? await findDbxServer('codex', options)
-  if (!server) return { status: 'not-found' }
   const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env), ...server.env }
   // Yira may itself run inside a scoped session; the list is what can be chosen.
   delete env[DBX_SCOPE_VARIABLE]
   return requestConnections(server, env, options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+}
+
+/** Every connection DBX knows, from the first agent that has it set up. */
+export async function listDbxConnections(
+  options: DbxServerPaths & { timeoutMs?: number } = {},
+): Promise<DbxConnectionsResult> {
+  const server = await findDbxServer('claude', options) ?? await findDbxServer('codex', options)
+  return server ? listServerConnections(server, options) : { status: 'not-found' }
 }

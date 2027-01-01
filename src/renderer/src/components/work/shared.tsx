@@ -43,6 +43,8 @@ export interface WorkViewContext {
   providers: readonly AgentProvider[]
   /** The ones saved in Settings. */
   environments: readonly Environment[]
+  /** Without DBX there are no databases to choose for a work. */
+  dbxEnabled: boolean
   defaults: Omit<WorkSettings, 'enabled'>
   run: (action: () => Promise<unknown>) => Promise<boolean>
   onOpenSession: (workspaceId: string, tileId: string) => void

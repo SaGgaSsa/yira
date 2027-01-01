@@ -27,7 +27,7 @@ function TaskData({ context, work, data }: {
   const { t } = useTranslation()
   // The work may have dropped one since the design reported on it.
   const ids = [...new Set([...(work.environmentIds ?? []), ...data.map((entry) => entry.environmentId)])]
-  if (ids.length === 0) return null
+  if (ids.length === 0 || (!context.dbxEnabled && data.length === 0)) return null
 
   return (
     <ul className="mt-1.5 flex flex-col gap-1">

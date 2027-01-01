@@ -195,7 +195,7 @@ test('codex gets the DBX server as overrides and --no-daemon when asked', () => 
   ]
   assert.deepEqual(buildBotLaunchArgs({ provider: 'codex', model: '', role: '', dbx }), overrides)
   assert.deepEqual(
-    buildBotLaunchArgs({ provider: 'codex', model: '', role: '', dbx: { ...dbx, noDaemon: true } }),
+    buildBotLaunchArgs({ provider: 'codex', model: '', role: '', dbx, noDaemon: true }),
     [...overrides, '--no-daemon'],
   )
 })
