@@ -6,6 +6,7 @@ import {
   summarizeWorkspaceAgents,
   type SidebarDropPlacement,
 } from '@/utils/workspaceSidebarSections'
+import type { WorkSessionLabel } from '@/hooks/useWorkSessionLabels'
 import { WorkspaceAgentSummary, WorkspaceAgentTree } from './WorkspaceAgentTree'
 import { WorkspaceListItem, type WorkspaceListItemProps } from './WorkspaceListItem'
 
@@ -29,6 +30,7 @@ export interface ActiveWorkspaceEntryProps extends Omit<WorkspaceListItemProps, 
   canOpenAgentMenu?: (session: AgentActiveSession) => boolean
   onOpenAgentMenu?: (session: AgentActiveSession, trigger: HTMLElement) => void
   agentMenuTileId?: string | null
+  workLabels?: ReadonlyMap<string, WorkSessionLabel>
   className?: string
 }
 
@@ -49,6 +51,7 @@ export function ActiveWorkspaceEntry({
   canOpenAgentMenu,
   onOpenAgentMenu,
   agentMenuTileId = null,
+  workLabels,
   className = '',
   ...workspaceListItemProps
 }: ActiveWorkspaceEntryProps): React.ReactElement {
@@ -133,6 +136,7 @@ export function ActiveWorkspaceEntry({
           canOpenAgentMenu={canOpenAgentMenu}
           onOpenAgentMenu={onOpenAgentMenu}
           agentMenuTileId={agentMenuTileId}
+          workLabels={workLabels}
         />
       )}
       {dropPlacement && (

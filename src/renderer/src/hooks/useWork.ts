@@ -14,14 +14,15 @@ export interface UseWork {
   dismissError: () => void
 }
 
-/** `api` must keep its identity between renders. */
-export function useWork(api: WorkApi): UseWork {
+/** `api` must keep its identity between renders. Without it nothing is loaded. */
+export function useWork(api: WorkApi | null): UseWork {
   const [snapshot, setSnapshot] = useState<WorkSnapshot>(EMPTY_WORK_SNAPSHOT)
   const [now, setNow] = useState(() => Date.now())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!api) return
     let active = true
     let latest = 0
     const load = async () => {

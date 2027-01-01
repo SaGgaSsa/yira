@@ -10,7 +10,7 @@ import {
   type WorkStage,
   type WorkTask,
 } from '@shared/work'
-import { liveWorkSessions, taskStatus } from '@/utils/workView'
+import { liveWorkSessions, taskRound, taskStatus } from '@/utils/workView'
 import { WorkspaceChip, workButtonClass, workToneClass, type WorkViewContext } from './shared'
 
 export const workLaneColumns = 'grid grid-cols-[minmax(0,.82fr)_minmax(0,.82fr)_minmax(0,1.32fr)_minmax(0,1.08fr)_minmax(0,1.08fr)_minmax(0,.7fr)] gap-3'
@@ -32,6 +32,7 @@ function Note({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 
 function TaskCard({ context, task }: { context: WorkViewContext; task: WorkTask }): React.ReactElement {
   const { t } = useTranslation()
   const status = taskStatus(task, context.snapshot, context.sessions)
+  const round = taskRound(task, task.stage)
   return (
     <button
       type="button"
@@ -47,7 +48,7 @@ function TaskCard({ context, task }: { context: WorkViewContext; task: WorkTask 
       <span className="max-w-full break-words text-base font-semibold text-text-display">{task.title}</span>
       <span className={`text-sm ${workToneClass[status.tone]}`}>
         {t(`work.status.${status.key}`, { count: status.count, tasks: status.tasks })}
-        {task.failedRounds > 0 && `, ${t('work.status.round', { number: task.failedRounds + 1 })}`}
+        {round > 1 && `, ${t('work.status.round', { number: round })}`}
       </span>
     </button>
   )

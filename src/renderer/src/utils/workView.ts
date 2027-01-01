@@ -121,6 +121,35 @@ export function taskStatus(
   return { key: 'ready', tone: 'muted' }
 }
 
+/**
+ * Round of a stage, counted from 1 over the whole task: each test or review starts after the previous one got its
+ * result, and each implementation after a failure. With `before` it is the round a session opened then belongs to.
+ */
+export function taskRound(
+  task: Pick<WorkTask, 'rounds'>,
+  stage: WorkStage | WorkTask['stage'],
+  before?: string,
+): number {
+  const earlier = before === undefined ? task.rounds : task.rounds.filter((round) => round.at < before)
+  if (stage === 'test' || stage === 'review') return earlier.filter((round) => round.stage === stage).length + 1
+  return stage === 'implement' ? earlier.filter((round) => !round.passed).length + 1 : 1
+}
+
+export interface WorkSessionPlace {
+  stage: WorkStage
+  round: number
+  environmentId?: string
+}
+
+/** Stage and round of each work session, by tile. */
+export function workSessionPlaces(snapshot: WorkSnapshot): Map<string, WorkSessionPlace> {
+  const tasks = new Map(snapshot.tasks.map((task) => [task.id, task]))
+  return new Map(snapshot.sessions.map(({ tileId, taskId, stage, environmentId, openedAt }) => {
+    const task = taskId ? tasks.get(taskId) : undefined
+    return [tileId, { stage, round: task ? taskRound(task, stage, openedAt) : 1, environmentId }]
+  }))
+}
+
 export function isWorkActive(work: Pick<Work, 'phase'>): boolean {
   return work.phase !== 'done' && work.phase !== 'discarded'
 }

@@ -4,6 +4,7 @@ import { EllipsisVertical, Pin } from 'lucide-react'
 import type { AgentActiveSession, WorkspaceMetadata } from '@shared/types'
 import { useBots } from '@/hooks/useBots'
 import { useNow } from '@/hooks/useNow'
+import type { WorkSessionLabel } from '@/hooks/useWorkSessionLabels'
 import { getAdjacentAgentRow, getAgentRowStep, isAgentTypingKey } from '@/utils/agentListFocus'
 import { formatActivityElapsed } from '@/utils/activityPalette'
 import { getAgentSessionTitle } from '@/utils/terminalDisplayTitle'
@@ -32,6 +33,8 @@ export interface WorkspaceAgentTreeProps {
   onOpenAgentMenu?: (session: AgentActiveSession, trigger: HTMLElement) => void
   /** Tile whose row menu is open; keeps its button visible and the list order frozen. */
   agentMenuTileId?: string | null
+  /** Stage and round of the agents opened from Work, by tile. */
+  workLabels?: ReadonlyMap<string, WorkSessionLabel>
 }
 
 function getStatusLabel(status: AgentActiveSession['status'], translate: (key: string) => string): string {
@@ -66,6 +69,7 @@ export function WorkspaceAgentTree({
   canOpenAgentMenu,
   onOpenAgentMenu,
   agentMenuTileId = null,
+  workLabels,
 }: WorkspaceAgentTreeProps): React.ReactElement | null {
   const { t } = useTranslation()
   const now = useNow(ELAPSED_REFRESH_MS)
@@ -141,7 +145,8 @@ export function WorkspaceAgentTree({
         const sessionName = getAgentSessionTitle(session) || providerName
         const statusLabel = getStatusLabel(session.status, t)
         const bot = session.botId ? botsById.get(session.botId) : undefined
-        const rowName = bot ? `${bot.name} · ${sessionName}` : sessionName
+        const workLabel = workLabels?.get(session.tileId)
+        const rowName = [bot?.name, workLabel?.full, sessionName].filter(Boolean).join(' · ')
         const focused = focusedTileId !== null && session.tileId === focusedTileId
         const waiting = session.status === 'needs-input'
         const failed = session.status === 'error'
@@ -185,6 +190,7 @@ export function WorkspaceAgentTree({
             >
               <StatusDot status={session.status} />
               {bot && <BotAvatar icon={bot.icon} color={bot.color} size={14} />}
+              {workLabel && <span className="max-w-[45%] shrink-0 truncate text-xs text-text-secondary">{workLabel.short}</span>}
               <span className={`min-w-0 flex-1 truncate text-sm ${nameClass}`}>{sessionName}</span>
               {pinned && <Pin size={11} aria-hidden="true" className={`shrink-0 fill-current text-text-secondary ${hideTrailing}`} />}
               {waiting && (

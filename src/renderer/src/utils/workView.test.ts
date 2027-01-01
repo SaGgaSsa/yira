@@ -23,8 +23,10 @@ import {
   searchEntries,
   showPending,
   startBlocker,
+  taskRound,
   taskStatus,
   undeliveredMessages,
+  workSessionPlaces,
 } from './workView'
 
 const task: WorkTask = {
@@ -51,6 +53,29 @@ test('keeps only live sessions, latest first, and separates the design one', () 
   assert.deepEqual(liveWorkSessions(snapshot, sessions, 'w', 'CLI-2').map(({ record }) => record.tileId), ['old'])
   assert.deepEqual(liveWorkSessions(snapshot, sessions, 'w').map(({ record }) => record.tileId), ['design'])
   assert.equal(liveWorkSessions(snapshot, [{ ...live('old', 'working'), workspaceId: 'other' }], 'w', 'CLI-2').length, 0)
+})
+
+test('gives each work session the round of its stage, whatever came after it opened', () => {
+  const round = (stage: 'test' | 'review', passed: boolean, at: string) => ({ stage, passed, note: '', at })
+  const tried = { ...task, stage: 'test' as const, rounds: [round('test', false, '3'), round('test', true, '6'), round('review', false, '8')] }
+  const opened = (tileId: string, stage: 'implement' | 'test' | 'review', openedAt: string) => ({
+    tileId, workspaceId: 'web', provider: 'claude' as const, workId: 'w', taskId: task.id, stage, openedAt,
+  })
+  const places = workSessionPlaces({
+    ...snapshot,
+    tasks: [tried],
+    sessions: [
+      { tileId: 'design', workspaceId: 'web', provider: 'claude', workId: 'w', stage: 'design', openedAt: '0' },
+      opened('build', 'implement', '1'), opened('test', 'test', '2'), opened('build-2', 'implement', '4'),
+      { ...opened('test-2', 'test', '5'), environmentId: 'client' }, opened('review', 'review', '7'), opened('test-3', 'test', '9'),
+    ],
+  })
+  assert.deepEqual([...places].map(([tileId, { round: number }]) => [tileId, number]), [
+    ['design', 1], ['build', 1], ['test', 1], ['build-2', 2], ['test-2', 2], ['review', 1], ['test-3', 3],
+  ])
+  assert.equal(places.get('test-2')?.environmentId, 'client')
+  assert.equal(taskRound(tried, 'test'), 3)
+  assert.equal(taskRound(tried, 'done'), 1)
 })
 
 test('describes what a task waits for before what its agent does', () => {

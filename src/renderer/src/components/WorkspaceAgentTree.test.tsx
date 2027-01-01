@@ -49,6 +49,23 @@ test('shows a failed agent with its label and the reported error', () => {
   assert.match(markup, /text-danger[^"]*">Falló</)
 })
 
+test('shows the stage and round of an agent opened from Work before its name', () => {
+  const markup = renderToStaticMarkup(
+    <WorkspaceAgentTree
+      workspace={workspace}
+      sessions={[failedSession, { ...failedSession, sessionId: 'session-b', tileId: 'tile-b' }]}
+      onOpenAgent={() => undefined}
+      onFocusAgentTerminal={() => undefined}
+      pinnedTileIds={new Set()}
+      onTogglePin={() => undefined}
+      workLabels={new Map([['tile-a', { short: 'Test 2', full: 'Test, round 2' }]])}
+    />,
+  )
+  assert.match(markup, />Test 2<\/span><span[^>]*>Refactor alpha</)
+  assert.ok(markup.includes('aria-label="Test, round 2 · Refactor alpha, Falló'))
+  assert.equal(markup.match(/Test 2</g)?.length, 1)
+})
+
 test('counts failed agents in the workspace summary after the waiting ones', () => {
   const markup = renderToStaticMarkup(
     <WorkspaceAgentSummary needsInputCount={1} failedCount={2} doneCount={0} workingCount={0} />,

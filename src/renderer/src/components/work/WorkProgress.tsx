@@ -11,7 +11,7 @@ import {
   type GraphNode,
 } from '@/utils/workGraph'
 import { chainOf } from '@/utils/workGraphAnalysis'
-import { taskStatus, type WorkTaskStatus, type WorkTone } from '@/utils/workView'
+import { taskRound, taskStatus, type WorkTaskStatus, type WorkTone } from '@/utils/workView'
 import { workToneClass, type WorkViewContext } from './shared'
 import { WorkProgressPanel } from './WorkProgressPanel'
 
@@ -64,8 +64,9 @@ function TaskNode({ context, work, node, selected, dimmed, onSelect }: {
   const { t } = useTranslation()
   const { task } = node
   const status = taskStatus(task, context.snapshot, context.sessions)
+  const round = taskRound(task, task.stage)
   const statusText = t(`work.status.${status.key}`, { count: status.count, tasks: status.tasks })
-    + (task.failedRounds > 0 && task.stage !== 'done' ? `, ${t('work.status.round', { number: task.failedRounds + 1 })}` : '')
+    + (round > 1 ? `, ${t('work.status.round', { number: round })}` : '')
   const depends = node.dependsOn.length > 0 ? ` ${t('work.progress.dependsOn', { tasks: node.dependsOn.join(', ') })}` : ''
 
   return (

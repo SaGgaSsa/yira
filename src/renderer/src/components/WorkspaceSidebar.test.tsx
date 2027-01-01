@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import React from 'react'
+import type { WorkApi } from '@shared/workApi'
 import type { TileCreationPickers } from '../hooks/useTileCreationPickers'
 import { i18n, initializeI18n } from '../i18n'
 import { flushReact, installTestDom, TestEvent } from '../testing/testDom'
@@ -46,6 +47,7 @@ function Harness(): React.ReactElement {
         canOpenMenu: never,
         onOpenMenu: noop,
       }}
+      workApi={{} as WorkApi}
       pickers={pickers}
       footer={{
         remoteTerminalConfigured: false,
