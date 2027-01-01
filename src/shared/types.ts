@@ -4,6 +4,7 @@ import type { TerminalSessionIdentity } from './terminalSessionIdentity'
 import { DEFAULT_SHORTCUTS, type ShortcutSettings } from './shortcuts'
 import type { Environment } from './environments'
 import type { WorkFlow } from './work'
+import type { WorkStageBots } from './workBots'
 
 // ─── Agents ────────────────────────────────────────────────────────────────
 
@@ -638,6 +639,8 @@ export interface WorkSettings {
   defaultFlow: WorkFlow
   /** Agent picked for new Work sessions. Null uses the first enabled one. */
   defaultProvider: AgentProvider | null
+  /** The bot of each stage for new works. */
+  bots: WorkStageBots
   /** Implementation sessions start with their own worktree selected. */
   worktree: boolean
 }
@@ -730,6 +733,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     enabled: false,
     defaultFlow: 'full',
     defaultProvider: null,
+    bots: {},
     worktree: false,
   },
   dbx: { enabled: false },

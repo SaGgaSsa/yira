@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
+import type { BotDefinition } from '@shared/bots'
 import { WORK_STAGES, type WorkStage } from '@shared/work'
 import type { WorkApi } from '@shared/workApi'
 import { useWork } from '@/hooks/useWork'
@@ -22,6 +23,7 @@ export interface WorkScreenProps {
   workspaces: readonly { id: string; name: string }[]
   sessions: readonly AgentActiveSession[]
   providers: readonly AgentProvider[]
+  bots?: readonly BotDefinition[]
   /** Choices preselected in the forms. */
   defaults: Omit<WorkSettings, 'enabled'>
   onOpenSession: (workspaceId: string, tileId: string) => void
@@ -35,11 +37,14 @@ type WorkRoute =
   | { name: 'work'; workId: string; focus?: WorkFocus }
   | { name: 'finish'; workId: string }
 
+const NO_BOTS: readonly BotDefinition[] = []
+
 export function WorkScreen({
   api,
   workspaces,
   sessions,
   providers,
+  bots = NO_BOTS,
   defaults,
   onOpenSession,
   initialWorkId,
@@ -70,6 +75,7 @@ export function WorkScreen({
     workspaceName: (id) => workspaces.find((workspace) => workspace.id === id)?.name || id,
     sessions,
     providers,
+    bots,
     environments,
     dbxEnabled,
     defaults,

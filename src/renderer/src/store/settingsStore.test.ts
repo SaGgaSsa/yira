@@ -104,7 +104,7 @@ test('applySettings persists the complete draft before replacing the active sett
           timer: true,
         },
       },
-      work: { enabled: true, defaultFlow: 'short', defaultProvider: 'codex', worktree: true },
+      work: { enabled: true, defaultFlow: 'short', defaultProvider: 'codex', bots: { test: { botId: 'bot-tester' } }, worktree: true },
       dbx: { enabled: true },
       shortcuts: { ...DEFAULT_SHORTCUTS, newAgentSession: 'Alt+K' },
     }

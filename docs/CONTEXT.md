@@ -108,6 +108,14 @@ _Avoid_: Project, board, epic
 A part of a **Work** that belongs to exactly one Workspace and can depend on other Work Tasks.
 _Avoid_: Card, ticket
 
+**Stage Bot**:
+The Bot that does the Design, Implement, Test, or Review stage of a **Work**, with another one for a Workspace if needed. Without one, the user opens a regular agent. New Works take theirs from the settings.
+_Avoid_: Assignee, worker
+
+**Work Report**:
+What the Test or Review session of a **Work Task** found. With a failure, the task goes back to Implement; without one, the user decides if it passes.
+_Avoid_: Evidence, comment
+
 **Work Decision**:
 A choice recorded in a **Work** with its reason, made by the user or by an agent.
 _Avoid_: Note, comment

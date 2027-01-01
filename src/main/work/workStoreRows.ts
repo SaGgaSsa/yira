@@ -20,6 +20,7 @@ import type {
   WorkTask,
   WorkTaskStage,
 } from '@shared/work'
+import type { WorkStageBots } from '@shared/workBots'
 import { WorkError } from './workStoreContract'
 
 export type Row = Record<string, SQLOutputValue>
@@ -30,6 +31,7 @@ const json = <T>(value: SQLOutputValue | undefined): T => JSON.parse(String(valu
 function toWork(row: Row, workspaceIds: string[]): Work {
   const environmentIds = json<string[]>(row.environments)
   const images = json<AgentPromptImageAttachment[]>(row.images)
+  const bots = json<WorkStageBots>(row.bots)
   return {
     id: text(row.id),
     key: text(row.work_key),
@@ -39,6 +41,7 @@ function toWork(row: Row, workspaceIds: string[]): Work {
     criteria: json<string[]>(row.criteria),
     workspaceIds,
     ...(environmentIds.length > 0 ? { environmentIds } : {}),
+    ...(Object.keys(bots).length > 0 ? { bots } : {}),
     flow: text(row.flow) as WorkFlow,
     phase: text(row.phase) as WorkPhase,
     design: json<Work['design']>(row.design),
@@ -62,6 +65,7 @@ function toTask(row: Row): WorkTask {
     ...(row.how_to_try === null ? {} : { howToTry: text(row.how_to_try) }),
     ...(row.data === null ? {} : { data: json<WorkTask['data']>(row.data) }),
     ...(row.trials === null ? {} : { trials: json<WorkTask['trials']>(row.trials) }),
+    ...(row.report === null ? {} : { report: json<WorkTask['report']>(row.report) }),
     rounds: json<WorkTask['rounds']>(row.rounds),
     failedRounds: Number(row.failed_rounds),
     createdAt: text(row.created_at),
@@ -136,6 +140,8 @@ function toSession(row: Row): WorkSession {
     tileId: text(row.tile_id),
     workspaceId: text(row.workspace_id),
     provider: text(row.provider) as AgentProvider,
+    ...(row.bot_id === null ? {} : { botId: text(row.bot_id) }),
+    ...(row.bot_name === null ? {} : { botName: text(row.bot_name) }),
     workId: text(row.work_id),
     ...(row.task_id === null ? {} : { taskId: text(row.task_id) }),
     stage: text(row.stage) as WorkStage,
@@ -365,11 +371,11 @@ export function createWorkWriter(
 
   function saveWork(work: Work): Work {
     run(
-      `UPDATE works SET title = ?, objective = ?, images = ?, criteria = ?, environments = ?, phase = ?, design = ?,
-       discard_reason = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE works SET title = ?, objective = ?, images = ?, criteria = ?, environments = ?, bots = ?, phase = ?,
+       design = ?, discard_reason = ?, updated_at = ? WHERE id = ?`,
       work.title, work.objective, JSON.stringify(work.images ?? []), JSON.stringify(work.criteria),
-      JSON.stringify(work.environmentIds ?? []), work.phase, JSON.stringify(work.design), work.discardReason ?? null,
-      timestamp(), work.id,
+      JSON.stringify(work.environmentIds ?? []), JSON.stringify(work.bots ?? {}), work.phase,
+      JSON.stringify(work.design), work.discardReason ?? null, timestamp(), work.id,
     )
     saveWorkspaces(work.id, work.workspaceIds)
     return read.requireWork(work.id)
@@ -377,11 +383,11 @@ export function createWorkWriter(
 
   function saveTask(task: WorkTask): WorkTask {
     run(
-      `UPDATE tasks SET stage = ?, evidence = ?, how_to_try = ?, trials = ?, rounds = ?, failed_rounds = ?, updated_at = ?
-       WHERE id = ?`,
+      `UPDATE tasks SET stage = ?, evidence = ?, how_to_try = ?, trials = ?, report = ?, rounds = ?, failed_rounds = ?,
+       updated_at = ? WHERE id = ?`,
       task.stage, JSON.stringify(task.evidence), task.howToTry ?? null,
-      task.trials?.length ? JSON.stringify(task.trials) : null, JSON.stringify(task.rounds), task.failedRounds,
-      timestamp(), task.id,
+      task.trials?.length ? JSON.stringify(task.trials) : null, task.report ? JSON.stringify(task.report) : null,
+      JSON.stringify(task.rounds), task.failedRounds, timestamp(), task.id,
     )
     return read.requireTask(task.id)
   }

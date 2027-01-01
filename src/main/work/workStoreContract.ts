@@ -14,6 +14,9 @@ import type {
   WorkNotDoneInput,
   WorkQuestion,
   WorkQuestionInput,
+  WorkReport,
+  WorkReportInput,
+  WorkReportResult,
   WorkSession,
   WorkSnapshot,
   WorkStage,
@@ -34,6 +37,20 @@ export const SHORT_ID_LENGTH = 8
 
 export const TRIAL_OUTCOMES: readonly WorkTrial['outcome'][] = ['passed', 'failed', 'not-tried']
 
+export const REPORT_OUTCOMES: readonly WorkReportResult['outcome'][] = [...TRIAL_OUTCOMES, 'note']
+
+/** How one result of a report reads to an agent. */
+export function reportLine({ outcome, subject, detail }: WorkReportResult): string {
+  return `${outcome === 'not-tried' ? 'not tried' : outcome}: ${subject}\n${detail}`.replace(/\n/g, '\n  ')
+}
+
+/** What an implementer has to read of a report: what failed and the notes. */
+export function findingLines(report: WorkReport | undefined): string[] {
+  return (report?.results ?? [])
+    .filter(({ outcome }) => outcome === 'failed' || outcome === 'note')
+    .map(reportLine)
+}
+
 /** How the result of one environment reads to an agent. */
 export function trialLine({ environmentName, outcome, detail }: WorkTrial): string {
   return `${environmentName}: ${outcome === 'not-tried' ? 'not tried' : outcome}. ${detail.replace(/\n/g, '\n  ')}`
@@ -43,6 +60,8 @@ export interface WorkSessionInput {
   tileId: string
   workspaceId: string
   provider: AgentProvider
+  botId?: string
+  botName?: string
   workId: string
   taskId?: string
   stage: WorkStage
@@ -113,6 +132,11 @@ export interface WorkStore {
   submitDesign(session: WorkSession, input: WorkDesignInput): Work
   /** Result of a test session in its environment; it replaces the previous one of that environment. */
   submitTrial(session: WorkSession, input: WorkTrialInput): WorkTask
+  /**
+   * Result of a review, or of a test without environment. Without a failure it waits for the user; with one the task
+   * goes back to implement.
+   */
+  submitReport(session: WorkSession, input: WorkReportInput): WorkTask
   /** `pendingDone`: included entries this task did. */
   submitTask(
     session: WorkSession,

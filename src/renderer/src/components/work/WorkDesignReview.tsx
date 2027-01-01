@@ -16,6 +16,7 @@ import {
   workButtonClass,
   type WorkViewContext,
 } from './shared'
+import { WorkBotsSection } from './WorkDetailAside'
 import { WorkEnvironments, environmentName } from './WorkEnvironments'
 import { WorkImages } from './WorkImages'
 
@@ -82,7 +83,15 @@ export function WorkDesignReview({ context, work }: {
       {t('work.session.goTo')}
     </button>
   ) : (
-    <SessionLauncher context={context} input={{ workId: work.id }} label={t('work.session.openDesign')} primary />
+    <SessionLauncher
+      context={context}
+      work={work}
+      stage="design"
+      workspaceId={work.workspaceIds[0]}
+      input={{ workId: work.id }}
+      label={t('work.session.openDesign')}
+      primary
+    />
   )
 
   const aside = (
@@ -128,6 +137,7 @@ export function WorkDesignReview({ context, work }: {
       )}
       <UndeliveredMessages context={context} workId={work.id} />
       <WorkEnvironments context={context} work={work} />
+      <WorkBotsSection context={context} work={work} />
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <SectionLabel>{t('work.design.asked')}</SectionLabel>
         <p className="whitespace-pre-wrap break-words text-base text-text-primary">{work.objective}</p>

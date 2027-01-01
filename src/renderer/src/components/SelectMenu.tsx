@@ -13,6 +13,10 @@ import {
 export interface SelectMenuOption<Value extends string = string> {
   value: Value
   label: string
+  /** Before the label. */
+  icon?: React.ReactNode
+  /** Secondary text on the right. */
+  detail?: string
 }
 
 interface OptionMenuProps<Value extends string> {
@@ -20,6 +24,8 @@ interface OptionMenuProps<Value extends string> {
   selected: readonly Value[]
   /** Visible text of the button. */
   text: string
+  /** Option the button stands for, to show its icon and detail. */
+  current?: SelectMenuOption<Value>
   ariaLabel: string
   /** The menu stays open so several options can be picked. */
   multiple?: boolean
@@ -35,6 +41,7 @@ function OptionMenu<Value extends string>({
   options,
   selected,
   text,
+  current,
   ariaLabel,
   multiple = false,
   disabled = false,
@@ -120,7 +127,13 @@ function OptionMenu<Value extends string>({
         aria-controls={isOpen ? listboxId : undefined}
         onClick={() => (isOpen ? close() : open())}
       >
-        <span className="min-w-0 truncate text-left">{text}</span>
+        {current?.icon || current?.detail ? (
+          <span className="flex min-w-0 items-center gap-2">
+            {current.icon}
+            <span className="min-w-0 truncate text-left">{text}</span>
+            {current.detail && <span className="shrink-0 text-xs text-text-secondary">{current.detail}</span>}
+          </span>
+        ) : <span className="min-w-0 truncate text-left">{text}</span>}
         <ChevronDown size={14} className="shrink-0 text-text-secondary" aria-hidden="true" />
       </button>
 
@@ -159,6 +172,8 @@ function OptionMenu<Value extends string>({
                 id={`${listboxId}-option-${index}`}
                 highlighted={index === activeIndex}
                 selected={selected.includes(option.value)}
+                icon={option.icon}
+                meta={option.detail}
                 onHover={() => setActiveIndex(index)}
                 onSelect={() => pick(option)}
               >
@@ -183,11 +198,13 @@ export function SelectMenu<Value extends string>({ value, options, placeholder =
   className?: string
   onChange: (value: Value) => void
 }): React.ReactElement {
+  const current = options.find((option) => option.value === value)
   return (
     <OptionMenu
       options={options}
       selected={[value]}
-      text={options.find((option) => option.value === value)?.label ?? placeholder}
+      text={current?.label ?? placeholder}
+      current={current}
       ariaLabel={ariaLabel}
       disabled={disabled}
       className={className}

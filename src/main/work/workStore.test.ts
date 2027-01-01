@@ -1354,6 +1354,176 @@ test('keeps the answers and what is owed to the test of each environment apart',
   assert.deepEqual(owed().at(-1), [third, 'b-third'])
 })
 
+const passing = (subject: string) => ({ outcome: 'passed' as const, subject, detail: 'Ran it' })
+const defect = { outcome: 'failed' as const, subject: 'Empty list crashes', detail: 'list.ts:12 reads the first item' }
+
+/** A task waiting to be tested, with its implementation and test sessions. */
+function inCheck(store: WorkStore, criteria = ['Lists clients', 'Has tests']) {
+  const { work, tasks } = withTasks(store, [designTask(1, { criteria })])
+  const task = tasks[0]!
+  const implementer = openSession(store, work.id, 'implement', 'impl', task)
+  const submit = () => store.submitTask(implementer, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+  submit()
+  const checker = (stage: WorkStage, tileId: string) => openSession(store, work.id, stage, tileId, task)
+  return { work, task, submit, checker }
+}
+
+test('keeps the bots of a work and changes them while it is active', (t) => {
+  const { store } = setup(t)
+  assert.equal('bots' in store.createWork(workInput({ bots: {} })), false)
+
+  const work = store.createWork(workInput({ bots: { test: { botId: 'bot-tester' } } }))
+  assert.deepEqual(work.bots, { test: { botId: 'bot-tester' } })
+  for (const value of [null, 'bot-tester', { test: { botId: 'not valid!' } }, { review: { workspaces: { api: 3 } } }]) {
+    const bots = value as never
+    rejects(() => store.createWork(workInput({ bots })), /bots must give each stage/)
+    rejects(() => store.updateWork(work.id, { bots }), /bots must give each stage/)
+  }
+
+  store.startWork(work.id)
+  const review = { review: { botId: 'bot-reviewer', workspaces: { web: null } } }
+  assert.deepEqual(store.updateWork(work.id, { bots: review }).bots, review)
+  assert.deepEqual(store.updateWork(work.id, { workspaceIds: ['api'] }).bots, review)
+  assert.equal(store.updateWork(work.id, { bots: {} }).bots, undefined)
+  store.discardWork(work.id, 'no')
+  rejects(() => store.updateWork(work.id, { bots: review }), /can no longer change/)
+})
+
+test('keeps a report without failures for the user, until the task moves', (t) => {
+  const { store } = setup(t)
+  const { work, task, checker } = inCheck(store)
+  const tester = store.registerSession({
+    tileId: 'test', workspaceId: task.workspaceId, provider: 'codex', botId: 'bot-tester', botName: 'Tester',
+    workId: work.id, taskId: task.id, stage: 'test',
+  })
+  assert.deepEqual([tester.botId, tester.botName], ['bot-tester', 'Tester'])
+  const results = [
+    passing(' lists CLIENTS '),
+    { outcome: 'not-tried' as const, subject: 'Has tests', detail: 'No runner' },
+    { outcome: 'note' as const, subject: 'Slow', detail: 'Takes a while' },
+  ]
+  store.submitReport(tester, { summary: 'First', results })
+  const reported = store.submitReport(tester, { summary: 'All good', results })
+
+  assert.deepEqual([reported.stage, reported.rounds, reported.failedRounds], ['test', [], 0])
+  const { at, ...report } = reported.report!
+  assert.ok(at >= tester.openedAt)
+  assert.deepEqual(report, {
+    summary: 'All good',
+    results: [{ ...results[0], subject: 'lists CLIENTS' }, results[1], results[2]],
+    provider: 'codex',
+    botId: 'bot-tester',
+    botName: 'Tester',
+  })
+  const [event] = store.events(work.id, 1)
+  assert.deepEqual([event!.type, event!.author, event!.taskId], ['task-reported', 'agent', task.id])
+  assert.deepEqual(store.pendingMessages(), [])
+
+  const passed = store.recordTaskResult(task.id, { passed: true, note: '' })
+  assert.deepEqual([passed.stage, passed.report], ['review', undefined])
+  assert.deepEqual(passed.rounds[0]!.report, reported.report)
+
+  // A review does not have to cover the criteria, and the user still explains why it goes back.
+  const reviewer = checker('review', 'review')
+  assert.equal('botId' in reviewer, false)
+  store.submitReport(reviewer, { summary: 'Fine', results: [{ outcome: 'note', subject: 'Naming', detail: 'list.ts:3' }] })
+  rejects(() => store.recordTaskResult(task.id, { passed: false, note: '' }), /note is required/)
+  const back = store.recordTaskResult(task.id, { passed: false, note: 'Rename it' })
+  assert.deepEqual([back.stage, back.report, back.rounds[1]!.report!.summary], ['implement', undefined, 'Fine'])
+  assert.match(store.pendingMessages()[0]!.text, /Rename it\n\nFrom the report:\n- note: Naming\n  list\.ts:3\n\n/)
+})
+
+test('sends a task back by itself when a report has a failure, and stops it the second time', (t) => {
+  const { store } = setup(t)
+  const { work, task, submit, checker } = inCheck(store)
+  const report = (session: WorkSession) => store.submitReport(session, {
+    summary: 'It crashes',
+    results: [
+      passing('Lists clients'),
+      { ...defect, subject: 'Has tests' },
+      { outcome: 'note', subject: 'Slow', detail: 'Takes a while' },
+    ],
+  })
+
+  const first = report(checker('test', 'first'))
+  assert.deepEqual(
+    [first.stage, first.failedRounds, first.evidence, first.report],
+    ['implement', 1, [], undefined],
+  )
+  const [round] = first.rounds
+  assert.deepEqual([round!.stage, round!.passed, round!.note, round!.report!.results.length], ['test', false, 'It crashes', 3])
+  assert.equal(round!.report!.at, round!.at)
+  const [event] = store.events(work.id, 1)
+  assert.deepEqual([event!.type, event!.author, event!.detail], ['task-failed', 'agent', `${task.id} test`])
+  const [message] = store.pendingMessages()
+  assert.equal(message!.tileId, 'impl')
+  assert.equal(message!.text, [
+    `Yira: ${task.id} did not pass the test.`,
+    'It crashes',
+    'From the report:\n- failed: Has tests\n  list.ts:12 reads the first item\n- note: Slow\n  Takes a while',
+    'Fix it and submit the task again with task_submit.',
+  ].join('\n\n'))
+  store.markMessageDelivered(message!.id)
+
+  submit()
+  const second = report(checker('test', 'second'))
+  assert.deepEqual([second.stage, second.failedRounds, second.rounds.length], ['implement', 2, 2])
+  assert.deepEqual(store.pendingMessages(), [])
+})
+
+test('rejects a report for each reason', (t) => {
+  const { store } = setup(t)
+  const { task, submit, checker } = inCheck(store)
+  const tester = checker('test', 'test')
+  const send = (session: WorkSession, results: unknown, summary = 's') => (
+    store.submitReport(session, { summary, results: results as never })
+  )
+  const all = task.criteria.map(passing)
+
+  rejects(() => send(tester, all, ' '), /summary is required/)
+  rejects(() => send(tester, []), /at least one result/)
+  rejects(() => send(tester, Array.from({ length: 41 }, () => defect)), /too many items/)
+  rejects(() => send(tester, [{ ...defect, outcome: 'ok' }]), /outcome must be one of: passed, failed, not-tried, note/)
+  rejects(() => send(tester, [{ ...defect, subject: '' }]), /subject is required/)
+  rejects(() => send(tester, [{ ...defect, detail: '' }]), /detail is required/)
+  rejects(() => send(tester, [passing('Lists clients'), { ...defect, outcome: 'note', subject: 'Has tests' }]), /in subject: Has tests$/)
+  rejects(() => send(tester, [defect]), /Lists clients \| Has tests/)
+  rejects(() => send({ ...tester, environmentId: 'client-a' }, all), /review, or a test without an environment/)
+  rejects(() => send({ ...tester, stage: 'implement' }, all), /review, or a test without an environment/)
+  rejects(() => send({ ...tester, stage: 'review' }, all), /is in test, not in review/)
+  assert.equal(taskOf(store).report, undefined)
+
+  store.recordTaskResult(task.id, { passed: false, note: 'Again' })
+  submit()
+  rejects(() => send(tester, all), new RegExp(`This session tested an earlier version of ${task.id}\\. Ask the user to open a new test\\.`))
+  assert.equal(send(checker('test', 'new'), all).report!.results.length, 2)
+})
+
+test('adds the session bots and reports to a database without them', (t) => {
+  const { databasePath } = setup(t)
+  const oldPath = `${databasePath}.v8`
+  const old = openWorkDatabase(oldPath, WORK_MIGRATIONS.slice(0, 8))
+  old.exec(`
+    INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
+    VALUES ('w', 'OLD', 'Old', 'Old', '[]', 'short', 'tasks', '{}', 'at', 'at');
+    INSERT INTO tasks (id, work_id, number, workspace_id, title, description, criteria, depends_on, stage, evidence,
+      rounds, failed_rounds, created_at, updated_at)
+    VALUES ('OLD-1', 'w', 1, 'api', 'T', '', '[]', '[]', 'test', '[]', '[]', 0, 'at', 'at');
+    INSERT INTO sessions (workspace_id, tile_id, provider, work_id, task_id, stage, opened_at)
+    VALUES ('api', 'tile', 'claude', 'w', 'OLD-1', 'test', 'at');
+  `)
+  old.close()
+
+  const store = createWorkStore({ databasePath: oldPath })
+  const { works, tasks, sessions } = store.snapshot()
+  assert.deepEqual([works[0]!.title, tasks[0]!.stage, sessions[0]!.tileId], ['Old', 'test', 'tile'])
+  assert.equal('bots' in works[0]! || 'report' in tasks[0]! || 'botId' in sessions[0]! || 'botName' in sessions[0]!, false)
+  assert.deepEqual(store.updateWork('w', { bots: { test: { botId: 'bot-tester' } } }).bots, { test: { botId: 'bot-tester' } })
+  assert.ok(existsSync(`${oldPath}.v8.bak`))
+  // Before the temporary folder is removed.
+  store.close()
+})
+
 test('rejects the result of a test opened before the last round', (t) => {
   const { store } = setup(t)
   const { task, submit, tester } = inTest(store)

@@ -2141,6 +2141,7 @@ function AppContent(): React.ReactElement {
                 workspaces={workspaceMetadata}
                 sessions={liveAgentSessions}
                 providers={enabledAgentProviders}
+                bots={bots}
                 defaults={workSettings}
                 onOpenSession={openAgentsViewSession}
               />

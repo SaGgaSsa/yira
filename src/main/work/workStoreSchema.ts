@@ -173,6 +173,12 @@ export const WORK_MIGRATIONS: readonly string[] = [
   ALTER TABLE question_sessions ADD COLUMN environment_id TEXT;
   `,
   "ALTER TABLE works ADD COLUMN images TEXT NOT NULL DEFAULT '[]';",
+  `
+  ALTER TABLE works ADD COLUMN bots TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE tasks ADD COLUMN report TEXT;
+  ALTER TABLE sessions ADD COLUMN bot_id TEXT;
+  ALTER TABLE sessions ADD COLUMN bot_name TEXT;
+  `,
 ]
 
 function schemaVersion(database: DatabaseSync): number {

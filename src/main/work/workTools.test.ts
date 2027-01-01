@@ -118,6 +118,7 @@ function setup(current: WorkSession | null, data: WorkSnapshot = snapshot(), dbx
     submitDesign: record('submitDesign', {}),
     submitTask: record('submitTask', { id: 'CLI-2' }),
     submitTrial: record('submitTrial', { id: 'CLI-2' }),
+    submitReport: record('submitReport', { id: 'CLI-2', stage: current?.stage }),
   }
   const provider = createWorkToolProvider({
     store, getWorkspaces: async () => workspaces, getEnvironments: () => environments,
@@ -132,8 +133,8 @@ test('offers the tools of the stage, only to work sessions', async () => {
   const common = ['work_context', 'decisions_search', 'decision_record', 'ask_user', 'not_done_record']
   assert.deepEqual(names(session('design')), [...common, 'design_submit'])
   assert.deepEqual(names(session('implement', 'CLI-2')), [...common, 'task_submit'])
-  assert.deepEqual(names(session('test', 'CLI-2')), common)
-  assert.deepEqual(names(session('review', 'CLI-2')), common)
+  assert.deepEqual(names(session('test', 'CLI-2')), [...common, 'check_submit'])
+  assert.deepEqual(names(session('review', 'CLI-2')), [...common, 'check_submit'])
 
   const outside = setup(null)
   assert.equal(outside.provider.isAvailable(scope), false)
@@ -541,6 +542,7 @@ test('decision_record and ask_user pass the areas on', async () => {
     submitDesign: () => ({}) as never,
     submitTask: () => ({}) as never,
     submitTrial: () => ({}) as never,
+    submitReport: () => ({}) as never,
   }
   const recording = createWorkToolProvider({ store, getWorkspaces: async () => workspaces })
 
@@ -677,9 +679,75 @@ test('asks for design data only with environments, and for a result only from a 
 
   const instructions = setup(trial()).provider.instructions(scope)
   assert.ok(instructions.includes('Finish with test_submit.'))
-  assert.equal(instructions.includes('the user records it'), false)
+  assert.equal(instructions.includes('check_submit'), false)
   assert.ok(Buffer.byteLength(instructions) < 1_900)
-  assert.ok(setup(session('test', 'CLI-2')).provider.instructions(scope).includes('the user records it'))
+  assert.ok(setup(session('test', 'CLI-2')).provider.instructions(scope).includes('Finish with check_submit.'))
+})
+
+test('offers check_submit only to a review and to a test without environment', async () => {
+  for (const current of [session('test', 'CLI-2'), session('review', 'CLI-2')]) {
+    assert.ok(names(current).includes('check_submit'), current.stage)
+    assert.ok(setup(current).provider.instructions(scope).includes('Finish with check_submit.'))
+  }
+  for (const current of [session('design'), session('implement', 'CLI-2'), trial()]) {
+    assert.equal(names(current).includes('check_submit'), false, current.stage)
+    await assert.rejects(setup(current).call('check_submit'), /not available/)
+  }
+})
+
+test('check_submit sends the report and says what happens to the task', async () => {
+  const { call, calls } = setup(session('review', 'CLI-2'))
+  const result = { outcome: 'note', subject: ' Naming ', detail: 'list.ts:3' }
+
+  await assert.rejects(call('check_submit', { results: [result] }), /"summary" is required/)
+  await assert.rejects(call('check_submit', { summary: 's', results: [{ ...result, outcome: 'ok' }] }), /"results\[0\]\.outcome"/)
+  await assert.rejects(call('check_submit', { summary: 's', results: [{ outcome: 'note', subject: 'x' }] }), /"results\[0\]\.detail"/)
+  assert.equal(calls.length, 0)
+  assert.match(
+    await call('check_submit', { summary: ' Fine ', results: [result] }),
+    /^Report of CLI-2 recorded\. The user decides if it passes; do not close it\./,
+  )
+  assert.deepEqual(calls[0]!.args[1], { summary: 'Fine', results: [{ ...result, subject: 'Naming' }] })
+
+  const current = session('test', 'CLI-2')
+  for (const failedRounds of [1, 2]) {
+    const back = task('CLI-2', { failedRounds })
+    const provider = createWorkToolProvider({
+      store: {
+        snapshot,
+        getSession: () => current,
+        pendingMessages: () => [],
+        submitReport: () => back,
+      } as unknown as WorkToolDependencies['store'],
+      getWorkspaces: async () => workspaces,
+    })
+    assert.equal(
+      await provider.call('check_submit', { summary: 's', results: [result] }, scope),
+      'CLI-2 goes back to implement with your findings.'
+      + (failedRounds === 2 ? ' It is stopped after failed rounds and waits for the user.' : ''),
+    )
+  }
+})
+
+test('work_context repeats the findings of a report and shows the one waiting to who checks', () => {
+  const data = snapshot()
+  const results = [
+    { outcome: 'passed' as const, subject: 'Lists', detail: 'Ran it' },
+    { outcome: 'failed' as const, subject: 'Crashes', detail: 'list.ts:12' },
+    { outcome: 'note' as const, subject: 'Slow', detail: 'A while' },
+  ]
+  const report = { summary: 'It crashes', results, provider: 'claude' as const, at }
+  data.tasks[1]!.rounds = [{ stage: 'test', passed: false, note: 'It crashes', at, report }]
+  assert.ok(formatWorkContext(data, session('implement', 'CLI-2'), workspaces).includes(
+    '## Failed rounds\n- test: It crashes\n  failed: Crashes\n    list.ts:12\n  note: Slow\n    A while',
+  ))
+
+  data.tasks[1]!.report = { ...report, summary: 'Looks fine' }
+  const waiting = '## Report waiting for the user\nLooks fine\n- passed: Lists\n    Ran it'
+  for (const current of [session('test', 'CLI-2'), session('review', 'CLI-2')]) {
+    assert.ok(formatWorkContext(data, current, workspaces).includes(waiting), current.stage)
+  }
+  assert.equal(formatWorkContext(data, session('implement', 'CLI-2'), workspaces).includes('Report waiting'), false)
 })
 
 test('work_context gives design and implementation every environment of the work', () => {
