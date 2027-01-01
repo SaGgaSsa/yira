@@ -118,12 +118,12 @@ if (invalidDesktopAlerts.notifications.desktopAlertsEnabled !== true) {
 
 if (defaults.work.enabled !== false) throw new Error('Work must default off')
 
-const work = normalizeUserSettings({ work: { enabled: true, defaultFlow: 'short', defaultProvider: 'codex', worktree: true } })
-if (JSON.stringify(work.work) !== JSON.stringify({ enabled: true, defaultFlow: 'short', defaultProvider: 'codex', worktree: true })) {
+const work = normalizeUserSettings({ work: { enabled: true, defaultFlow: 'short', defaultProvider: 'codex', bots: { test: { botId: 'bot-a' } }, worktree: true } })
+if (JSON.stringify(work.work) !== JSON.stringify({ enabled: true, defaultFlow: 'short', defaultProvider: 'codex', bots: { test: { botId: 'bot-a' } }, worktree: true })) {
   throw new Error('Work settings must be preserved')
 }
 
-const invalidWork = normalizeUserSettings({ work: { enabled: 'yes', defaultFlow: 'other', defaultProvider: 'opencode', worktree: 1 } as never })
+const invalidWork = normalizeUserSettings({ work: { enabled: 'yes', defaultFlow: 'other', defaultProvider: 'opencode', bots: { test: { botId: 'x' } }, worktree: 1 } as never })
 if (JSON.stringify(invalidWork.work) !== JSON.stringify(DEFAULT_USER_SETTINGS.work)) {
   throw new Error('invalid Work settings must normalize to defaults')
 }

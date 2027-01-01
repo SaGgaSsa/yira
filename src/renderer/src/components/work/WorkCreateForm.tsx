@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENVIRONMENT_LIMITS, environmentsForWorkspaces } from '@shared/environments'
 import { WORK_LIMITS, WORK_STAGES, type Work, type WorkFlow, type WorkStage } from '@shared/work'
+import { WORK_BOT_STAGES, type WorkStageBot, type WorkStageBots } from '@shared/workBots'
 import { usePromptImages } from '@/hooks/usePromptImages'
 import { changedAndLeftOut, filterPending, includeOf, splitLines, startBlocker } from '@/utils/workView'
 import { PromptImageStrip } from '../PromptImageStrip'
@@ -11,12 +12,14 @@ import {
   RemovableChip,
   WorkPageHeader,
   WorkPageLayout,
+  linkClass,
   workButtonClass,
   workFieldClass,
   type NewWorkDraft,
   type WorkViewContext,
 } from './shared'
 import { WorkPendingTable } from './WorkPendingTable'
+import { StageBotExceptions, StageBotSelect } from './WorkStageBots'
 
 const ACTORS: Record<WorkStage, string> = {
   define: 'actorDefine',
@@ -25,6 +28,14 @@ const ACTORS: Record<WorkStage, string> = {
   test: 'actorCheck',
   review: 'actorCheck',
   close: 'actorClose',
+}
+
+function sameStageBot(left: WorkStageBot | undefined, right: WorkStageBot | undefined): boolean {
+  const workspaces = left?.workspaces ?? {}
+  const other = right?.workspaces ?? {}
+  return left?.botId === right?.botId
+    && Object.keys(workspaces).length === Object.keys(other).length
+    && Object.entries(workspaces).every(([id, botId]) => other[id] === botId)
 }
 
 /** New work, or one that is still being defined. `initial` fills a new one. */
@@ -40,6 +51,7 @@ export function WorkCreateForm({ context, work, initial }: {
   const [workspaceIds, setWorkspaceIds] = useState<string[]>(work?.workspaceIds ?? initial?.workspaceIds ?? [])
   const [environmentIds, setEnvironmentIds] = useState<string[]>(work?.environmentIds ?? [])
   const [flow, setFlow] = useState<WorkFlow>(work?.flow ?? context.defaults.defaultFlow)
+  const [bots, setBots] = useState<WorkStageBots>(() => work ? work.bots ?? {} : context.defaults.bots)
   const [saving, setSaving] = useState(false)
   const objectiveRef = useRef<HTMLTextAreaElement | null>(null)
   const [imageError, setImageError] = useState<string | null>(null)
@@ -91,6 +103,7 @@ export function WorkCreateForm({ context, work, initial }: {
       objective: objective.trim(),
       criteria,
       workspaceIds,
+      bots,
       pending,
       ...(attached.length > 0 || work?.images?.length ? { images: attached } : {}),
       // An empty list is only sent to clear the ones the work had; without DBX they are left as they are.
@@ -117,18 +130,59 @@ export function WorkCreateForm({ context, work, initial }: {
     <>
       <h2 className="text-base font-semibold text-text-display">{t('work.create.actors')}</h2>
       <ol>
-        {WORK_STAGES.map((stage, index) => (
-          <li key={stage} className="flex items-baseline gap-3 border-t border-border py-3">
-            <span className="w-4 shrink-0 tabular-nums text-sm text-text-secondary">{index + 1}</span>
-            <h3 className="w-24 shrink-0 text-base font-semibold text-text-display">{t(`work.stages.${stage}`)}</h3>
-            <div className="min-w-0 text-base text-text-primary">
-              {t(`work.create.${skipped(stage) ? 'actorSkipped' : ACTORS[stage]}`)}
-              {stage === 'design' && !skipped(stage) && (
-                <p className="text-sm text-text-secondary">{t('work.create.actorDesignNote')}</p>
+        {WORK_STAGES.map((stage, index) => {
+          // Without bots the column only says who does each stage.
+          const botStage = context.bots.length > 0 && !skipped(stage)
+            ? WORK_BOT_STAGES.find((candidate) => candidate === stage)
+            : undefined
+          const choice = botStage && {
+            stage: botStage,
+            value: bots,
+            onChange: setBots,
+            bots: context.bots,
+            providers: context.providers,
+          }
+          return (
+            <li key={stage} className="flex flex-wrap items-baseline gap-x-3 gap-y-2 border-t border-border py-3">
+              <span className="w-4 shrink-0 tabular-nums text-sm text-text-secondary">{index + 1}</span>
+              <h3 className="w-24 shrink-0 text-base font-semibold text-text-display">{t(`work.stages.${stage}`)}</h3>
+              {choice ? (
+                <div className="flex w-full min-w-0 flex-col items-start gap-2 pl-7">
+                  <StageBotSelect {...choice} />
+                  <StageBotExceptions
+                    {...choice}
+                    workspaces={workspaceIds.map((id) => ({ id, name: context.workspaceName(id) }))}
+                  />
+                  {!sameStageBot(bots[choice.stage], context.defaults.bots[choice.stage]) && (
+                    <p className="text-sm text-text-secondary">
+                      {t('work.bots.changed')}{' '}
+                      <button
+                        type="button"
+                        className={linkClass}
+                        onClick={() => setBots((current) => {
+                          const next = { ...current }
+                          const saved = context.defaults.bots[choice.stage]
+                          if (saved) next[choice.stage] = saved
+                          else delete next[choice.stage]
+                          return next
+                        })}
+                      >
+                        {t('work.bots.useSettings')}
+                      </button>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="min-w-0 flex-1 text-base text-text-primary">
+                  {t(`work.create.${skipped(stage) ? 'actorSkipped' : ACTORS[stage]}`)}
+                  {stage === 'design' && !skipped(stage) && (
+                    <p className="text-sm text-text-secondary">{t('work.create.actorDesignNote')}</p>
+                  )}
+                </div>
               )}
-            </div>
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ol>
       <div className="mt-auto flex flex-col gap-3">
         {blocker && (

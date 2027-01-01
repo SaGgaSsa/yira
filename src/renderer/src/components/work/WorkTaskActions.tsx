@@ -2,14 +2,17 @@ import React, { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   WORK_LIMITS,
+  isCheckOver,
   isTaskFinished,
   isTaskStopped,
   pendingDependencies,
   type Work,
   type WorkTask,
 } from '@shared/work'
+import type { WorkBotStage } from '@shared/workBots'
 import { liveWorkSessions } from '@/utils/workView'
 import { SessionLauncher, askText, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+import { WorkReportCard } from './WorkReport'
 import { WorkTrials, trialRows } from './WorkTrials'
 
 /** Description, criteria with their evidence and past rounds. The text size comes from the container. */
@@ -70,6 +73,19 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
             return (
               <div key={index} className="break-words">
                 <p>{t(`work.task.${key}`, { stage, note: round.note })}</p>
+                {round.report && (
+                  <ul className="list-disc pl-4">
+                    {round.report.results.map((result, position) => (
+                      <li key={position} className="whitespace-pre-wrap">
+                        {t('work.task.roundResult', {
+                          subject: result.subject,
+                          outcome: t(`work.report.outcome.${result.outcome}`),
+                          detail: result.detail,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {round.trials && (
                   <ul className="list-disc pl-4">
                     {round.trials.map((trial) => (
@@ -121,7 +137,8 @@ export function TaskActions({ context, work, task }: {
   // The sessions of one environment have their own button in the list of environments.
   const live = liveWorkSessions(context.snapshot, context.sessions, work.id, task.id)
     .filter(({ record }) => record.environmentId === undefined)
-  const current = live.find(({ record }) => record.stage === task.stage)
+  // A check that already reported is over: the next round starts in a new session.
+  const current = live.find(({ record }) => record.stage === task.stage && !isCheckOver(task, record))
   const session = current ?? live[0]
   const stopped = isTaskStopped(task)
   const blocked = task.stage === 'implement' && pendingDependencies(task, context.snapshot.tasks).length > 0
@@ -129,6 +146,15 @@ export function TaskActions({ context, work, task }: {
   const rows = task.stage === 'test' ? trialRows(context, work, task, t('work.environments.removed')) : []
   const running = rows.filter((row) => row.running).length
   const failedTrial = rows.some((row) => row.trial?.outcome === 'failed')
+  const lastRound = task.rounds.at(-1)
+  // The user may also send back a task whose report had no failure.
+  const failedReport = task.stage === 'implement' && lastRound?.report?.results.some((result) => result.outcome === 'failed')
+    ? lastRound.report
+    : undefined
+  const report = task.report ?? failedReport
+  const waiting = task.report
+    ? task.report.results.some((result) => result.outcome === 'not-tried') ? 'notTried' : 'nothingBlocking'
+    : null
 
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true)
@@ -169,7 +195,11 @@ export function TaskActions({ context, work, task }: {
       )}
       {rows.length === 0 && !current && !stopped && !blocked && (
         <SessionLauncher
+          key={task.stage}
           context={context}
+          work={work}
+          stage={task.stage as WorkBotStage}
+          workspaceId={task.workspaceId}
           input={{ workId: work.id, taskId: task.id }}
           label={t('work.session.openAgent')}
           allowWorktree={task.stage === 'implement'}
@@ -188,6 +218,7 @@ export function TaskActions({ context, work, task }: {
           <button type="button" className={workButtonClass.secondary} disabled={busy} onClick={() => { void sendBack() }}>
             {t('work.task.sendBack')}
           </button>
+          {waiting && <span className="text-sm text-text-secondary">{t(`work.report.${waiting}`)}</span>}
         </>
       )}
       {stopped && (
@@ -205,11 +236,15 @@ export function TaskActions({ context, work, task }: {
       </button>
     </div>
   )
-  if (rows.length === 0) return actions
+  if (rows.length === 0 && !report) return actions
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-3">
       {actions}
+      {failedReport && (
+        <p className="text-sm text-text-secondary">{t(stopped ? 'work.report.stopped' : 'work.report.wentBack')}</p>
+      )}
+      {report && <WorkReportCard context={context} report={report} />}
       {running > 0 && <p className="text-sm text-warning">{t('work.trials.stillRunning', { count: running })}</p>}
       {note !== null && failedTrial && (
         <div className="flex flex-col items-start gap-2">
@@ -233,7 +268,9 @@ export function TaskActions({ context, work, task }: {
           </div>
         </div>
       )}
-      <WorkTrials context={context} work={work} task={task} rows={rows} hasPlainSession={current !== undefined} />
+      {rows.length > 0 && (
+        <WorkTrials context={context} work={work} task={task} rows={rows} hasPlainSession={current !== undefined} />
+      )}
     </div>
   )
 }

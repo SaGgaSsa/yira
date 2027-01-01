@@ -1,4 +1,5 @@
 import type { AgentPromptImageAttachment, AgentProvider } from './types'
+import type { WorkStageBots } from './workBots'
 
 /** Stages a work goes through. Define, design and close belong to the work; the rest, to each task. */
 export const WORK_STAGES = ['define', 'design', 'implement', 'test', 'review', 'close'] as const
@@ -30,6 +31,8 @@ export const WORK_LIMITS = {
   images: 10,
   /** Areas of one decision. */
   areas: 2,
+  /** Results in the report of a test or a review. */
+  reportResults: 40,
   /** Consecutive failed rounds after which a task stops and waits for the user. */
   failedRounds: 2,
 } as const
@@ -60,6 +63,25 @@ export interface WorkTrial {
   environmentName: string
   outcome: 'passed' | 'failed' | 'not-tried'
   detail: string
+  at: string
+}
+
+export interface WorkReportResult {
+  /** A note does not decide anything. */
+  outcome: 'passed' | 'failed' | 'not-tried' | 'note'
+  /** The criterion, or what was found. */
+  subject: string
+  detail: string
+}
+
+/** What a test or review session gave for the whole task. */
+export interface WorkReport {
+  summary: string
+  results: WorkReportResult[]
+  provider: AgentProvider
+  botId?: string
+  /** Name at that time: the bot may be renamed or deleted. */
+  botName?: string
   at: string
 }
 
@@ -94,6 +116,8 @@ export interface Work {
   workspaceIds: string[]
   /** Environments the design and the implementation can query. */
   environmentIds?: string[]
+  /** The bot of each stage, taken from Settings when the work was created. */
+  bots?: WorkStageBots
   flow: WorkFlow
   phase: WorkPhase
   design: WorkDesign
@@ -117,6 +141,8 @@ export interface WorkTaskRound {
   at: string
   /** What each environment gave in this round. */
   trials?: WorkTrial[]
+  /** What the session of this round reported. */
+  report?: WorkReport
 }
 
 export interface WorkTask {
@@ -137,6 +163,8 @@ export interface WorkTask {
   data?: WorkTaskData[]
   /** Results since the task was last submitted, one per environment. */
   trials?: WorkTrial[]
+  /** Of the current stage, waiting for the user. One with a failure is not kept here: the task goes back with it. */
+  report?: WorkReport
   rounds: WorkTaskRound[]
   /** Failed rounds since the task last passed or the user let it continue. */
   failedRounds: number
@@ -227,6 +255,9 @@ export interface WorkSession {
   tileId: string
   workspaceId: string
   provider: AgentProvider
+  botId?: string
+  /** Name when it was opened. */
+  botName?: string
   workId: string
   taskId?: string
   stage: WorkStage
@@ -288,6 +319,8 @@ export interface WorkCreateInput {
   workspaceIds: string[]
   /** In an update it replaces the whole list, at any moment of the work. */
   environmentIds?: string[]
+  /** In an update it replaces every stage, at any moment of the work. */
+  bots?: WorkStageBots
   flow: WorkFlow
   /** Ids of the pending entries the work takes up. In an update it replaces the whole list. */
   pending?: string[]
@@ -328,10 +361,17 @@ export interface WorkTrialInput {
   detail: string
 }
 
+export interface WorkReportInput {
+  summary: string
+  results: WorkReportResult[]
+}
+
 export interface WorkSessionOpenInput {
   workId: string
   /** Absent for the design session. */
   taskId?: string
+  /** The bot says the provider, so `provider` is ignored with it. */
+  botId?: string
   provider?: AgentProvider
   /** Run the task in a new worktree. */
   worktree?: boolean
@@ -353,6 +393,20 @@ export function nextTaskStage(stage: WorkTaskStage, flow: WorkFlow): WorkTaskSta
 
 export function isTaskFinished(task: Pick<WorkTask, 'stage'>): boolean {
   return task.stage === 'done' || task.stage === 'discarded'
+}
+
+/** A test or review session is over once it reported or a later round came: the next check starts in a new one. */
+export function isCheckOver(
+  task: Pick<WorkTask, 'rounds' | 'trials' | 'report'>,
+  session: Pick<WorkSession, 'stage' | 'environmentId' | 'openedAt'>,
+): boolean {
+  if (session.stage !== 'test' && session.stage !== 'review') return false
+  const { environmentId, openedAt } = session
+  if ((task.rounds.at(-1)?.at ?? '') > openedAt) return true
+  const reportedAt = environmentId === undefined
+    ? task.report?.at
+    : task.trials?.find((trial) => trial.environmentId === environmentId)?.at
+  return reportedAt !== undefined && reportedAt >= openedAt
 }
 
 /** What a changed decision needs to be put into practice. */

@@ -3,6 +3,7 @@ import {
   WORK_AREAS,
   WORK_LIMITS,
   decisionBefore,
+  isTaskStopped,
   type Work,
   type WorkArea,
   type WorkDecision,
@@ -18,7 +19,16 @@ import {
 import { earlierEntries, searchText } from '@shared/workEarlier'
 
 import type { McpToolDefinition, SessionToolProvider } from '../bots/botBridge'
-import { SHORT_ID_LENGTH, TRIAL_OUTCOMES, trialLine, WorkError, type WorkStore } from './workStoreContract'
+import {
+  findingLines,
+  REPORT_OUTCOMES,
+  reportLine,
+  SHORT_ID_LENGTH,
+  TRIAL_OUTCOMES,
+  trialLine,
+  WorkError,
+  type WorkStore,
+} from './workStoreContract'
 import { areaList } from './workStoreInput'
 
 export interface WorkToolDependencies {
@@ -35,6 +45,7 @@ export interface WorkToolDependencies {
     | 'submitDesign'
     | 'submitTask'
     | 'submitTrial'
+    | 'submitReport'
   >
   getWorkspaces: () => Promise<WorkToolWorkspace[]>
   /** The ones configured on this computer. */
@@ -189,6 +200,30 @@ const TEST_SUBMIT: McpToolDefinition = {
   }, ['outcome', 'detail']),
 }
 
+const checkSubmit = (testing: boolean): McpToolDefinition => ({
+  name: 'check_submit',
+  description: testing
+    ? 'Report your test: one result per acceptance criterion. A failed one sends the task back to the implementer.'
+    : 'Report your review. A failed result sends the task back to the implementer.',
+  inputSchema: objectSchema({
+    summary: textSchema(WORK_LIMITS.text, 'What you checked and what you found, in a few lines.'),
+    results: listSchema(objectSchema({
+      outcome: {
+        type: 'string',
+        enum: [...REPORT_OUTCOMES],
+        description: testing
+          ? 'Use note for what does not block.'
+          : 'failed only for defects that block; note for what does not.',
+      },
+      subject: textSchema(WORK_LIMITS.text, testing ? 'The criterion, quoted as written, or what you found.' : 'What you found.'),
+      detail: textSchema(
+        WORK_LIMITS.text,
+        testing ? 'How you verified it and what happened.' : 'Why, with file and line for a defect.',
+      ),
+    }, ['outcome', 'subject', 'detail']), WORK_LIMITS.reportResults, 'What you verified or found.'),
+  }, ['summary', 'results']),
+})
+
 const TASK_SUBMIT: McpToolDefinition = {
   name: 'task_submit',
   description: 'Hand over your task with the evidence for each acceptance criterion. The user decides if it passes.',
@@ -215,12 +250,18 @@ function definitionsFor(session: WorkSession, withData = false): McpToolDefiniti
     ...(session.stage === 'design' ? [designSubmit(withData)] : []),
     ...(session.stage === 'implement' ? [TASK_SUBMIT] : []),
     ...(isTrial(session) ? [TEST_SUBMIT] : []),
+    ...(isCheck(session) ? [checkSubmit(session.stage === 'test')] : []),
   ]
 }
 
 /** A test session of one environment. */
 function isTrial(session: WorkSession): boolean {
   return session.stage === 'test' && session.environmentId !== undefined
+}
+
+/** A review, or a test without environment: it reports on the whole task. */
+function isCheck(session: WorkSession): boolean {
+  return session.stage === 'review' || (session.stage === 'test' && !isTrial(session))
 }
 
 // Claude Code cuts server instructions at 2 KB, so they stay short.
@@ -239,8 +280,8 @@ const COMMON_INSTRUCTIONS = [
 const STAGE_INSTRUCTIONS: Partial<Record<WorkSession['stage'], string>> = {
   design: '- This is the design session: read the workspaces and do not modify files. Finish with design_submit.',
   implement: '- Work only in the workspace of this session. Finish with task_submit.',
-  test: '- Test the task in this workspace without modifying files. Reply with your result; the user records it.',
-  review: '- Review the task in this workspace without modifying files. Reply with your findings; the user records them.',
+  test: '- Test the task in this workspace without modifying files. Finish with check_submit.',
+  review: '- Review the task in this workspace without modifying files. Finish with check_submit.',
 }
 
 const TRIAL_INSTRUCTIONS = '- Test the task in your own copy of the code, against your environment only, without modifying files. Finish with test_submit.'
@@ -479,6 +520,7 @@ function taskSections(
   task: WorkTask,
   objective: string,
   data: string[],
+  checking: boolean,
 ): string[] {
   const failed = task.rounds.filter((round) => !round.passed)
   return [
@@ -489,7 +531,11 @@ function taskSections(
     ...section('Failed rounds', bullets(failed.map((round) => [
       `${round.stage}: ${round.note}`.trimEnd(),
       ...(round.trials ?? []).map(trialLine),
+      ...findingLines(round.report),
     ].join('\n')))),
+    ...section('Report waiting for the user', checking && task.report
+      ? [task.report.summary, ...bullets(task.report.results.map(reportLine))]
+      : []),
     ...section('How to try it', task.howToTry ? [task.howToTry] : []),
     ...section('Evidence submitted', bullets(task.evidence.map((entry) => (
       `${entry.criterion}: ${entry.needsUser ? 'Only the user can judge it. ' : ''}${entry.evidence}`
@@ -587,7 +633,7 @@ export function formatWorkContext(
     )) : []),
     ...(task ? taskSections(snapshot, task, work.objective, session.stage === 'implement'
       ? (task.data ?? []).map((entry) => `${environmentName(environments, entry.environmentId)}: ${dataText(entry)}`)
-      : []) : []),
+      : [], session.stage === 'test' || session.stage === 'review') : []),
     ...section('Open questions', bullets(questions
       .filter((question) => question.answer === undefined)
       .map((question) => openQuestionLine(question, session.taskId)))),
@@ -874,6 +920,26 @@ async function runTool(
         ?? environmentId
       const task = deps.store.submitTrial(session, { environmentName: name, outcome, detail })
       return `Result of ${task.id} in ${name} recorded. The user decides if it passes; do not close it.`
+    }
+    case 'check_submit': {
+      const summary = readText(args, 'summary', WORK_LIMITS.text)
+      const results = readObjectList(args, 'results', WORK_LIMITS.reportResults).map((entry, index) => {
+        const outcome = REPORT_OUTCOMES.find((candidate) => candidate === entry.outcome)
+        if (!outcome) {
+          throw new WorkError(`"results[${index}].outcome" must be one of: ${REPORT_OUTCOMES.join(', ')}.`)
+        }
+        return {
+          outcome,
+          subject: readText(entry, 'subject', WORK_LIMITS.text, `results[${index}].subject`),
+          detail: readText(entry, 'detail', WORK_LIMITS.text, `results[${index}].detail`),
+        }
+      })
+      const task = deps.store.submitReport(session, { summary, results })
+      if (task.stage === session.stage) {
+        return `Report of ${task.id} recorded. The user decides if it passes; do not close it.`
+      }
+      const stopped = isTaskStopped(task) ? ' It is stopped after failed rounds and waits for the user.' : ''
+      return `${task.id} goes back to implement with your findings.${stopped}`
     }
     default:
       throw new WorkError('Unknown tool')

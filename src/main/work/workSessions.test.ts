@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { getAgentPromptIssue } from '@shared/agentPrompt'
+import type { BotDefinition } from '@shared/bots'
 import type { Environment } from '@shared/environments'
 import type { AgentActiveSession } from '@shared/types'
 import type { Work, WorkSnapshot, WorkTask, WorkTaskStage } from '@shared/work'
@@ -95,6 +96,7 @@ function setup(options: { work?: Partial<Work>; task?: WorkTaskStage; language?:
     getWorkspaces: async () => workspaces,
     getLanguage: () => options.language ?? 'en',
     getEnvironments: () => environments,
+    getBot: async (id) => (id === 'bot-tester' ? { id, name: 'Tester', provider: 'codex' } as BotDefinition : null),
     directoryExists: async (path) => path !== '/repos/gone',
   }
   return { open: createWorkSessionOpener(dependencies), launches, registered, removed, active, snapshot }
@@ -132,7 +134,7 @@ test('opens a task in its workspace; only implement writes and may use a worktre
     const checked = setup({ task: stage })
     await checked.open({ workId: 'work-1', taskId: 'CLI-1', worktree: true })
     assert.equal(checked.launches[0].input.worktree, undefined)
-    assert.equal(checked.launches[0].options.readOnly, true)
+    assert.equal(checked.launches[0].options.readOnly, stage === 'test' ? 'edit-tools' : true)
     assert.equal(checked.registered[0].stage, stage)
   }
 })
@@ -229,7 +231,7 @@ test('test without environment and review open in the worktree of the implementa
     await open(trial)
     assert.equal(launches[1].input.existingWorktreePath, '/worktrees/implement')
     assert.equal(launches[1].options.optionalWorktree, true)
-    assert.equal(launches[1].options.readOnly, true)
+    assert.equal(launches[1].options.readOnly, stage === 'test' ? 'edit-tools' : true)
     assert.equal(registered[1].worktreeRoot, '/worktrees/implement')
   }
 })
@@ -260,6 +262,37 @@ test('several environments can be tried at once, each one until it reports or a 
   await assert.rejects(open(first), /already being tried/)
   task.rounds = [{ stage: 'test', passed: false, note: 'n', at: '2026-12-31T02:00:00.000Z' }]
   await open(first)
+})
+
+test('opens with a bot, which says the provider', async () => {
+  const { open, launches, registered } = setup({ task: 'review' })
+  await open({ ...trial, botId: 'bot-tester', provider: 'claude' })
+
+  assert.equal(launches[0].input.botId, 'bot-tester')
+  assert.equal('provider' in launches[0].input, false)
+  assert.deepEqual([registered[0].botId, registered[0].botName], ['bot-tester', 'Tester'])
+
+  const gone = setup({ task: 'review' })
+  await assert.rejects(gone.open({ ...trial, botId: 'gone' }), { name: 'WorkError', message: 'This bot no longer exists' })
+  assert.equal(gone.launches.length, 0)
+})
+
+test('a check that reported or was followed by a round does not block a new one', async () => {
+  for (const stage of ['test', 'review'] as const) {
+    const { open, snapshot } = setup({ task: stage })
+    await open(trial)
+    await assert.rejects(open(trial), /already has a running session/)
+
+    const task = snapshot.tasks[0]
+    task.report = { summary: 's', results: [], provider: 'claude', at }
+    await open(trial)
+
+    delete task.report
+    snapshot.sessions.forEach((session) => { session.openedAt = '2026-12-31T01:00:00.000Z' })
+    await assert.rejects(open(trial), /already has a running session/)
+    task.rounds = [{ stage, passed: false, note: 'n', at: '2026-12-31T02:00:00.000Z' }]
+    await open(trial)
+  }
 })
 
 test('a trial that cannot launch is not recorded', async () => {

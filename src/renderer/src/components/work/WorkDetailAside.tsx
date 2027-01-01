@@ -1,7 +1,10 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { BotAvatar } from '../botVisuals'
 import { SelectMenu } from '../SelectMenu'
 import { WORK_LIMITS, workStageOf, type Work } from '@shared/work'
+import { WORK_BOT_STAGES } from '@shared/workBots'
+import { isWorkActive } from '@/utils/workView'
 import { useQuestionSource } from './WorkPendingList'
 import {
   DiscardWorkButton,
@@ -13,6 +16,80 @@ import {
   type WorkViewContext,
 } from './shared'
 import { WorkEnvironments } from './WorkEnvironments'
+import { WorkStageBots } from './WorkStageBots'
+
+/** Avatar and name of a bot; without an id, a regular agent. */
+function BotName({ context, botId }: {
+  context: WorkViewContext
+  botId: string | undefined
+}): React.ReactElement {
+  const { t } = useTranslation()
+  if (!botId) return <span className="text-base text-text-secondary">{t('work.bots.none')}</span>
+  const bot = context.bots.find((candidate) => candidate.id === botId)
+  if (!bot) return <span className="text-base text-warning">{t('work.bots.unavailable')}</span>
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-base text-text-primary">
+      <BotAvatar icon={bot.icon} color={bot.color} size={18} />
+      <span className="min-w-0 truncate">{bot.name}</span>
+    </span>
+  )
+}
+
+/** The bots of a work, changed in place. */
+export function WorkBotsSection({ context, work }: {
+  context: WorkViewContext
+  work: Work
+}): React.ReactElement | null {
+  const { t } = useTranslation()
+  const [editing, setEditing] = useState(false)
+  const bots = work.bots ?? {}
+  if (context.bots.length === 0 && Object.keys(bots).length === 0) return null
+
+  const editable = isWorkActive(work)
+  const stages = WORK_BOT_STAGES.filter((stage) => work.flow === 'full' || stage === 'implement' || stage === 'test')
+  const workspaces = work.workspaceIds.map((id) => ({ id, name: context.workspaceName(id) }))
+
+  return (
+    <section aria-label={t('work.create.actors')} className="flex flex-col items-start gap-3">
+      <div className="flex w-full items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-text-display">{t('work.create.actors')}</h2>
+        {editable && (
+          <button type="button" className={workButtonClass.small} onClick={() => setEditing(!editing)}>
+            {t(editing ? 'work.bots.done' : 'work.change')}
+          </button>
+        )}
+      </div>
+      {editable && editing ? (
+        <WorkStageBots
+          value={bots}
+          onChange={(next) => { void context.run(() => context.api.updateWork(work.id, { bots: next })) }}
+          bots={context.bots}
+          providers={context.providers}
+          workspaces={workspaces}
+          stages={stages}
+        />
+      ) : (
+        <ul className="flex w-full flex-col gap-2">
+          {stages.map((stage) => (
+            <li key={stage} className="flex flex-col gap-1">
+              <div className="flex items-center gap-3">
+                <span className="w-24 shrink-0 text-sm text-text-secondary">{t(`work.stages.${stage}`)}</span>
+                <BotName context={context} botId={bots[stage]?.botId} />
+              </div>
+              {workspaces.filter(({ id }) => Object.hasOwn(bots[stage]?.workspaces ?? {}, id)).map(({ id, name }) => (
+                <div key={id} className="flex items-center gap-3 pl-4">
+                  <span className="w-20 shrink-0 truncate text-sm text-text-secondary" title={name}>{name}</span>
+                  <BotName context={context} botId={bots[stage]?.workspaces?.[id] ?? undefined} />
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable && <p className="text-sm text-text-secondary">{t('work.bots.openKeep')}</p>}
+    </section>
+  )
+}
 
 export function WorkDetailAside({ context, work, onAddTask }: {
   context: WorkViewContext
@@ -77,6 +154,7 @@ export function WorkDetailAside({ context, work, onAddTask }: {
         )}
       </section>
       <WorkEnvironments context={context} work={work} />
+      <WorkBotsSection context={context} work={work} />
       {active && (
         <section aria-label={t('work.detail.actions')} className="flex flex-col items-start gap-3 border-t border-border pt-4">
           <button type="button" className={workButtonClass.secondary} onClick={onAddTask}>{t('work.detail.addTask')}</button>

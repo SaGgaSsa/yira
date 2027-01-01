@@ -2,11 +2,15 @@ import React, { useId, useState } from 'react'
 import { ArrowLeft, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
+import { isBotAvailableInWorkspace, type BotDefinition } from '@shared/bots'
 import type { Environment } from '@shared/environments'
-import type { WorkDecision, WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
+import type { Work, WorkDecision, WorkMessage, WorkNotDone, WorkQuestion, WorkSessionOpenInput, WorkSnapshot } from '@shared/work'
+import { assignedBotId, type WorkBotStage } from '@shared/workBots'
 import type { WorkApi } from '@shared/workApi'
 import { entryWorkspaceIds } from '@shared/workEarlier'
-import { SelectMenu } from '../SelectMenu'
+import { agentProviderDetails } from '../AgentUsageIndicator'
+import { BotAvatar } from '../botVisuals'
+import { SelectMenu, type SelectMenuOption } from '../SelectMenu'
 import { requestConfirm, requestPrompt } from '../AppDialogHost'
 import { findLiveSession, formatWorkTime, undeliveredMessages, type WorkTone } from '@/utils/workView'
 
@@ -41,6 +45,7 @@ export interface WorkViewContext {
   workspaceName: (workspaceId: string) => string
   sessions: readonly AgentActiveSession[]
   providers: readonly AgentProvider[]
+  bots: readonly BotDefinition[]
   /** The ones saved in Settings. */
   environments: readonly Environment[]
   /** Without DBX there are no databases to choose for a work. */
@@ -183,50 +188,88 @@ export async function askText(title: string, message: string, confirmLabel?: str
   return value === null ? null : value.trim() || null
 }
 
+export function botOption(bot: BotDefinition): SelectMenuOption {
+  return {
+    value: bot.id,
+    label: bot.name,
+    icon: <BotAvatar icon={bot.icon} color={bot.color} size={18} />,
+    detail: agentProviderDetails[bot.provider].label,
+  }
+}
+
+/**
+ * Who opens a session of a stage: a bot available in the workspace or a regular agent. The one chosen here,
+ * else the bot of the stage, else the default agent of Settings, else the first enabled.
+ */
+export function useSessionChoice(
+  context: WorkViewContext,
+  work: Pick<Work, 'bots'>,
+  stage: WorkBotStage,
+  workspaceId: string,
+): {
+  /** Null while there is nobody to open it with. */
+  session: Pick<WorkSessionOpenInput, 'botId' | 'provider'> | null
+  blocker: 'work.session.noProvider' | 'work.session.botUnavailable' | null
+  /** Null when there is nothing to choose. */
+  menu: React.ReactElement | null
+} {
+  const { t } = useTranslation()
+  const [choice, setChoice] = useState<string | null>(null)
+  const { providers, defaults } = context
+  const bots = context.bots.filter((bot) => providers.includes(bot.provider) && isBotAvailableInWorkspace(bot, workspaceId))
+  const options: SelectMenuOption[] = [
+    ...bots.map(botOption),
+    ...providers.map((item) => ({ value: item, label: agentProviderDetails[item].label })),
+  ]
+  const offered = (value: string | null | undefined) => options.some((option) => option.value === value)
+  const preferred = assignedBotId(work.bots, stage, workspaceId)
+    ?? (defaults.defaultProvider && providers.includes(defaults.defaultProvider) ? defaults.defaultProvider : providers[0])
+  const value = choice && offered(choice) ? choice : preferred
+  // The bot of the stage may not be available: then the user chooses who does it.
+  const chosen = offered(value) ? value : undefined
+  const session = chosen === undefined
+    ? null
+    : bots.some((bot) => bot.id === chosen) ? { botId: chosen } : { provider: chosen as AgentProvider }
+  const menu = options.length > 1 || (!session && options.length > 0) ? (
+    <SelectMenu
+      ariaLabel={t('work.session.who')}
+      placeholder={t('work.session.choose')}
+      className="max-w-60"
+      value={chosen ?? ''}
+      options={options}
+      onChange={setChoice}
+    />
+  ) : null
+  const blocker = providers.length === 0 ? 'work.session.noProvider' : session ? null : 'work.session.botUnavailable'
+  return { session, blocker, menu }
+}
+
 interface SessionLauncherProps {
   context: WorkViewContext
+  work: Pick<Work, 'bots'>
+  stage: WorkBotStage
+  /** Where the session runs; the design runs in the first one of the work. */
+  workspaceId: string
   input: Pick<WorkSessionOpenInput, 'workId' | 'taskId'>
   label: string
   allowWorktree?: boolean
   primary?: boolean
 }
 
-/** Agent to open: the one chosen here, else the default of Settings, else the first enabled. */
-export function useProviderChoice(context: WorkViewContext): {
-  provider: AgentProvider | undefined
-  /** Null when there is nothing to choose. */
-  menu: React.ReactElement | null
-} {
-  const { t } = useTranslation()
-  const [choice, setChoice] = useState<AgentProvider | null>(null)
-  const { providers, defaults } = context
-  const provider = [choice, defaults.defaultProvider].find((item) => item && providers.includes(item)) ?? providers[0]
-  const menu = providers.length > 1 ? (
-    <SelectMenu
-      ariaLabel={t('work.session.provider')}
-      value={provider}
-      options={providers.map((item) => ({ value: item, label: t(item === 'claude' ? 'agentsView.claude' : 'agentsView.codex') }))}
-      onChange={setChoice}
-    />
-  ) : null
-  return { provider, menu }
-}
-
 /** Opens a new agent session and goes to it. */
-export function SessionLauncher({ context, input, label, allowWorktree, primary }: SessionLauncherProps): React.ReactElement {
+export function SessionLauncher({ context, work, stage, workspaceId, input, label, allowWorktree, primary }: SessionLauncherProps): React.ReactElement {
   const { t } = useTranslation()
   const id = useId()
   const [worktree, setWorktree] = useState(context.defaults.worktree)
   const [opening, setOpening] = useState(false)
-  const { providers } = context
-  const { provider, menu } = useProviderChoice(context)
+  const { session, blocker, menu } = useSessionChoice(context, work, stage, workspaceId)
 
   const open = async () => {
     setOpening(true)
     await context.run(async () => {
       const result = await context.api.openSession({
         ...input,
-        provider,
+        ...session,
         ...(allowWorktree && worktree ? { worktree: true } : {}),
       })
       context.onOpenSession(result.workspaceId, result.tileId)
@@ -246,12 +289,12 @@ export function SessionLauncher({ context, input, label, allowWorktree, primary 
       <button
         type="button"
         className={primary ? workButtonClass.primary : workButtonClass.secondary}
-        disabled={opening || providers.length === 0}
+        disabled={opening || !session}
         onClick={() => { void open() }}
       >
         {label}
       </button>
-      {providers.length === 0 && <span className="text-sm text-text-secondary">{t('work.session.noProvider')}</span>}
+      {blocker && <span className="text-sm text-text-secondary">{t(blocker)}</span>}
     </div>
   )
 }

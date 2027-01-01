@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { BOT_NAME_MAX_LENGTH, isValidBotId } from '@shared/bots'
 import { isEnvironmentId } from '@shared/environments'
 import { AGENT_PROVIDERS } from '@shared/types'
 import {
@@ -10,15 +11,18 @@ import {
   WORK_LIMITS,
   workStageOf,
   type Work,
+  type WorkAuthor,
   type WorkDecision,
   type WorkDecisionInput,
   type WorkDecisionLink,
   type WorkDesign,
   type WorkInclude,
   type WorkNotDone,
+  type WorkReport,
   type WorkSession,
   type WorkStage,
   type WorkTask,
+  type WorkTaskRound,
 } from '@shared/work'
 import { earlierEntries } from '@shared/workEarlier'
 import {
@@ -28,7 +32,15 @@ import {
   storeWorkImages,
   type WorkImageFolders,
 } from './workImages'
-import { SHORT_ID_LENGTH, TRIAL_OUTCOMES, trialLine, WorkError, type WorkStore } from './workStoreContract'
+import {
+  findingLines,
+  REPORT_OUTCOMES,
+  SHORT_ID_LENGTH,
+  TRIAL_OUTCOMES,
+  trialLine,
+  WorkError,
+  type WorkStore,
+} from './workStoreContract'
 import {
   areaList,
   criteriaList,
@@ -38,6 +50,7 @@ import {
   evidenceList,
   isActive,
   keyBase,
+  list,
   missingWorkspaceList,
   optionalText,
   record,
@@ -46,6 +59,7 @@ import {
   requireNotDiscarded,
   requirePhase,
   requireSessionStage,
+  stageBots,
   textList,
   workspaceList,
 } from './workStoreInput'
@@ -118,17 +132,39 @@ export function createWorkStore(
     const round = [...task.rounds].reverse().find((candidate) => !candidate.passed)
     if (!round) return
     const trials = round.trials ?? []
+    const findings = findingLines(round.report)
     const parts = [
       `Yira: ${task.id} did not pass the ${round.stage}.`,
       ...(round.note ? [round.note] : []),
       ...(trials.length > 0
         ? [`Results by environment:\n${trials.map((trial) => `- ${trialLine(trial)}`).join('\n')}`]
         : []),
+      ...(findings.length > 0 ? [`From the report:\n${findings.map((line) => `- ${line}`).join('\n')}`] : []),
       trials.length > 0
         ? 'Make one fix that works for all these environments and submit the task again with task_submit.'
         : 'Fix it and submit the task again with task_submit.',
     ]
     queueMessage(task.workId, read.lastTaskSession(task.id, 'implement'), parts.join('\n\n'))
+  }
+
+  /** Records the round of a test or a review and moves the task on, or back to implement. */
+  function closeRound(work: Work, task: WorkTask, round: WorkTaskRound, author: WorkAuthor): WorkTask {
+    task.rounds.push(round)
+    delete task.trials
+    delete task.report
+    if (round.passed) {
+      task.stage = nextTaskStage(round.stage, work.flow)
+      task.failedRounds = 0
+    } else {
+      task.stage = 'implement'
+      task.failedRounds += 1
+      task.evidence = []
+      delete task.howToTry
+      // A stopped task hears about it only when the user resumes it.
+      if (!isTaskStopped(task)) queueFailure(task)
+    }
+    addEvent(work.id, round.passed ? 'task-passed' : 'task-failed', author, `${task.id} ${round.stage}`, task.id)
+    return saveTask(task)
   }
 
   /** Work and task behind an agent session, checked against the current state. */
@@ -337,6 +373,7 @@ export function createWorkStore(
       const criteria = textList(input.criteria, 'criteria')
       const workspaceIds = workspaceList(input.workspaceIds)
       const environmentIds = input.environmentIds === undefined ? [] : environmentList(input.environmentIds)
+      const bots = input.bots === undefined ? {} : stageBots(input.bots)
       if (input.flow !== 'full' && input.flow !== 'short') throw new WorkError("flow must be 'full' or 'short'.")
 
       const base = keyBase(title)
@@ -350,10 +387,10 @@ export function createWorkStore(
       const at = timestamp()
       const design: WorkDesign = { status: 'pending', summary: '', contract: '', tasks: [], missingWorkspaces: [] }
       run(
-        `INSERT INTO works (id, work_key, title, objective, images, criteria, environments, flow, phase, design,
-         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'define', ?, ?, ?)`,
+        `INSERT INTO works (id, work_key, title, objective, images, criteria, environments, bots, flow, phase, design,
+         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'define', ?, ?, ?)`,
         id, key, title, objective, JSON.stringify(images), JSON.stringify(criteria), JSON.stringify(environmentIds),
-        input.flow, JSON.stringify(design), at, at,
+        JSON.stringify(bots), input.flow, JSON.stringify(design), at, at,
       )
       saveWorkspaces(id, workspaceIds)
       addEvent(id, 'work-created', 'user', `${key} ${title}`)
@@ -386,6 +423,7 @@ export function createWorkStore(
         work.workspaceIds = workspaceIds
       }
       if (patch.environmentIds !== undefined) work.environmentIds = environmentList(patch.environmentIds)
+      if (patch.bots !== undefined) work.bots = stageBots(patch.bots)
       if (patch.pending !== undefined) {
         if (work.phase !== 'define') {
           throw new WorkError('Pending items can only be replaced while defining the work. Use includePending to add more.')
@@ -535,21 +573,15 @@ export function createWorkStore(
       // A failed trial already says why the task goes back.
       const explained = result.passed || trials?.some((trial) => trial.outcome === 'failed')
       const note = explained ? optionalText(result.note, 'note') : requiredText(result.note, 'note')
-      task.rounds.push({ stage, passed: result.passed, note, at: timestamp(), ...(trials ? { trials } : {}) })
-      delete task.trials
-      if (result.passed) {
-        task.stage = nextTaskStage(stage, work.flow)
-        task.failedRounds = 0
-      } else {
-        task.stage = 'implement'
-        task.failedRounds += 1
-        task.evidence = []
-        delete task.howToTry
-        // A stopped task hears about it only when the user resumes it.
-        if (!isTaskStopped(task)) queueFailure(task)
-      }
-      addEvent(work.id, result.passed ? 'task-passed' : 'task-failed', 'user', `${task.id} ${stage}`, task.id)
-      return saveTask(task)
+      const { report } = task
+      return closeRound(work, task, {
+        stage,
+        passed: result.passed,
+        note,
+        at: timestamp(),
+        ...(trials ? { trials } : {}),
+        ...(report ? { report } : {}),
+      }, 'user')
     }),
 
     resumeTask: (taskId) => mutate(() => {
@@ -726,13 +758,16 @@ export function createWorkStore(
         if (!isEnvironmentId(environmentId)) throw new WorkError(`Invalid environment id: ${environmentId}`)
       }
       const worktreeRoot = optionalText(input.worktreeRoot, 'worktreeRoot')
+      const { botId } = input
+      if (botId !== undefined && !isValidBotId(botId)) throw new WorkError(`Invalid bot id: ${botId}`)
+      const botName = optionalText(input.botName, 'botName', BOT_NAME_MAX_LENGTH)
 
       run('DELETE FROM sessions WHERE workspace_id = ? AND tile_id = ?', workspaceId, tileId)
       run(
-        `INSERT INTO sessions (workspace_id, tile_id, provider, work_id, task_id, stage, environment_id, worktree_root,
-         opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        workspaceId, tileId, input.provider, work.id, taskId ?? null, stage, environmentId ?? null,
-        worktreeRoot || null, timestamp(),
+        `INSERT INTO sessions (workspace_id, tile_id, provider, bot_id, bot_name, work_id, task_id, stage, environment_id,
+         worktree_root, opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        workspaceId, tileId, input.provider, botId ?? null, botName || null, work.id, taskId ?? null, stage,
+        environmentId ?? null, worktreeRoot || null, timestamp(),
       )
       moveMessages({ workspaceId, tileId, taskId, stage, environmentId }, work.id)
       addEvent(work.id, 'session-opened', 'user', stage, taskId)
@@ -878,6 +913,55 @@ export function createWorkStore(
       return saveTask(task)
     }),
 
+    submitReport: (session, input) => mutate(() => {
+      const { work, task } = sessionContext(session)
+      const { stage } = session
+      if (!task || (stage !== 'review' && (stage !== 'test' || session.environmentId !== undefined))) {
+        throw new WorkError('Only a review, or a test without an environment, can send a report.')
+      }
+      if (task.stage !== stage) throw new WorkError(`The task ${task.id} is in ${task.stage}, not in ${stage}.`)
+      if (task.rounds.some((round) => round.at > session.openedAt)) {
+        const checked = stage === 'test' ? 'tested' : 'reviewed'
+        throw new WorkError(`This session ${checked} an earlier version of ${task.id}. Ask the user to open a new ${stage}.`)
+      }
+      const summary = requiredText(input.summary, 'summary')
+      const results = list(input.results, 'results', WORK_LIMITS.reportResults).map((item) => {
+        const fields = record(item, 'Each result')
+        const outcome = REPORT_OUTCOMES.find((candidate) => candidate === fields.outcome)
+        if (!outcome) throw new WorkError(`outcome must be one of: ${REPORT_OUTCOMES.join(', ')}.`)
+        return { outcome, subject: requiredText(fields.subject, 'subject'), detail: requiredText(fields.detail, 'detail') }
+      })
+      if (results.length === 0) throw new WorkError('Add at least one result.')
+      if (stage === 'test') {
+        const covered = new Set(
+          results.filter(({ outcome }) => outcome !== 'note').map(({ subject }) => subject.toLowerCase()),
+        )
+        const missing = task.criteria.filter((criterion) => !covered.has(criterion.trim().toLowerCase()))
+        if (missing.length > 0) {
+          throw new WorkError(`Add a result for these criteria, quoting each one in subject: ${missing.join(' | ')}`)
+        }
+      }
+
+      const at = timestamp()
+      const report: WorkReport = {
+        summary,
+        results,
+        provider: session.provider,
+        ...(session.botId === undefined ? {} : { botId: session.botId }),
+        ...(session.botName === undefined ? {} : { botName: session.botName }),
+        at,
+      }
+      if (results.every(({ outcome }) => outcome !== 'failed')) {
+        task.report = report
+        addEvent(work.id, 'task-reported', 'agent', `${task.id} ${stage}`, task.id)
+        return saveTask(task)
+      }
+      const trials = stage === 'test' ? task.trials : undefined
+      return closeRound(work, task, {
+        stage, passed: false, note: summary, at, report, ...(trials ? { trials } : {}),
+      }, 'agent')
+    }),
+
     submitTask: (session, input) => mutate(() => {
       const { work, task } = sessionContext(session)
       if (session.stage !== 'implement' || !task) {
@@ -917,6 +1001,7 @@ export function createWorkStore(
       task.evidence = evidence
       task.howToTry = optionalText(input.howToTry, 'howToTry') || undefined
       delete task.trials
+      delete task.report
       task.stage = nextTaskStage(task.stage, work.flow)
       addEvent(work.id, 'task-submitted', 'agent', task.id, task.id)
       return saveTask(task)

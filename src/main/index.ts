@@ -152,6 +152,7 @@ function registerWork(): void {
         getWorkspaces: getWorkspaceSummaries,
         getLanguage: getMainLanguage,
         getEnvironments,
+        getBot: getBotById,
       }),
       deliverMessage: (messageId) => delivery.forceDeliver(messageId),
     })

@@ -1,10 +1,12 @@
 import { stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 
+import type { BotDefinition } from '@shared/bots'
 import { composeProjectName, environmentsForWorkspaces, type Environment } from '@shared/environments'
 import type { SupportedLanguage } from '@shared/language'
 import type { AgentActiveSession, AgentSessionCreateResult } from '@shared/types'
 import {
+  isCheckOver,
   isTaskFinished,
   type Work,
   type WorkSessionOpenInput,
@@ -28,6 +30,7 @@ export interface WorkSessionOpenerDependencies {
   getWorkspaces: () => Promise<WorkSessionWorkspace[]>
   getLanguage: () => SupportedLanguage
   getEnvironments: () => readonly Environment[]
+  getBot: (id: string) => Promise<BotDefinition | null>
   directoryExists?: (path: string) => Promise<boolean>
 }
 
@@ -135,12 +138,18 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
     const checked = task && (stage === 'test' || stage === 'review') ? await implementationRoot(work, task) : undefined
     const environmentIds = stage === 'design' || stage === 'implement' ? work.environmentIds ?? [] : []
 
+    const { botId } = input
+    // The launcher checks the bot; this is for the name the session keeps.
+    const bot = botId === undefined ? undefined : await deps.getBot(botId)
+    if (bot === null) throw new WorkError('This bot no longer exists')
+
     const launcher = deps.getLauncher()
     if (!launcher) throw new WorkError('Yira is still starting; try again')
     return launcher({
       workspaceId,
       prompt: sessionPrompt(deps.getLanguage(), work, task, environment),
-      ...(input.provider ? { provider: input.provider } : {}),
+      // A bot says the provider.
+      ...(bot ? { botId: bot.id } : input.provider ? { provider: input.provider } : {}),
       ...(input.worktree === true && stage === 'implement' ? { worktree: true } : {}),
       ...(checked && !environment ? { existingWorktreePath: checked } : {}),
     }, {
@@ -149,6 +158,7 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
           tileId: target.tileId,
           workspaceId: target.workspaceId,
           provider: target.provider,
+          ...(bot ? { botId: bot.id, botName: bot.name } : {}),
           workId: work.id,
           ...(task ? { taskId: task.id } : {}),
           stage,
@@ -158,7 +168,8 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
       },
       onLaunchFailed: (target) => deps.store.removeSession(target.workspaceId, target.tileId),
       ...(addDirectories.length > 0 ? { addDirectories } : {}),
-      ...(stage === 'implement' ? {} : { readOnly: environment ? 'edit-tools' : true }),
+      // A test builds and runs things, which a read-only sandbox does not allow.
+      ...(stage === 'implement' ? {} : { readOnly: stage === 'test' ? 'edit-tools' : true }),
       ...(checked && !environment ? { optionalWorktree: true } : {}),
       ...(environmentIds.length > 0 ? { environments: { ids: environmentIds } } : {}),
       // Each trial runs on its own: its copy of the code, its database and its variables file.
@@ -202,9 +213,6 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
       if (!environment) throw new WorkError('This environment is not available in the workspace of this task')
     }
 
-    // A trial is over once it reported, or when a later round made its copy of the code old.
-    const since = task?.rounds.at(-1)?.at ?? ''
-    const reportedAt = task?.trials?.find((trial) => trial.environmentId === environmentId)?.at
     const key = JSON.stringify([work.id, task?.id, stage, environmentId])
     const active = deps.getActiveSessions()
     const running = snapshot.sessions.some((session) => (
@@ -212,8 +220,7 @@ export function createWorkSessionOpener(deps: WorkSessionOpenerDependencies): Wo
       && session.taskId === task?.id
       && session.stage === stage
       && session.environmentId === environmentId
-      && (environmentId === undefined
-        || (session.openedAt >= since && !(reportedAt !== undefined && reportedAt >= session.openedAt)))
+      && !(task && isCheckOver(task, session))
       && active.some((candidate) => (
         candidate.workspaceId === session.workspaceId
         && candidate.tileId === session.tileId

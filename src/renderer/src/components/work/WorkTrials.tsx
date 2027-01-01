@@ -5,7 +5,7 @@ import type { AgentSessionCreateResult } from '@shared/types'
 import type { Work, WorkTask, WorkTaskData, WorkTrial } from '@shared/work'
 import { errorText, liveWorkSessions, type LiveWorkSession } from '@/utils/workView'
 import { environmentName } from './WorkEnvironments'
-import { useProviderChoice, workButtonClass, type WorkViewContext } from './shared'
+import { useSessionChoice, workButtonClass, type WorkViewContext } from './shared'
 
 export interface TrialRow {
   id: string
@@ -90,16 +90,15 @@ export function WorkTrials({ context, work, task, rows, hasPlainSession }: {
   hasPlainSession: boolean
 }): React.ReactElement {
   const { t } = useTranslation()
-  const { provider, menu } = useProviderChoice(context)
+  const { session, blocker: nobody, menu } = useSessionChoice(context, work, 'test', task.workspaceId)
   const [marks, setMarks] = useState<readonly string[] | null>(null)
   const [opening, setOpening] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const marked = marks ?? suggestedIds(rows, work)
   const chosen = rows.filter((row) => row.offered && !row.running && marked.includes(row.id)).map((row) => row.id)
-  const noProvider = context.providers.length === 0
-  const blocker = noProvider ? 'work.session.noProvider' : chosen.length === 0 ? 'work.trials.chooseSome' : null
+  const blocker = nobody ?? (chosen.length === 0 ? 'work.trials.chooseSome' : null)
   const blockerId = `work-trials-blocker-${task.id}`
-  const input = { workId: work.id, taskId: task.id, provider }
+  const input = { workId: work.id, taskId: task.id, ...session }
 
   const openMarked = async () => {
     setOpening(true)
@@ -199,7 +198,7 @@ export function WorkTrials({ context, work, task, rows, hasPlainSession }: {
             <button
               type="button"
               className={workButtonClass.secondary}
-              disabled={opening || noProvider}
+              disabled={opening || !session}
               onClick={() => { void openPlain() }}
             >
               {t('work.trials.plain')}

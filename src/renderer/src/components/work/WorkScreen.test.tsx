@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import React from 'react'
+import type { BotDefinition } from '@shared/bots'
 import type { Environment } from '@shared/environments'
-import { EMPTY_WORK_SNAPSHOT, WORK_LIMITS, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
+import { EMPTY_WORK_SNAPSHOT, WORK_LIMITS, type Work, type WorkReport, type WorkSnapshot, type WorkTask } from '@shared/work'
 import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { WorkApi } from '@shared/workApi'
 import { initializeI18n } from '../../i18n'
@@ -30,6 +31,7 @@ await initializeI18n('en')
 const ReactDOM = await import('react-dom/client')
 const { AppDialogHost } = await import('../AppDialogHost')
 const { WorkScreen } = await import('./WorkScreen')
+const { WorkSettings } = await import('../settings/WorkSettings')
 const { useSettingsStore } = await import('../../store/settingsStore')
 
 const workspaces = [{ id: 'legacy', name: 'legacy' }, { id: 'web', name: 'web' }]
@@ -857,7 +859,7 @@ test('changing a pending decision of a work in progress says that work gets it',
 
 test('starts from the defaults chosen in Settings', async () => {
   const { api, calls } = fakeApi(snapshot)
-  const defaults = { defaultFlow: 'short', defaultProvider: 'codex', worktree: true } as const
+  const defaults = { defaultFlow: 'short', defaultProvider: 'codex', bots: {}, worktree: true } as const
   const view = await mount(api, { providers: ['claude', 'codex'], defaults, initialWorkId: 'w' })
   await clickButton('Open agent')
   assert.deepEqual(calls.at(-1), ['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'codex', worktree: true }])
@@ -1443,4 +1445,214 @@ test('shows the images of the objective while reviewing the design', async () =>
   const view = await mount(api, { initialWorkId: 'w' })
   assert.deepEqual(images().map((image) => image.getAttribute('alt')), ['Attached image 2'])
   await view.unmount()
+})
+
+const bot = (id: string, name: string, patch: Partial<BotDefinition> = {}): BotDefinition => ({
+  id: `bot-${id}`, name, icon: 'wrench', color: 'sky', provider: 'claude', model: '', description: '', role: '',
+  workspaces: { mode: 'all' }, tools: [], callable: false, createdAt: '', updatedAt: '', ...patch,
+})
+const builder = bot('builder', 'Builder')
+const tester = bot('tester', 'Tester')
+
+const withBots = (bots: Work['bots'], tasks: WorkTask[] = [task]): WorkSnapshot => ({
+  ...snapshot, questions: [], works: [{ ...work, bots }], tasks,
+})
+
+test('opens a task with the bot of its stage, or with the one chosen instead', async () => {
+  const { api, calls } = fakeApi(withBots({ implement: { botId: 'bot-builder' } }))
+  const view = await mount(api, { initialWorkId: 'w', bots: [builder, tester] })
+  await clickButton('Open agent')
+  assert.deepEqual(calls.at(-1), ['openSession', { workId: 'w', taskId: 'CLI-1', botId: 'bot-builder' }])
+
+  await fire('aria-label', 'Who does it: Builder', 'click')
+  await clickOption('Claude')
+  await clickButton('Open agent')
+  assert.deepEqual(calls.at(-1), ['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'claude' }])
+  await view.unmount()
+})
+
+test('uses the choice for the workspace of the task over the bot of the stage', async () => {
+  const java = fakeApi(withBots({ implement: { botId: 'bot-builder', workspaces: { legacy: 'bot-tester' } } }))
+  const view = await mount(java.api, { initialWorkId: 'w', bots: [builder, tester] })
+  await clickButton('Open agent')
+  assert.equal((java.calls.at(-1)?.[1] as { botId: string }).botId, 'bot-tester')
+  await view.unmount()
+
+  const plain = fakeApi(withBots({ implement: { botId: 'bot-builder', workspaces: { legacy: null } } }))
+  const regular = await mount(plain.api, { initialWorkId: 'w', bots: [builder, tester] })
+  await clickButton('Open agent')
+  assert.deepEqual(plain.calls.at(-1), ['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'claude' }])
+  await regular.unmount()
+})
+
+test('does not open a session while the bot of the stage is not available', async () => {
+  const elsewhere = { ...builder, workspaces: { mode: 'selected' as const, workspaceIds: ['web'] } }
+  for (const bots of [[], [elsewhere]]) {
+    const { api, calls } = fakeApi(withBots({ implement: { botId: 'bot-builder' } }))
+    const view = await mount(api, { initialWorkId: 'w', bots })
+    assert.match(view.text(), /The bot of this stage is not available\. Choose who does it\./)
+    assert.ok(view.buttons('Open agent')[0].hasAttribute('disabled'))
+
+    await fire('aria-label', 'Who does it: Choose who does it', 'click')
+    await clickOption('Claude')
+    assert.doesNotMatch(view.text(), /not available/)
+    await clickButton('Open agent')
+    assert.deepEqual(calls, [['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'claude' }]])
+    await view.unmount()
+  }
+})
+
+test('starts a new work with the bots of Settings, marks what changes and sends them', async () => {
+  const { api, calls } = fakeApi(snapshot)
+  const defaults = { ...DEFAULT_USER_SETTINGS.work, bots: { implement: { botId: 'bot-builder' } } }
+  const view = await mount(api, { bots: [builder, tester], defaults })
+  await fillNewWork('Sign up')
+  // With one workspace there is nothing to tell apart.
+  assert.equal(view.buttons('Another bot in a workspace').length, 0)
+  await clickOption('web')
+  await clickButton('Choose workspaces')
+  assert.doesNotMatch(view.text(), /Changed for this work\./)
+
+  await fire('aria-label', 'Implement: Builder', 'click')
+  await clickOption('No bot')
+  assert.match(view.text(), /Changed for this work\./)
+  await clickButton('Use the one from Settings')
+  assert.doesNotMatch(view.text(), /Changed for this work\./)
+
+  await fire('aria-label', 'Test: Another bot in a workspace', 'click')
+  await clickOption('legacy')
+  assert.match(view.text(), /Changed for this work\./)
+  await fire('aria-label', 'Test in legacy: No bot', 'click')
+  await clickOption('TesterClaude')
+  await clickButton('Save')
+  assert.deepEqual(sent(calls, 'createWork').bots, {
+    implement: { botId: 'bot-builder' },
+    test: { workspaces: { legacy: 'bot-tester' } },
+  })
+  await view.unmount()
+})
+
+test('changes the bots of a work from its column', async () => {
+  const { api, calls } = fakeApi(withBots({ implement: { botId: 'bot-builder' } }))
+  const view = await mount(api, { initialWorkId: 'w', bots: [builder, tester] })
+  assert.match(view.text(), /Who does each stageChangeImplementBuilderTestNo bot/)
+
+  await clickButton('Change')
+  await fire('aria-label', 'Test: No bot', 'click')
+  await clickOption('TesterClaude')
+  assert.deepEqual(calls, [['updateWork', 'w', {
+    bots: { implement: { botId: 'bot-builder' }, test: { botId: 'bot-tester' } },
+  }]])
+  await clickButton('Close')
+  assert.match(view.text(), /ImplementBuilder/)
+  await view.unmount()
+
+  const none = await mount(fakeApi(snapshot).api, { initialWorkId: 'w' })
+  assert.doesNotMatch(none.text(), /Who does each stage/)
+  await none.unmount()
+})
+
+const report = (results: WorkReport['results']): WorkReport => ({
+  summary: 'Tried 4 invoices.', results, provider: 'claude', botId: 'bot-tester', botName: 'Old tester',
+  at: '2027-01-01T11:00:00.000Z',
+})
+
+test('shows what a check reported and whether it waits for the user', async () => {
+  const passed = report([
+    { outcome: 'passed', subject: 'Both discounts', detail: 'Line 88' },
+    { outcome: 'note', subject: 'Rounding twice', detail: 'Already like that' },
+  ])
+  const clean = await mount(fakeApi(withBots(undefined, [{ ...task, stage: 'test', report: passed }])).api, {
+    initialWorkId: 'w', bots: [tester],
+  })
+  assert.match(clean.text(), /TesterClaudeTried 4 invoices\.PassesBoth discountsLine 88NoteRounding twice/)
+  assert.match(clean.text(), /Nothing blocking\. It waits for you\./)
+  await clean.unmount()
+
+  const untried = report([{ outcome: 'not-tried', subject: 'Printing', detail: 'No printer' }])
+  const unsure = await mount(fakeApi(withBots(undefined, [{ ...task, stage: 'test', report: untried }])).api, {
+    initialWorkId: 'w',
+  })
+  // The bot was deleted: the name it had then is shown.
+  assert.match(unsure.text(), /Old testerClaude/)
+  assert.match(unsure.text(), /Something could not be tested\. It waits for you\./)
+  await unsure.unmount()
+})
+
+test('shows the failed report of the last round to a task that went back', async () => {
+  const failed = report([{ outcome: 'failed', subject: 'No discounts', detail: 'Shows an empty line' }])
+  const rounds = [{ stage: 'test' as const, passed: false, note: '', at: failed.at, report: failed }]
+  const back = await mount(fakeApi(withBots(undefined, [{ ...task, rounds, failedRounds: 1 }])).api, {
+    initialWorkId: 'w', bots: [tester],
+  })
+  assert.match(back.text(), /It went back to implement on its own\./)
+  assert.match(back.text(), /FailsNo discountsShows an empty line/)
+  // Also listed with the checks of the task.
+  assert.match(back.text(), /No discounts: Fails\. Shows an empty line/)
+  await back.unmount()
+
+  const stopped = await mount(fakeApi(withBots(undefined, [{ ...task, rounds, failedRounds: 2 }])).api, {
+    initialWorkId: 'w',
+  })
+  assert.match(stopped.text(), /It stopped here and waits for your decision\./)
+  await stopped.unmount()
+})
+
+test('offers a new session once the one of a check has reported', async () => {
+  const opened = {
+    tileId: 't', workspaceId: 'legacy', provider: 'claude' as const, workId: 'w', taskId: 'CLI-1',
+    stage: 'test' as const, openedAt: '2027-01-01T10:00:00.000Z',
+  }
+  const running = { ...withBots(undefined, [{ ...task, stage: 'test' }]), sessions: [opened] }
+  const view = await mount(fakeApi(running).api, { initialWorkId: 'w', sessions: [liveSession('t')] })
+  assert.equal(view.buttons('Open agent').length, 0)
+  await view.unmount()
+
+  const over = { ...running, tasks: [{ ...task, stage: 'test' as const, report: report([]) }] }
+  const next = await mount(fakeApi(over).api, { initialWorkId: 'w', sessions: [liveSession('t')] })
+  assert.equal(next.buttons('Open agent').length, 1)
+  assert.equal(next.buttons('Go to session').length, 1)
+  await next.unmount()
+})
+
+async function mountSettings(t: TestContext, bots: BotDefinition[], patches: unknown[]) {
+  Object.assign(globalThis, {
+    electron: {
+      bots: { list: async () => bots, onChanged: () => () => undefined },
+      workspace: { list: async () => workspaces },
+    },
+  })
+  const container = document.createElement('div') as HTMLElement
+  document.body.appendChild(container as never)
+  const root = ReactDOM.createRoot(container)
+  root.render(
+    <WorkSettings
+      value={{ ...DEFAULT_USER_SETTINGS.work, enabled: true }}
+      enabledProviders={['claude']}
+      onChange={(patch) => patches.push(patch)}
+    />,
+  )
+  t.after(async () => {
+    root.unmount()
+    container.parentNode?.removeChild(container)
+    Reflect.deleteProperty(globalThis, 'electron')
+    await flushReact()
+  })
+  await flushReact()
+  return () => container.textContent ?? ''
+}
+
+test('chooses the bot of each stage in Settings', async (t) => {
+  const patches: unknown[] = []
+  const text = await mountSettings(t, [tester], patches)
+  assert.match(text(), /Who does each stage/)
+  await fire('aria-label', 'Test: No bot', 'click')
+  await clickOption('TesterClaude')
+  assert.deepEqual(patches, [{ bots: { test: { botId: 'bot-tester' } } }])
+})
+
+test('says in Settings where bots are created when there is none', async (t) => {
+  const text = await mountSettings(t, [], [])
+  assert.match(text(), /Bots are created in Settings > Bots\./)
+  assert.doesNotMatch(text(), /Without a bot/)
 })

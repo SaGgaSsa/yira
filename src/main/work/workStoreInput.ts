@@ -15,6 +15,7 @@ import {
   type WorkTask,
   type WorkTaskData,
 } from '@shared/work'
+import { normalizeWorkStageBots, type WorkStageBots } from '@shared/workBots'
 import { WorkError } from './workStoreContract'
 
 // Input validation. Agents read these messages, so they say what to fix.
@@ -83,6 +84,14 @@ export function environmentList(value: unknown): string[] {
     throw new WorkError(`environmentIds must list at most ${ENVIRONMENT_LIMITS.perSession} different environment ids.`)
   }
   return ids
+}
+
+export function stageBots(value: unknown): WorkStageBots {
+  const bots = normalizeWorkStageBots(value)
+  if (!bots) {
+    throw new WorkError('bots must give each stage a valid bot id, and each of its workspaces a bot id or null.')
+  }
+  return bots
 }
 
 export function criteriaList(value: unknown): string[] {

@@ -3,6 +3,7 @@ import { normalizeEnvironments } from './environments'
 import type { ConfigurableTileCreationType, UserSettings } from './types'
 import { DEFAULT_USER_SETTINGS } from './types'
 import { normalizeTerminalThemeId } from './terminalThemes'
+import { normalizeWorkStageBots } from './workBots'
 
 export const MIN_FONT_SIZE_PX = 10
 export const MAX_FONT_SIZE_PX = 36
@@ -90,6 +91,7 @@ export function normalizeUserSettings(raw: RawUserSettings = {}): UserSettings {
       enabled: work?.enabled === true,
       defaultFlow: work?.defaultFlow === 'short' ? 'short' : 'full',
       defaultProvider: work?.defaultProvider === 'claude' || work?.defaultProvider === 'codex' ? work.defaultProvider : null,
+      bots: normalizeWorkStageBots(work?.bots) ?? {},
       worktree: work?.worktree === true,
     },
     dbx: { enabled: raw.dbx?.enabled === true },
