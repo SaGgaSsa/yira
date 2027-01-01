@@ -5,7 +5,6 @@ import type {
   WorkDecision,
   WorkDecisionInput,
   WorkEvent,
-  WorkNotDone,
   WorkQuestion,
   WorkSessionOpenInput,
   WorkSnapshot,
@@ -35,9 +34,14 @@ export interface WorkActions {
   recordUserDecision(workId: string, input: WorkDecisionInput): Promise<WorkDecision>
   acceptDecision(decisionId: string): Promise<WorkDecision>
   replaceDecision(decisionId: string, input: WorkDecisionInput): Promise<WorkDecision>
-  dismissNotDone(notDoneId: string): Promise<WorkNotDone>
-  restoreNotDone(notDoneId: string): Promise<WorkNotDone>
-  closeWork(workId: string): Promise<Work>
+  /** Adds pending entries to a work in progress. */
+  includePending(workId: string, entryIds: string[]): Promise<Work>
+  /** Takes an entry out of its work; it is pending again. */
+  releasePending(entryId: string): Promise<void>
+  dismissPending(entryId: string): Promise<void>
+  restorePending(entryId: string): Promise<void>
+  /** `donePending`: included entries that were done. The rest are pending again. */
+  closeWork(workId: string, donePending?: string[]): Promise<Work>
   discardWork(workId: string, reason: string): Promise<Work>
   openSession(input: WorkSessionOpenInput): Promise<AgentSessionCreateResult>
   /** Sends a pending message even when the terminal has unsent text. */
@@ -49,7 +53,8 @@ export type WorkActionName = keyof WorkActions
 export const WORK_ACTION_NAMES = [
   'snapshot', 'events', 'createWork', 'updateWork', 'startWork', 'resolveMissingWorkspace', 'approveDesign',
   'requestDesignChanges', 'createTask', 'recordTaskResult', 'resumeTask', 'discardTask', 'answerQuestion',
-  'recordUserDecision', 'acceptDecision', 'replaceDecision', 'dismissNotDone', 'restoreNotDone', 'closeWork',
+  'recordUserDecision', 'acceptDecision', 'replaceDecision', 'includePending', 'releasePending',
+  'dismissPending', 'restorePending', 'closeWork',
   'discardWork', 'openSession', 'deliverMessage',
 ] as const satisfies readonly WorkActionName[]
 

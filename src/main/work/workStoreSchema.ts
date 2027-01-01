@@ -128,6 +128,28 @@ export const WORK_MIGRATIONS: readonly string[] = [
   );
   `,
   'ALTER TABLE not_done ADD COLUMN dismissed_at TEXT;',
+  // The first update fills in the changes of the user that were made when no session could apply them any more;
+  // the second, what the user had discarded, which is resolved.
+  `
+  ALTER TABLE decisions ADD COLUMN pending_at TEXT;
+  ALTER TABLE decisions ADD COLUMN dismissed_at TEXT;
+  CREATE TABLE work_includes (
+    entry_id TEXT PRIMARY KEY,
+    work_id TEXT NOT NULL REFERENCES works (id),
+    reported_by TEXT REFERENCES tasks (id),
+    done_at TEXT
+  );
+  UPDATE decisions SET pending_at = created_at
+  WHERE author = 'user' AND state = 'accepted'
+    AND id IN (SELECT replaced_by FROM decisions WHERE replaced_by IS NOT NULL)
+    AND (
+      EXISTS (SELECT 1 FROM tasks t WHERE t.id = decisions.task_id
+        AND t.stage IN ('done', 'discarded') AND t.updated_at <= decisions.created_at)
+      OR EXISTS (SELECT 1 FROM works w WHERE w.id = decisions.work_id
+        AND w.phase IN ('done', 'discarded') AND w.updated_at <= decisions.created_at)
+    );
+  UPDATE not_done SET dismissed_at = created_at WHERE author = 'user' AND dismissed_at IS NULL;
+  `,
 ]
 
 function schemaVersion(database: DatabaseSync): number {

@@ -76,6 +76,7 @@ function snapshot(design: Partial<Work['design']> = {}): WorkSnapshot {
       { id: 'D4', workId: 'other', stage: 'design', what: 'Other work', why: 'w', ifWrong: '', author: 'user', state: 'accepted', createdAt: at },
     ],
     notDone: [{ id: 'N1', workId: 'work-1', stage: 'implement', what: 'Export', reason: 'Out of scope', resumeWhen: 'Asked', author: 'agent', createdAt: at }],
+    includes: [],
     sessions: [],
     messages: [],
   }
@@ -260,4 +261,62 @@ test('submits a design with workspaces given by name or id', async () => {
   await assert.rejects(submit('Twin'), /ws-twin-1, ws-twin-2/)
   await assert.rejects(submit('Nope'), /No workspace is named "Nope"/)
   assert.equal(calls.length, 1)
+})
+
+function withPending(): WorkSnapshot {
+  const data = snapshot()
+  data.decisions.push(
+    { id: 'D5', workId: 'other', stage: 'implement', what: 'Use uuid', why: 'Merging', ifWrong: '', author: 'user', state: 'accepted', createdAt: at, pendingAt: at },
+    { id: 'D6', workId: 'other', stage: 'implement', what: 'Use int', why: 'w', ifWrong: '', author: 'agent', state: 'replaced', replacedBy: 'D5', createdAt: at },
+  )
+  data.notDone.push({ id: 'N2', workId: 'other', stage: 'implement', what: 'Import', reason: 'Later', resumeWhen: 'v2', author: 'agent', createdAt: at })
+  data.includes = [{ entryId: 'D5', workId: 'work-1', reportedBy: 'CLI-1' }, { entryId: 'N2', workId: 'work-1' }]
+  return data
+}
+
+test('work_context lists what the work takes up, with what each stage has to do about it', () => {
+  const context = (stage: WorkStage, taskId?: string) => formatWorkContext(withPending(), session(stage, taskId), workspaces)
+  const implement = context('implement', 'CLI-2')
+
+  assert.ok(implement.includes([
+    '## Pending items this work takes up',
+    'If your task does any of these, pass its id in pending_done when you submit it.',
+    '- [D5] Changed decision: Use uuid Before: Use int Why: Merging Reported done by CLI-1.',
+    '- [N2] Left undone earlier: Import Reason: Later',
+    '',
+    '## Work criteria',
+  ].join('\n')))
+  assert.ok(implement.indexOf('## Objective') < implement.indexOf('## Pending items'))
+  // A change nobody applied is not what the code does today.
+  const chained = withPending()
+  chained.decisions.push({ ...chained.decisions.find(({ id }) => id === 'D5')!, id: 'D7', what: 'Use ulid' })
+  Object.assign(chained.decisions.find(({ id }) => id === 'D5')!, { state: 'replaced', replacedBy: 'D7' })
+  chained.includes[0]!.entryId = 'D7'
+  assert.match(formatWorkContext(chained, session('design'), workspaces), /Changed decision: Use ulid Before: Use int Why/)
+  assert.match(context('design'), /takes up\nCover each of these with a task and quote its id/)
+  assert.match(context('review', 'CLI-2'), /takes up\n- \[D5\]/)
+  assert.equal(formatWorkContext(snapshot(), session('design'), workspaces).includes('Pending items'), false)
+})
+
+test('work_context says what another work applies and what the user will not change', () => {
+  const data = snapshot()
+  data.includes = [{ entryId: 'D1', workId: 'other' }, { entryId: 'N1', workId: 'other' }]
+  data.decisions[2]!.dismissedAt = at
+  const text = formatWorkContext(data, session('implement', 'CLI-2'), workspaces)
+
+  assert.ok(text.includes('Agent choice Why: w If wrong: low Another work applies it: do not do it here.'))
+  assert.ok(text.includes('Resume when: Asked Another work applies it: do not do it here.'))
+  assert.ok(text.includes('Answer: 50 The user does not want the code changed for it.'))
+})
+
+test('task_submit passes the pending items the task did', async () => {
+  const { call, calls } = setup(session('implement', 'CLI-2'))
+  const input = { evidence: [{ criterion: 'c', evidence: 'e' }], decisions: 'none' }
+
+  await assert.rejects(call('task_submit', { ...input, pending_done: 'D5' }), /"pending_done" is required and must be a list/)
+  await assert.rejects(call('task_submit', { ...input, pending_done: [''] }), /"pending_done\[0\]"/)
+  await assert.rejects(call('task_submit', { ...input, pending_done: Array(51).fill('D5') }), /at most 50/)
+  assert.equal(calls.length, 0)
+  await call('task_submit', { ...input, pending_done: [' D5 '] })
+  assert.deepEqual(calls[0].args[1], { ...input, pendingDone: ['D5'] })
 })

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { AGENT_PROVIDERS } from '@shared/types'
 import {
+  decisionFollowUp,
   isTaskFinished,
   isTaskStopped,
   nextTaskStage,
@@ -8,7 +9,9 @@ import {
   WORK_LIMITS,
   workStageOf,
   type Work,
+  type WorkDecision,
   type WorkDesign,
+  type WorkInclude,
   type WorkNotDone,
   type WorkSession,
   type WorkStage,
@@ -100,13 +103,61 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
 
   const questionNumberOf = (questionId: string): number => Number(questionId.slice(1))
 
-  function setDismissed(notDoneId: string, dismissed: boolean): WorkNotDone {
-    const entry = read.requireNotDone(notDoneId)
-    if ((entry.dismissedAt !== undefined) === dismissed) return entry
-    run('UPDATE not_done SET dismissed_at = ? WHERE id = ?', dismissed ? timestamp() : null, entry.id)
-    const type = dismissed ? 'not-done-dismissed' : 'not-done-restored'
+  /** The decision or the left undone entry behind a pending id. */
+  function requireEntry(entryId: string): WorkDecision | WorkNotDone {
+    const entry = read.findDecision(entryId) ?? read.findNotDone(entryId)
+    if (!entry) throw new WorkError(`Unknown pending item: ${entryId}`)
+    return entry
+  }
+
+  function setDismissed(entryId: string, dismissed: boolean): void {
+    const entry = requireEntry(entryId)
+    const isDecision = 'state' in entry
+    if (isDecision && entry.pendingAt === undefined) throw new WorkError(`The decision “${entry.what}” is not pending.`)
+    if ((entry.dismissedAt !== undefined) === dismissed) return
+    const include = dismissed ? read.include(entry.id) : null
+    if (include) {
+      throw new WorkError(`“${entry.what}” is in the work “${read.requireWork(include.workId).title}”.`)
+    }
+    run(
+      `UPDATE ${isDecision ? 'decisions' : 'not_done'} SET dismissed_at = ? WHERE id = ?`,
+      dismissed ? timestamp() : null, entry.id,
+    )
+    const type = `${isDecision ? 'decision' : 'not-done'}-${dismissed ? 'dismissed' : 'restored'}`
     addEvent(entry.workId, type, 'user', entry.what, entry.taskId)
-    return read.requireNotDone(entry.id)
+  }
+
+  function includeEntry(work: Work, entryId: string): void {
+    const entry = requireEntry(entryId)
+    const decision = 'state' in entry ? entry : undefined
+    if (decision?.state === 'replaced') throw new WorkError(`The decision “${decision.what}” was already replaced.`)
+    if (decision?.state === 'to-review') {
+      throw new WorkError(`The decision “${decision.what}” is still to review. Agree with it or change it first.`)
+    }
+    const include = read.include(entry.id)
+    if (include && include.workId !== work.id) {
+      throw new WorkError(`“${entry.what}” is already in the work “${read.requireWork(include.workId).title}”.`)
+    }
+    if (include) return
+    if (entry.dismissedAt !== undefined) throw new WorkError(`“${entry.what}” was dismissed. Restore it first.`)
+    if (decision && decision.pendingAt === undefined) {
+      throw new WorkError(`The decision “${decision.what}” is not pending.`)
+    }
+    run('INSERT INTO work_includes (entry_id, work_id) VALUES (?, ?)', entry.id, work.id)
+    addEvent(work.id, 'pending-included', 'user', entry.what)
+  }
+
+  /** Runs inside the caller's transaction and returns the listed ids. */
+  function includeEntries(work: Work, pending: unknown): string[] {
+    const ids = textList(pending, 'pending', WORK_LIMITS.pendingPerWork)
+    if (new Set(ids).size !== ids.length) throw new WorkError('A pending item is listed twice.')
+    for (const id of ids) includeEntry(work, id)
+    return ids
+  }
+
+  function release(include: WorkInclude): void {
+    run('DELETE FROM work_includes WHERE entry_id = ?', include.entryId)
+    addEvent(include.workId, 'pending-released', 'user', requireEntry(include.entryId).what)
   }
 
   return {
@@ -154,7 +205,9 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       )
       saveWorkspaces(id, workspaceIds)
       addEvent(id, 'work-created', 'user', `${key} ${title}`)
-      return read.requireWork(id)
+      const work = read.requireWork(id)
+      if (input.pending !== undefined) includeEntries(work, input.pending)
+      return work
     }),
 
     updateWork: (workId, patch) => mutate(() => {
@@ -178,6 +231,15 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
           if (used) throw new WorkError(`Cannot remove the workspace ${removed}: it has tasks.`)
         }
         work.workspaceIds = workspaceIds
+      }
+      if (patch.pending !== undefined) {
+        if (work.phase !== 'define') {
+          throw new WorkError('Pending items can only be replaced while defining the work. Use includePending to add more.')
+        }
+        const kept = new Set(includeEntries(work, patch.pending))
+        for (const include of read.includesOf(work.id)) {
+          if (!kept.has(include.entryId)) release(include)
+        }
       }
       addEvent(work.id, 'work-updated', 'user', Object.keys(patch).join(', '))
       return saveWork(work)
@@ -356,6 +418,7 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         addEvent(work.id, 'question-closed', 'user', question.id, task.id)
       }
       task.stage = 'discarded'
+      run('UPDATE work_includes SET reported_by = NULL WHERE reported_by = ?', task.id)
       discardMessages(work.id, task.id)
       addEvent(work.id, 'task-discarded', 'user', task.id, task.id)
       return saveTask(task)
@@ -408,6 +471,11 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
     replaceDecision: (decisionId, input) => mutate(() => {
       const previous = read.requireDecision(decisionId)
       if (previous.state === 'replaced') throw new WorkError('The decision was already replaced.')
+      const work = read.requireWork(previous.workId)
+      const include = read.include(previous.id)
+      // A work that still has to apply the previous decision takes up the new one instead.
+      const carried = include !== null && include.doneAt === undefined && isActive(read.requireWork(include.workId))
+      const followUp = decisionFollowUp({ works: [work], tasks: read.tasksOf(work.id) }, previous)
       const decision = insertDecision({
         workId: previous.workId,
         ...(previous.taskId === undefined ? {} : { taskId: previous.taskId }),
@@ -415,31 +483,67 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
         ...decisionFields(input, 'user'),
         author: 'user',
         state: 'accepted',
+        pending: carried || followUp?.suggested === true,
       })
       run("UPDATE decisions SET state = 'replaced', replaced_by = ? WHERE id = ?", decision.id, previous.id)
-
-      let target: WorkSession | null = null
-      if (previous.taskId !== undefined) {
-        if (!isTaskFinished(read.requireTask(previous.taskId))) target = read.lastTaskSession(previous.taskId)
-      } else if (previous.stage === 'design') {
-        target = read.lastDesignSession(previous.workId)
+      if (carried) {
+        run('UPDATE work_includes SET entry_id = ?, reported_by = NULL WHERE entry_id = ?', decision.id, previous.id)
       }
-      if (isActive(read.requireWork(previous.workId))) {
-        queueMessage(
-          previous.workId,
-          target,
-          `Yira: the user replaced a decision.\n\nBefore: ${previous.what}\nNow: ${decision.what}\nWhy: ${decision.why}\n\nApply the new decision to your work.`,
-        )
+
+      const change = `Before: ${previous.what}\nNow: ${decision.what}\nWhy: ${decision.why}`
+      if (carried) {
+        // The session that took it has nothing to do any more: the ones of the work that has it do.
+        const holder = read.requireWork(include.workId)
+        const targets = holder.phase === 'design'
+          ? [read.lastDesignSession(holder.id)]
+          : read.tasksOf(holder.id)
+            .filter((task) => task.stage === 'implement')
+            .map((task) => read.lastTaskSession(task.id, 'implement'))
+        for (const target of targets) {
+          queueMessage(
+            holder.id,
+            target,
+            `Yira: the user changed a pending item of this work.\n\n${change}\nNew id: ${decision.id}\n\nFollow the new one if your task does it.`,
+          )
+        }
+      } else if (isActive(work)) {
+        let target: WorkSession | null = null
+        if (previous.taskId !== undefined) {
+          if (!isTaskFinished(read.requireTask(previous.taskId))) target = read.lastTaskSession(previous.taskId)
+        } else if (previous.stage === 'design') {
+          target = read.lastDesignSession(previous.workId)
+        }
+        queueMessage(work.id, target, `Yira: the user replaced a decision.\n\n${change}\n\nApply the new decision to your work.`)
       }
       addEvent(previous.workId, 'decision-replaced', 'user', decision.what, previous.taskId)
       return decision
     }),
 
-    dismissNotDone: (notDoneId) => mutate(() => setDismissed(notDoneId, true)),
+    includePending: (workId, entryIds) => mutate(() => {
+      const work = requireActive(read.requireWork(workId))
+      const before = write.eventCount()
+      includeEntries(work, entryIds)
+      if (read.includesOf(work.id).length > WORK_LIMITS.pendingPerWork) {
+        throw new WorkError(`A work can take up at most ${WORK_LIMITS.pendingPerWork} pending items.`)
+      }
+      return write.eventCount() === before ? work : saveWork(work)
+    }),
 
-    restoreNotDone: (notDoneId) => mutate(() => setDismissed(notDoneId, false)),
+    releasePending: (entryId) => mutate(() => {
+      const include = read.include(entryId)
+      if (!include) return
+      const work = read.requireWork(include.workId)
+      if (include.doneAt !== undefined || !isActive(work)) {
+        throw new WorkError(`It was done in the work “${work.title}” and cannot be released.`)
+      }
+      release(include)
+    }),
 
-    closeWork: (workId) => mutate(() => {
+    dismissPending: (entryId) => mutate(() => setDismissed(entryId, true)),
+
+    restorePending: (entryId) => mutate(() => setDismissed(entryId, false)),
+
+    closeWork: (workId, donePending = []) => mutate(() => {
       const work = requirePhase(read.requireWork(workId), 'tasks', 'close the work')
       const tasks = read.tasksOf(work.id)
       if (tasks.length === 0) throw new WorkError('The work has no tasks to close.')
@@ -451,6 +555,17 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       if (open.length > 0) {
         throw new WorkError(`Answer these questions first: ${open.map((question) => question.id).join(', ')}.`)
       }
+      const done = new Set(textList(donePending, 'donePending', WORK_LIMITS.pendingPerWork))
+      const includes = read.includesOf(work.id)
+      const unknown = [...done].find((id) => !includes.some((include) => include.entryId === id))
+      if (unknown !== undefined) {
+        throw new WorkError(`The work ${work.key} does not take up the pending item ${unknown}.`)
+      }
+      for (const include of includes) {
+        if (done.has(include.entryId)) {
+          run('UPDATE work_includes SET done_at = ? WHERE entry_id = ?', timestamp(), include.entryId)
+        } else release(include)
+      }
       work.phase = 'done'
       discardMessages(work.id)
       addEvent(work.id, 'work-closed', 'user', work.key)
@@ -461,6 +576,9 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       const work = requireActive(read.requireWork(workId))
       work.discardReason = requiredText(reason, 'reason')
       work.phase = 'discarded'
+      for (const include of read.includesOf(work.id)) {
+        if (include.doneAt === undefined) release(include)
+      }
       discardMessages(work.id)
       addEvent(work.id, 'work-discarded', 'user', work.discardReason)
       return saveWork(work)
@@ -624,6 +742,16 @@ export function createWorkStore({ databasePath, now = () => new Date() }: WorkSt
       const recorded = database.prepare("SELECT 1 FROM decisions WHERE task_id = ? AND author = 'agent'").get(task.id)
       if (input.decisions === 'recorded' && !recorded) {
         throw new WorkError("No decision is recorded for this task. Record them first or say 'none'.")
+      }
+      if (input.pendingDone !== undefined) {
+        const done = textList(input.pendingDone, 'pendingDone', WORK_LIMITS.pendingPerWork)
+        const open = new Set(read.includesOf(work.id)
+          .filter((include) => include.doneAt === undefined)
+          .map((include) => include.entryId))
+        const unknown = done.find((id) => !open.has(id))
+        if (unknown !== undefined) throw new WorkError(`The work ${work.key} has no open pending item ${unknown}.`)
+        run('UPDATE work_includes SET reported_by = NULL WHERE reported_by = ?', task.id)
+        for (const id of done) run('UPDATE work_includes SET reported_by = ? WHERE entry_id = ?', task.id, id)
       }
       task.evidence = evidence
       task.stage = nextTaskStage(task.stage, work.flow)

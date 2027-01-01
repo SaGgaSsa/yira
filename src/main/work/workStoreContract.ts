@@ -63,10 +63,15 @@ export interface WorkStore {
   acceptDecision(decisionId: string): WorkDecision
   /** Records the user's decision in place of this one and returns the new decision. */
   replaceDecision(decisionId: string, input: WorkDecisionInput): WorkDecision
-  /** Also in finished works. Repeating either call changes nothing. */
-  dismissNotDone(notDoneId: string): WorkNotDone
-  restoreNotDone(notDoneId: string): WorkNotDone
-  closeWork(workId: string): Work
+  /** Adds pending entries to a work in progress. */
+  includePending(workId: string, entryIds: string[]): Work
+  /** Takes an entry out of its work; it is pending again. */
+  releasePending(entryId: string): void
+  /** Also for entries of finished works. Repeating either call changes nothing. */
+  dismissPending(entryId: string): void
+  restorePending(entryId: string): void
+  /** `donePending`: included entries that were done. The rest are pending again. */
+  closeWork(workId: string, donePending?: string[]): Work
   discardWork(workId: string, reason: string): Work
 
   // Sessions
@@ -84,5 +89,9 @@ export interface WorkStore {
   addDecision(session: WorkSession, input: WorkDecisionInput): WorkDecision
   addNotDone(session: WorkSession, input: WorkNotDoneInput): WorkNotDone
   submitDesign(session: WorkSession, input: WorkDesignInput): Work
-  submitTask(session: WorkSession, input: { evidence: WorkEvidence[]; decisions: 'recorded' | 'none' }): WorkTask
+  /** `pendingDone`: included entries this task did. */
+  submitTask(
+    session: WorkSession,
+    input: { evidence: WorkEvidence[]; decisions: 'recorded' | 'none'; pendingDone?: string[] },
+  ): WorkTask
 }

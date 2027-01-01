@@ -44,7 +44,7 @@ function seedWorks(databasePath: string): void {
   const tasksOf = (workId: string) => store.snapshot().tasks.filter((task) => task.workId === workId)
 
   try {
-    // Finished, with decisions nobody reviewed and things left out, one of them dismissed.
+    // Finished, with a decision to review, another one changed afterwards, and things left out, one of them dismissed.
     const saving = store.createWork({
       title: 'Guardar los cambios al salir',
       objective: 'Que no se pierda lo que estaba a medio escribir cuando se cierra la app o se cambia de pantalla.',
@@ -79,7 +79,12 @@ function seedWorks(databasePath: string): void {
     })
     pass(savingTask!, 1, '')
     store.closeWork(saving.id)
-    store.dismissNotDone(store.snapshot().notDone.find((entry) => entry.what.startsWith('El zoom'))!.id)
+    store.dismissPending(store.snapshot().notDone.find((entry) => entry.what.startsWith('El zoom'))!.id)
+    // Its code no longer changes on its own, so the change stays pending.
+    store.replaceDecision(store.snapshot().decisions.find((entry) => entry.what.startsWith('Los ajustes'))!.id, {
+      what: 'Los ajustes generales también preguntan al cerrar si quedó algo sin guardar.',
+      why: 'Cerrar sin querer guarda valores a medio escribir.',
+    })
 
     const offline = store.createWork({
       title: 'Modo sin conexión',

@@ -1,28 +1,121 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { WORK_LIMITS, type WorkDecision, type WorkNotDone } from '@shared/work'
-import { decisionFollowUp, entryWorkspaceIds } from '@/utils/workView'
-import { workButtonClass, workFieldClass, type WorkViewContext } from './shared'
+import {
+  WORK_LIMITS,
+  appliedDecision,
+  decisionBefore,
+  decisionFollowUp,
+  type WorkDecision,
+  type WorkInclude,
+  type WorkNotDone,
+} from '@shared/work'
+import { entryReason, entryWorkspaceIds, includeOf } from '@/utils/workView'
+import { linkClass, workButtonClass, workFieldClass, type NewWorkDraft, type WorkViewContext } from './shared'
+
+/** Title, text and workspaces of what puts a changed decision into practice. */
+function useAppliedChange(context: WorkViewContext): (
+  before: WorkDecision,
+  now: { what: string; why: string },
+) => { title: string; description: string; workspaceIds: string[] } {
+  const { t } = useTranslation()
+  return (before, now) => {
+    const work = context.snapshot.works.find((candidate) => candidate.id === before.workId)
+    return {
+      title: now.what.slice(0, WORK_LIMITS.title),
+      description: t('work.decisions.applyText', { work: work?.title ?? '', before: before.what, now: now.what, why: now.why })
+        .slice(0, WORK_LIMITS.text),
+      workspaceIds: entryWorkspaceIds(context.snapshot, before),
+    }
+  }
+}
 
 /** Opens the form of the task or work that puts a changed decision into practice. */
 export function useApplyDecision(context: WorkViewContext): (
   before: WorkDecision,
-  now: { what: string; why: string },
+  now: Pick<WorkDecision, 'id' | 'what' | 'why' | 'pendingAt'>,
 ) => void {
-  const { t } = useTranslation()
+  const change = useAppliedChange(context)
   return (before, now) => {
-    const work = context.snapshot.works.find((candidate) => candidate.id === before.workId)
-    if (!work) return
-    const workspaceIds = entryWorkspaceIds(context.snapshot, before)
-    const title = now.what.slice(0, WORK_LIMITS.title)
-    const description = t('work.decisions.applyText', { work: work.title, before: before.what, now: now.what, why: now.why })
-      .slice(0, WORK_LIMITS.text)
+    const { title, description, workspaceIds } = change(appliedDecision(context.snapshot, before), now)
     if (decisionFollowUp(context.snapshot, before)?.kind === 'task') {
-      context.openWork(work.id, { newTask: { title, description, workspaceId: workspaceIds[0] } })
+      context.openWork(before.workId, {
+        newTask: {
+          title,
+          description,
+          workspaceId: workspaceIds[0],
+          // A change a session may still apply is not pending.
+          ...(now.pendingAt === undefined ? {} : { pendingId: now.id }),
+        },
+      })
     } else {
-      context.createWorkFrom({ title, objective: description, workspaceIds })
+      context.createWorkFrom({ title, objective: description, workspaceIds, pendingIds: [now.id] })
     }
   }
+}
+
+/** A new work that takes up these pending entries. */
+export function usePendingDraft(context: WorkViewContext): (
+  entries: readonly (WorkDecision | WorkNotDone)[],
+) => NewWorkDraft {
+  const { t } = useTranslation()
+  const change = useAppliedChange(context)
+  return (entries) => {
+    const pendingIds = entries.map((entry) => entry.id)
+    const workspaceIds = [...new Set(entries.flatMap((entry) => entryWorkspaceIds(context.snapshot, entry)))]
+    const [first] = entries
+    if (entries.length > 1) return { title: '', objective: t('work.backlog.objective'), workspaceIds, pendingIds }
+    const before = 'state' in first ? decisionBefore(context.snapshot, first) : undefined
+    return {
+      title: first.what.slice(0, WORK_LIMITS.title),
+      objective: before && 'state' in first
+        ? change(before, first).description
+        : `${first.what}\n\n${entryReason(first)}`.slice(0, WORK_LIMITS.text),
+      workspaceIds,
+      pendingIds,
+    }
+  }
+}
+
+/** The work that has, or had, a pending entry. */
+export function IncludedIn({ context, include }: {
+  context: WorkViewContext
+  include: WorkInclude
+}): React.ReactElement | null {
+  const { t } = useTranslation()
+  const work = context.snapshot.works.find((candidate) => candidate.id === include.workId)
+  if (!work) return null
+  return (
+    <button
+      type="button"
+      className={`${linkClass} min-w-0 break-words text-sm`}
+      onClick={() => context.openWork(work.id)}
+    >
+      {t(include.doneAt ? 'work.backlog.doneInWork' : 'work.backlog.inWork', { work: work.title })}
+    </button>
+  )
+}
+
+/** What a work takes up, and how each entry is going. */
+export function IncludedEntries({ context, workId }: {
+  context: WorkViewContext
+  workId: string
+}): React.ReactElement {
+  const { t } = useTranslation()
+  const entries = [...context.snapshot.decisions, ...context.snapshot.notDone]
+  return (
+    <ul className="list-disc pl-4 text-base text-text-primary">
+      {context.snapshot.includes.filter((include) => include.workId === workId).map((include) => (
+        <li key={include.entryId} className="break-words">
+          {entries.find((entry) => entry.id === include.entryId)?.what}
+          {(include.doneAt || include.reportedBy) && (
+            <span className="ml-2 text-sm text-text-secondary">
+              {include.doneAt ? t('work.backlog.done') : t('work.backlog.reportedBy', { task: include.reportedBy })}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /** Puts the user's decision in place of another one, and says what happens with what is already done. */
@@ -34,7 +127,12 @@ export function ChangeDecisionForm({ context, decision, onClose, onChanged }: {
 }): React.ReactElement {
   const { t } = useTranslation()
   const apply = useApplyDecision(context)
-  const followUp = decisionFollowUp(context.snapshot, decision)
+  // The work that has it also gets the change.
+  const include = includeOf(context.snapshot, decision.id)
+  const holder = include && !include.doneAt
+    ? context.snapshot.works.find((work) => work.id === include.workId)
+    : undefined
+  const followUp = holder ? null : decisionFollowUp(context.snapshot, decision)
   const [what, setWhat] = useState('')
   const [why, setWhy] = useState('')
   const [creates, setCreates] = useState(followUp?.suggested ?? false)
@@ -50,10 +148,10 @@ export function ChangeDecisionForm({ context, decision, onClose, onChanged }: {
     setSaving(true)
     const changed = await context.run(async () => { saved = await context.api.replaceDecision(decision.id, input) })
     setSaving(false)
-    if (!changed) return
+    if (!changed || !saved) return
     onClose()
-    if (creating) apply(decision, input)
-    else if (saved) onChanged?.(saved)
+    if (creating) apply(decision, saved)
+    else onChanged?.(saved)
   }
 
   return (
@@ -83,7 +181,9 @@ export function ChangeDecisionForm({ context, decision, onClose, onChanged }: {
           ))}
         </fieldset>
       ) : (
-        <p className="text-sm text-text-secondary">{t('work.decisions.sessionGetsIt')}</p>
+        <p className="text-sm text-text-secondary">
+          {holder ? t('work.decisions.workGetsIt', { work: holder.title }) : t('work.decisions.sessionGetsIt')}
+        </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={workButtonClass.secondary} onClick={onClose}>{t('work.decisions.cancel')}</button>
@@ -123,19 +223,18 @@ export function DecisionActions({ context, decision }: {
   )
 }
 
-export function CreateWorkButton({ context, entry, variant = 'small' }: {
+/** Starts a work for something left undone, or says which one already has it. */
+export function CreateWorkButton({ context, entry }: {
   context: WorkViewContext
   entry: WorkNotDone
-  variant?: 'primary' | 'secondary' | 'small'
-}): React.ReactElement {
+}): React.ReactElement | null {
   const { t } = useTranslation()
-  const create = () => context.createWorkFrom({
-    title: entry.what.slice(0, WORK_LIMITS.title),
-    objective: `${entry.what}\n\n${entry.reason}`,
-    workspaceIds: context.snapshot.works.find((work) => work.id === entry.workId)?.workspaceIds ?? [],
-  })
+  const draft = usePendingDraft(context)
+  const include = includeOf(context.snapshot, entry.id)
+  if (include) return <IncludedIn context={context} include={include} />
+  if (entry.dismissedAt !== undefined) return null
   return (
-    <button type="button" className={workButtonClass[variant]} onClick={create}>
+    <button type="button" className={workButtonClass.small} onClick={() => context.createWorkFrom(draft([entry]))}>
       {t('work.decisions.createWork')}
     </button>
   )

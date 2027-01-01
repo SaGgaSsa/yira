@@ -46,7 +46,7 @@ function setup(options: { work?: Partial<Work>; task?: WorkTaskStage; language?:
   const snapshot: WorkSnapshot = {
     works: [work(options.task ? { phase: 'tasks', ...options.work } : options.work)],
     tasks: options.task ? [task(options.task)] : [],
-    questions: [], decisions: [], notDone: [], sessions: [], messages: [],
+    questions: [], decisions: [], notDone: [], includes: [], sessions: [], messages: [],
   }
   const launches: Array<{ input: any; options: AgentSessionLaunchOptions }> = []
   const registered: WorkSessionInput[] = []

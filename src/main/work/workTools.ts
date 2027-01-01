@@ -1,5 +1,6 @@
 import {
   WORK_LIMITS,
+  decisionBefore,
   type Work,
   type WorkDecision,
   type WorkDesignTask,
@@ -122,6 +123,7 @@ const TASK_SUBMIT: McpToolDefinition = {
       evidence: textSchema(WORK_LIMITS.text, 'How you verified it: command and result, or where to look.'),
     }, ['criterion', 'evidence']), WORK_LIMITS.listItems, 'One entry per criterion.'),
     decisions: { type: 'string', enum: ['recorded', 'none'], description: 'recorded if you recorded your decisions; none if you took no decision.' },
+    pending_done: listSchema({ type: 'string', maxLength: WORK_LIMITS.text }, WORK_LIMITS.pendingPerWork, 'Ids of the pending items of the work that your task did.'),
   }, ['evidence', 'decisions']),
 }
 
@@ -219,6 +221,31 @@ function decisionLine(decision: WorkDecision): string {
   return `[${decision.author}, ${where}] ${decision.what}${why}${cost}`
 }
 
+const PENDING_INSTRUCTIONS: Partial<Record<WorkSession['stage'], string>> = {
+  design: 'Cover each of these with a task and quote its id in the task description.',
+  implement: 'If your task does any of these, pass its id in pending_done when you submit it.',
+}
+
+/** Changed decisions and things left undone, possibly from other works, that this one has to do. */
+function pendingSection(snapshot: WorkSnapshot, workId: string, stage: WorkSession['stage']): string[] {
+  const lines = snapshot.includes.filter((include) => include.workId === workId).flatMap((include) => {
+    const reported = include.reportedBy ? ` Reported done by ${include.reportedBy}.` : ''
+    const decision = snapshot.decisions.find((candidate) => candidate.id === include.entryId)
+    if (decision) {
+      const before = decisionBefore(snapshot, decision)
+      return [
+        `[${decision.id}] Changed decision: ${decision.what}${before ? ` Before: ${before.what}` : ''}`
+        + ` Why: ${decision.why}${reported}`,
+      ]
+    }
+    const skipped = snapshot.notDone.find((candidate) => candidate.id === include.entryId)
+    return skipped ? [`[${skipped.id}] Left undone earlier: ${skipped.what} Reason: ${skipped.reason}${reported}`] : []
+  })
+  if (lines.length === 0) return []
+  const instruction = PENDING_INSTRUCTIONS[stage]
+  return section('Pending items this work takes up', [...(instruction ? [instruction] : []), ...bullets(lines)])
+}
+
 function openQuestionLine(question: WorkQuestion, taskId: string | undefined): string {
   const options = question.options.length > 0 ? ` Options: ${question.options.join(' | ')}.` : ''
   const recommended = question.recommended ? ` Recommended: ${question.recommended}.` : ''
@@ -281,6 +308,12 @@ export function formatWorkContext(
       + (id === session.workspaceId ? ', where this session runs' : '')
   }
   const questions = snapshot.questions.filter((question) => question.workId === work.id)
+  const takenElsewhere = new Set(
+    snapshot.includes.filter((include) => include.workId !== work.id).map((include) => include.entryId),
+  )
+  const elsewhere = (entryId: string): string => (
+    takenElsewhere.has(entryId) ? ' Another work applies it: do not do it here.' : ''
+  )
   const decisions = snapshot.decisions
     .filter((decision) => decision.workId === work.id && decision.state !== 'replaced')
     .sort((left, right) => Number(right.author === 'user') - Number(left.author === 'user'))
@@ -288,6 +321,7 @@ export function formatWorkContext(
   const blocks = [
     `# Work ${work.key}: ${work.title}\nStage: ${session.stage}`,
     ...section('Objective', [work.objective]),
+    ...pendingSection(snapshot, work.id, session.stage),
     ...section('Work criteria', bullets(work.criteria)),
     ...section('Workspaces of this work', bullets(work.workspaceIds.map(describeWorkspace))),
     ...(designing ? section('Changes the user asked for', work.design.feedback ? [work.design.feedback] : []) : []),
@@ -298,12 +332,15 @@ export function formatWorkContext(
     ...section('Open questions', bullets(questions
       .filter((question) => question.answer === undefined)
       .map((question) => openQuestionLine(question, session.taskId)))),
-    ...section('Decisions in force', bullets(decisions.map(decisionLine))),
+    ...section('Decisions in force', bullets(decisions.map((decision) => (
+      decisionLine(decision) + elsewhere(decision.id)
+      + (decision.dismissedAt ? ' The user does not want the code changed for it.' : '')
+    )))),
     ...section('Not done', bullets(snapshot.notDone
       .filter((entry) => entry.workId === work.id)
       .map((entry) => `${entry.what} Reason: ${entry.reason} ` + (entry.dismissedAt
         ? 'Dismissed by the user: do not work on it or record it again.'
-        : `Resume when: ${entry.resumeWhen}`)))),
+        : `Resume when: ${entry.resumeWhen}`) + elsewhere(entry.id)))),
     ...(designing ? previousDesignSections(work, workspaceName) : []),
     ...(!designing && work.design.status === 'approved' ? [
       ...section('Approved design: contract', work.design.contract ? [work.design.contract] : []),
@@ -406,7 +443,13 @@ async function runTool(
       if (decisions !== 'recorded' && decisions !== 'none') {
         throw new WorkError('"decisions" must be "recorded" or "none".')
       }
-      const task = deps.store.submitTask(session, { evidence, decisions })
+      const task = deps.store.submitTask(session, {
+        evidence,
+        decisions,
+        ...(args.pending_done === undefined
+          ? {}
+          : { pendingDone: readTextList(args, 'pending_done', WORK_LIMITS.pendingPerWork) }),
+      })
       return `Task ${task.id} submitted. The user decides if it passes; do not close it.`
     }
     default:

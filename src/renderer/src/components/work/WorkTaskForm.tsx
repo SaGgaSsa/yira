@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WORK_LIMITS, isTaskFinished, type Work } from '@shared/work'
-import { splitLines } from '@/utils/workView'
+import { includeOf, splitLines } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
 import { workButtonClass, workFieldClass, type NewTaskDraft, type WorkViewContext } from './shared'
 
@@ -26,15 +26,23 @@ export function WorkTaskForm({ context, work, draft, onClose }: {
     event.preventDefault()
     if (saving || !complete) return
     setSaving(true)
-    const created = await context.run(() => context.api.createTask({
-      workId: work.id,
-      workspaceId,
-      title: title.trim(),
-      description: description.trim(),
-      criteria: splitLines(criteria),
-      dependsOn,
-    }))
+    let created = false
+    await context.run(async () => {
+      await context.api.createTask({
+        workId: work.id,
+        workspaceId,
+        title: title.trim(),
+        description: description.trim(),
+        criteria: splitLines(criteria),
+        dependsOn,
+      })
+      created = true
+      const pendingId = draft?.pendingId
+      // The task takes the entry up, so it stops being pending.
+      if (pendingId && !includeOf(context.snapshot, pendingId)) await context.api.includePending(work.id, [pendingId])
+    })
     setSaving(false)
+    // The form closes with the task created, even if the entry could not be included.
     if (created) onClose()
   }
 

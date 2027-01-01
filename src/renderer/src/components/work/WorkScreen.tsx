@@ -12,6 +12,7 @@ import { WorkCreateForm } from './WorkCreateForm'
 import { WorkDecisions } from './WorkDecisions'
 import { WorkDesignReview } from './WorkDesignReview'
 import { WorkDetail } from './WorkDetail'
+import { WorkFinish } from './WorkFinish'
 import { WorkList } from './WorkList'
 
 export interface WorkScreenProps {
@@ -31,6 +32,7 @@ type WorkRoute =
   | { name: 'decisions' }
   | { name: 'new'; draft?: NewWorkDraft }
   | { name: 'work'; workId: string; focus?: WorkFocus }
+  | { name: 'finish'; workId: string }
 
 export function WorkScreen({
   api,
@@ -71,6 +73,7 @@ export function WorkScreen({
     openWork,
     openList,
     createWorkFrom: (draft) => setRoute({ name: 'new', draft }),
+    finishWork: (id) => setRoute({ name: 'finish', workId: id }),
   }
 
   const tab = route.name === 'list' || route.name === 'decisions' ? route.name : null
@@ -80,17 +83,18 @@ export function WorkScreen({
     snapshot.decisions.filter((decision) => decision.state === 'to-review'),
     { workspaceId, workId: '', stage: '' },
   ).length
-  const work = route.name === 'work' ? snapshot.works.find((candidate) => candidate.id === route.workId) : undefined
+  const work = route.name === 'work' || route.name === 'finish' ? snapshot.works.find((candidate) => candidate.id === route.workId) : undefined
 
   const renderPage = () => {
     if (loading) return <p role="status" className="p-6 text-base text-text-secondary">{t('work.loading')}</p>
     if (route.name === 'new') return <WorkCreateForm key="new" context={context} initial={route.draft} />
-    if (route.name === 'work') {
+    if (route.name === 'work' || route.name === 'finish') {
       // A work just created is not in the snapshot until the next reload.
       if (!work) return <div className="p-6"><BackButton onClick={openList} /></div>
       if (work.phase === 'define') return <WorkCreateForm key={work.id} context={context} work={work} />
       if (work.phase === 'design') return <WorkDesignReview key={work.id} context={context} work={work} />
-      return <WorkDetail key={work.id} context={context} work={work} focus={route.focus} />
+      if (route.name === 'finish' && work.phase === 'tasks') return <WorkFinish key={work.id} context={context} work={work} />
+      return <WorkDetail key={work.id} context={context} work={work} focus={route.name === 'work' ? route.focus : undefined} />
     }
     if (snapshot.works.length === 0) {
       return (
