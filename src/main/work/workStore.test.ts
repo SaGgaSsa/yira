@@ -306,6 +306,21 @@ test('one answer serves every session waiting on a shared question', (t) => {
   assert.deepEqual(store.pendingMessages().map((message) => message.tileId), ['two'])
 })
 
+test('keeps how to try a task and what only the user can judge until it goes back', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store, [designTask(1, { criteria: ['Feels fast'] })])
+  const session = openSession(store, work.id, 'implement', 'impl', tasks[0]!)
+  const evidence = [{ criterion: 'Feels fast', evidence: 'Jump twice', needsUser: true as const }]
+
+  const submitted = store.submitTask(session, { evidence, howToTry: ' Run it and jump ', decisions: 'none' })
+  assert.equal(submitted.howToTry, 'Run it and jump')
+  assert.deepEqual(submitted.evidence, evidence)
+
+  const back = store.recordTaskResult(tasks[0]!.id, { passed: false, note: 'Too slow' })
+  assert.equal(back.howToTry, undefined)
+  assert.equal(store.submitTask(session, { evidence, decisions: 'none' }).howToTry, undefined)
+})
+
 test('rejects a submission for each reason', (t) => {
   const { store } = setup(t)
   const { work, tasks } = withTasks(store, [designTask(1, { criteria: ['Lists clients', 'Has tests'] })])
@@ -1086,7 +1101,7 @@ test('takes one or two known areas from an agent, each once', (t) => {
   assert.equal(decide([]).areas, undefined)
   const before = store.snapshot()
   for (const areas of [['frontend'], ['ui', 'ux', 'api'], 'ui', [1]]) {
-    rejects(() => decide(areas), /at most 2 of: ui, ux, business, data, api, server, security, performance, code, testing, infra/)
+    rejects(() => decide(areas), /at most 2 of: ui, ux, rules, assets, data, api, server, platform, security, performance, code, testing, infra/)
     rejects(() => store.addQuestion(session, { text: 'Q', context: '', options: [], areas: areas as WorkArea[] }), /at most 2 of/)
   }
   assert.deepEqual(store.snapshot(), before)

@@ -12,7 +12,7 @@ export type WorkAuthor = 'user' | 'agent'
 
 /** What a decision can be about. */
 export const WORK_AREAS = [
-  'ui', 'ux', 'business', 'data', 'api', 'server', 'security', 'performance', 'code', 'testing', 'infra',
+  'ui', 'ux', 'rules', 'assets', 'data', 'api', 'server', 'platform', 'security', 'performance', 'code', 'testing', 'infra',
 ] as const
 export type WorkArea = typeof WORK_AREAS[number]
 
@@ -79,7 +79,10 @@ export interface Work {
 
 export interface WorkEvidence {
   criterion: string
+  /** With `needsUser`, what to look at. */
   evidence: string
+  /** The agent could not verify it: only a person can judge it. */
+  needsUser?: true
 }
 
 export interface WorkTaskRound {
@@ -101,6 +104,8 @@ export interface WorkTask {
   dependsOn: string[]
   stage: WorkTaskStage
   evidence: WorkEvidence[]
+  /** What the user has to open or run to try the result, and what to look at. */
+  howToTry?: string
   rounds: WorkTaskRound[]
   /** Failed rounds since the task last passed or the user let it continue. */
   failedRounds: number

@@ -32,9 +32,13 @@ function seedWorks(databasePath: string): void {
   const implement = (task: WorkTask, run: (session: WorkSession) => void) => (
     withSession({ workId: task.workId, workspaceId: task.workspaceId, stage: 'implement', taskId: task.id }, run)
   )
-  const submit = (session: WorkSession, task: WorkTask, evidence: string) => {
+  const submit = (session: WorkSession, task: WorkTask, evidence: string, forUser?: { howToTry: string; check: string }) => {
     store.submitTask(session, {
-      evidence: task.criteria.map((criterion) => ({ criterion, evidence })),
+      evidence: [
+        ...task.criteria.map((criterion) => ({ criterion, evidence })),
+        ...(forUser ? [{ criterion: 'Los textos de error se entienden', evidence: forUser.check, needsUser: true as const }] : []),
+      ],
+      ...(forUser ? { howToTry: forUser.howToTry } : {}),
       decisions: 'recorded',
     })
   }
@@ -139,9 +143,12 @@ function seedWorks(databasePath: string): void {
         what: 'Un CUIT repetido se guarda con un aviso en lugar de rechazarse, y los dos registros quedan visibles.',
         why: 'El sistema actual los deja pasar y ya hay clientes que comparten uno. Rechazarlos impediría editarlos.',
         ifWrong: 'Medio: el aviso pasa a ser un error y hay que revisar los clientes repetidos.',
-        areas: ['business', 'data'],
+        areas: ['rules', 'data'],
       })
-      submit(session, server!, 'Se dio de alta un cliente y se probaron tres errores en el mismo pedido.')
+      submit(session, server!, 'Se dio de alta un cliente y se probaron tres errores en el mismo pedido.', {
+        howToTry: '1. Ejecutar npm run dev y abrir /clientes/nuevo.\n2. Guardar con el CUIT vacío: tienen que aparecer los tres errores juntos.',
+        check: 'Leer los tres mensajes como si no conocieras el sistema.',
+      })
     })
     implement(form!, (session) => {
       const closing = store.snapshot().decisions.find((entry) => entry.what.startsWith('Los ajustes generales también'))!

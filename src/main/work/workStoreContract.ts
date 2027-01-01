@@ -101,6 +101,6 @@ export interface WorkStore {
   /** `pendingDone`: included entries this task did. */
   submitTask(
     session: WorkSession,
-    input: { evidence: WorkEvidence[]; decisions: 'recorded' | 'none'; pendingDone?: string[] },
+    input: { evidence: WorkEvidence[]; howToTry?: string; decisions: 'recorded' | 'none'; pendingDone?: string[] },
   ): WorkTask
 }

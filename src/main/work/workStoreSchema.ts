@@ -162,6 +162,7 @@ export const WORK_MIGRATIONS: readonly string[] = [
   WHERE author = 'user'
     AND NOT (stage = 'design' AND (what LIKE 'Add the workspace %' OR what LIKE 'Leave the workspace %'));
   `,
+  'ALTER TABLE tasks ADD COLUMN how_to_try TEXT',
 ]
 
 function schemaVersion(database: DatabaseSync): number {

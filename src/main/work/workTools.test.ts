@@ -316,6 +316,23 @@ test('work_context says what another work applies and what the user will not cha
   assert.ok(text.includes('Answer: 50 The user does not want the code changed for it.'))
 })
 
+test('task_submit passes how to try it and what only the user can judge, and work_context repeats both', async () => {
+  const { call, calls } = setup(session('implement', 'CLI-2'))
+  await call('task_submit', {
+    evidence: [{ criterion: 'c', evidence: 'Jump twice', needs_user: true }, { criterion: 'd', evidence: 'e', needs_user: false }],
+    how_to_try: 'Run it', decisions: 'none',
+  })
+  assert.deepEqual(calls[0].args[1], {
+    evidence: [{ criterion: 'c', evidence: 'Jump twice', needsUser: true }, { criterion: 'd', evidence: 'e' }],
+    howToTry: 'Run it', decisions: 'none',
+  })
+
+  const data = snapshot()
+  Object.assign(data.tasks.find(({ id }) => id === 'CLI-2')!, calls[0].args[1], { stage: 'test' })
+  const text = formatWorkContext(data, session('test', 'CLI-2'), workspaces)
+  assert.match(text, /## How to try it\nRun it\n\n## Evidence submitted\n- c: Only the user can judge it\. Jump twice\n- d: e/)
+})
+
 test('task_submit passes the pending items the task did', async () => {
   const { call, calls } = setup(session('implement', 'CLI-2'))
   const input = { evidence: [{ criterion: 'c', evidence: 'e' }], decisions: 'none' }
