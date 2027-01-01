@@ -7,6 +7,7 @@ import type {
   WorkDecision,
   WorkEvent,
   WorkFlow,
+  WorkInclude,
   WorkMessage,
   WorkNotDone,
   WorkPhase,
@@ -87,6 +88,17 @@ function toDecision(row: Row): WorkDecision {
     state: text(row.state) as WorkDecision['state'],
     ...(row.replaced_by === null ? {} : { replacedBy: text(row.replaced_by) }),
     createdAt: text(row.created_at),
+    ...(row.pending_at === null ? {} : { pendingAt: text(row.pending_at) }),
+    ...(row.dismissed_at === null ? {} : { dismissedAt: text(row.dismissed_at) }),
+  }
+}
+
+function toInclude(row: Row): WorkInclude {
+  return {
+    entryId: text(row.entry_id),
+    workId: text(row.work_id),
+    ...(row.reported_by === null ? {} : { reportedBy: text(row.reported_by) }),
+    ...(row.done_at === null ? {} : { doneAt: text(row.done_at) }),
   }
 }
 
@@ -180,16 +192,30 @@ export function createWorkReader(database: DatabaseSync) {
       return question(row)
     },
 
-    requireDecision(decisionId: string): WorkDecision {
+    findDecision(decisionId: string): WorkDecision | null {
       const row = typeof decisionId === 'string' ? one('SELECT * FROM decisions WHERE id = ?', decisionId) : undefined
-      if (!row) throw new WorkError(`Unknown decision: ${decisionId}`)
-      return toDecision(row)
+      return row ? toDecision(row) : null
     },
 
-    requireNotDone(notDoneId: string): WorkNotDone {
+    requireDecision(decisionId: string): WorkDecision {
+      const decision = reader.findDecision(decisionId)
+      if (!decision) throw new WorkError(`Unknown decision: ${decisionId}`)
+      return decision
+    },
+
+    findNotDone(notDoneId: string): WorkNotDone | null {
       const row = typeof notDoneId === 'string' ? one('SELECT * FROM not_done WHERE id = ?', notDoneId) : undefined
-      if (!row) throw new WorkError(`Unknown not done entry: ${notDoneId}`)
-      return toNotDone(row)
+      return row ? toNotDone(row) : null
+    },
+
+    /** The work that takes up a pending entry, if any. */
+    include(entryId: string): WorkInclude | null {
+      const row = typeof entryId === 'string' ? one('SELECT * FROM work_includes WHERE entry_id = ?', entryId) : undefined
+      return row ? toInclude(row) : null
+    },
+
+    includesOf(workId: string): WorkInclude[] {
+      return all('SELECT * FROM work_includes WHERE work_id = ? ORDER BY rowid', workId).map(toInclude)
     },
 
     nextTaskNumber(workId: string): number {
@@ -247,6 +273,7 @@ export function createWorkReader(database: DatabaseSync) {
         questions: all('SELECT * FROM questions ORDER BY number').map(question),
         decisions: all('SELECT * FROM decisions ORDER BY created_at, rowid').map(toDecision),
         notDone: all('SELECT * FROM not_done ORDER BY created_at, rowid').map(toNotDone),
+        includes: all('SELECT * FROM work_includes ORDER BY rowid').map(toInclude),
         sessions: all('SELECT * FROM sessions ORDER BY seq').map(toSession),
         // WorkMessage cannot say "discarded", so those rows stay out instead of looking pending.
         messages: all('SELECT * FROM messages WHERE discarded_at IS NULL ORDER BY seq').map(toMessage),
@@ -344,28 +371,33 @@ export function createWorkWriter(
     return read.requireTask(id)
   }
 
-  function insertDecision(decision: Omit<WorkDecision, 'id' | 'createdAt' | 'replacedBy'>): WorkDecision {
+  function insertDecision(
+    decision: Omit<WorkDecision, 'id' | 'createdAt' | 'replacedBy' | 'pendingAt' | 'dismissedAt'> & { pending?: boolean },
+  ): WorkDecision {
     const id = randomUUID()
+    const at = timestamp()
     run(
-      `INSERT INTO decisions (id, work_id, task_id, stage, what, why, if_wrong, author, state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO decisions (id, work_id, task_id, stage, what, why, if_wrong, author, state, created_at, pending_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, decision.workId, decision.taskId ?? null, decision.stage, decision.what, decision.why,
-      decision.ifWrong, decision.author, decision.state, timestamp(),
+      decision.ifWrong, decision.author, decision.state, at, decision.pending ? at : null,
     )
     return read.requireDecision(id)
   }
 
+  /** What the user leaves out is born dismissed: there is nothing left to decide about it. */
   function insertNotDone(entry: Omit<WorkNotDone, 'id' | 'createdAt' | 'dismissedAt'>): WorkNotDone {
     const id = randomUUID()
     const createdAt = timestamp()
+    const dismissedAt = entry.author === 'user' ? createdAt : null
     run(
-      `INSERT INTO not_done (id, work_id, task_id, stage, what, reason, resume_when, author, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO not_done (id, work_id, task_id, stage, what, reason, resume_when, author, created_at, dismissed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, entry.workId, entry.taskId ?? null, entry.stage, entry.what, entry.reason, entry.resumeWhen,
-      entry.author, createdAt,
+      entry.author, createdAt, dismissedAt,
     )
     addEvent(entry.workId, 'not-done-added', entry.author, entry.what, entry.taskId)
-    return { id, ...entry, createdAt }
+    return { id, ...entry, createdAt, ...(dismissedAt === null ? {} : { dismissedAt }) }
   }
 
   function queueMessage(workId: string, target: MessageTarget | null, text: string, questionNumber?: number): void {

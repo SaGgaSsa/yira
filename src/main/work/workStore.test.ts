@@ -155,6 +155,7 @@ test('runs a short-flow work with one task per workspace', (t) => {
   assert.equal(extra.id, 'FIX-3')
   store.discardTask(extra.id, 'Not needed', 'When asked')
   assert.equal(store.snapshot().notDone[0]!.author, 'user')
+  assert.ok(store.snapshot().notDone[0]!.dismissedAt)
 
   for (const task of tasks) {
     const session = openSession(store, work.id, 'implement', `impl-${task.id}`, task)
@@ -414,9 +415,12 @@ test('dismisses and restores something left undone, even in a finished work', (t
   let notifications = 0
   store.subscribe(() => { notifications += 1 })
 
-  const dismissed = store.dismissNotDone(id)
+  const entry = () => store.snapshot().notDone[0]!
+  store.dismissPending(id)
+  const dismissed = entry()
   assert.ok(dismissed.dismissedAt)
-  assert.deepEqual(store.dismissNotDone(id), dismissed)
+  store.dismissPending(id)
+  assert.deepEqual(entry(), dismissed)
   const [event] = store.events(work.id, 1)
   assert.deepEqual(
     [event!.type, event!.author, event!.detail, event!.taskId],
@@ -428,12 +432,13 @@ test('dismisses and restores something left undone, even in a finished work', (t
   const reopened = open()
   assert.deepEqual(reopened.snapshot().notDone, [dismissed])
   const events = reopened.events(work.id).length
-  assert.equal(reopened.restoreNotDone(id).dismissedAt, undefined)
-  assert.equal(reopened.restoreNotDone(id).dismissedAt, undefined)
+  reopened.restorePending(id)
+  reopened.restorePending(id)
+  assert.equal(reopened.snapshot().notDone[0]!.dismissedAt, undefined)
   assert.equal(reopened.events(work.id).length, events + 1)
   assert.equal(reopened.events(work.id, 1)[0]!.type, 'not-done-restored')
-  rejects(() => reopened.dismissNotDone('nope'), /Unknown not done entry: nope/)
-  rejects(() => reopened.restoreNotDone('nope'), /Unknown not done entry: nope/)
+  rejects(() => reopened.dismissPending('nope'), /Unknown pending item: nope/)
+  rejects(() => reopened.restorePending('nope'), /Unknown pending item: nope/)
 })
 
 test('keeps what a version 1 database left undone, not dismissed', (t) => {
@@ -453,7 +458,8 @@ test('keeps what a version 1 database left undone, not dismissed', (t) => {
     id: 'n', workId: 'w', stage: 'implement', what: 'Export', reason: 'Later', resumeWhen: 'v2', author: 'agent',
     createdAt: 'at',
   }])
-  assert.ok(store.dismissNotDone('n').dismissedAt)
+  store.dismissPending('n')
+  assert.ok(store.snapshot().notDone[0]!.dismissedAt)
   // Before the temporary folder is removed.
   store.close()
 })
@@ -616,4 +622,308 @@ test('does not approve a design with open design questions', (t) => {
   assert.deepEqual(store.snapshot().tasks, [])
   store.answerQuestion('P1', 'REST')
   assert.equal(store.approveDesign(work.id).phase, 'tasks')
+})
+
+/** A finished one-task work that left a changed decision and something undone. */
+function leftovers(store: WorkStore, title = 'Old export') {
+  const { work, task, session } = shortWork(store, title)
+  const taken = store.addDecision(session, { what: 'Use int ids', why: 'Simple', ifWrong: 'Migration' })
+  const skipped = store.addNotDone(session, { what: 'Export', reason: 'Later', resumeWhen: 'v2' })
+  store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'recorded' })
+  store.recordTaskResult(task.id, { passed: true, note: '' })
+  store.closeWork(work.id)
+  const changed = store.replaceDecision(taken.id, { what: 'Use uuid', why: 'Merging' })
+  return { work, taken, changed, skipped }
+}
+
+/** A started one-task work with the session of its task. */
+function shortWork(store: WorkStore, title: string, pending?: string[]) {
+  const created = store.createWork(workInput({
+    title, flow: 'short', workspaceIds: ['api'], ...(pending ? { pending } : {}),
+  }))
+  const work = store.startWork(created.id)
+  const task = store.snapshot().tasks.find((candidate) => candidate.workId === work.id)!
+  return { work, task, session: openSession(store, work.id, 'implement', `impl-${task.id}`, task) }
+}
+
+const decisionOf = (store: WorkStore, id: string) => store.snapshot().decisions.find((item) => item.id === id)!
+
+const included = (store: WorkStore) => store.snapshot().includes.map((include) => [include.entryId, include.workId])
+
+test('marks a change of the user as pending only when no session is going to apply it', (t) => {
+  const { store } = setup(t)
+  const { changed } = leftovers(store)
+  assert.equal(changed.pendingAt, changed.createdAt)
+
+  const { task, session } = shortWork(store, 'Running')
+  const decision = store.addDecision(session, { what: 'Cache it', why: 'Speed', ifWrong: 'Stale' })
+  const replaced = store.replaceDecision(decision.id, { what: 'No cache', why: 'Stale' })
+  assert.equal(replaced.pendingAt, undefined)
+
+  store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'recorded' })
+  store.recordTaskResult(task.id, { passed: true, note: '' })
+  // Every task is finished now, so nobody is left to apply this one.
+  assert.ok(store.replaceDecision(replaced.id, { what: 'Cache', why: 'Slow' }).pendingAt)
+})
+
+test('a new work takes up pending entries of another one, in the order given', (t) => {
+  const { store } = setup(t)
+  const { changed, skipped } = leftovers(store)
+  const work = store.createWork(workInput({ title: 'Follow up', pending: [skipped.id, changed.id] }))
+
+  assert.deepEqual(included(store), [[skipped.id, work.id], [changed.id, work.id]])
+  assert.deepEqual(
+    store.events(work.id, 2).map((event) => [event.type, event.author, event.detail]),
+    [['pending-included', 'user', 'Use uuid'], ['pending-included', 'user', 'Export']],
+  )
+})
+
+test('does not create the work when one of its pending entries is not valid', (t) => {
+  const { store } = setup(t)
+  const { work, taken, changed, skipped } = leftovers(store)
+  const running = shortWork(store, 'Running')
+  const toReview = store.addDecision(running.session, { what: 'Cache it', why: 'Speed', ifWrong: 'Stale' })
+  const agreed = store.recordUserDecision(running.work.id, { what: 'Keep REST', why: 'Known' })
+  const dismissed = store.addNotDone(running.session, { what: 'Import', reason: 'Later', resumeWhen: 'v2' })
+  store.dismissPending(dismissed.id)
+  store.createWork(workInput({ title: 'Holder', pending: [skipped.id] }))
+  const before = store.snapshot()
+  const events = store.events(work.id)
+  const create = (...pending: string[]) => () => store.createWork(workInput({ pending: [changed.id, ...pending] }))
+
+  rejects(create(toReview.id), /Agree with it or change it first\./)
+  rejects(create(agreed.id), /is not pending/)
+  rejects(create(taken.id), /already replaced/)
+  rejects(create(dismissed.id), /was dismissed/)
+  rejects(create(skipped.id), /already in the work “Holder”/)
+  rejects(create('nope'), /Unknown pending item: nope/)
+  rejects(create(changed.id), /listed twice/)
+  rejects(create(...Array.from({ length: 50 }, (_, index) => `id-${index}`)), /too many/)
+
+  assert.deepEqual(store.snapshot(), before)
+  assert.deepEqual(store.events(work.id), events)
+})
+
+test('replaces the pending list while defining and only adds to it afterwards', (t) => {
+  const { store } = setup(t)
+  const { changed, skipped } = leftovers(store)
+  const work = store.createWork(workInput({ title: 'Follow up', flow: 'short', pending: [changed.id] }))
+
+  store.updateWork(work.id, { pending: [skipped.id] })
+  assert.deepEqual(included(store), [[skipped.id, work.id]])
+  assert.ok(store.events(work.id).some((event) => event.type === 'pending-released' && event.detail === 'Use uuid'))
+  store.updateWork(work.id, { pending: [skipped.id, changed.id] })
+  assert.deepEqual(included(store), [[skipped.id, work.id], [changed.id, work.id]])
+  store.updateWork(work.id, { pending: [] })
+  assert.deepEqual(included(store), [])
+
+  store.startWork(work.id)
+  rejects(() => store.updateWork(work.id, { pending: [skipped.id] }), /includePending/)
+  store.includePending(work.id, [changed.id])
+  store.includePending(work.id, [skipped.id])
+  assert.deepEqual(included(store), [[changed.id, work.id], [skipped.id, work.id]])
+
+  let notifications = 0
+  store.subscribe(() => { notifications += 1 })
+  store.includePending(work.id, [skipped.id])
+  assert.equal(notifications, 0)
+
+  store.discardWork(work.id, 'Cancelled')
+  assert.deepEqual(included(store), [])
+  rejects(() => store.includePending(work.id, [skipped.id]), /can no longer change/)
+})
+
+test('limits how many pending entries one work takes up', (t) => {
+  const { store } = setup(t)
+  const { session } = shortWork(store, 'Source')
+  const ids = Array.from({ length: 51 }, (_, index) => (
+    store.addNotDone(session, { what: `Item ${index}`, reason: 'r', resumeWhen: 'w' }).id
+  ))
+  const work = store.createWork(workInput({ title: 'Target', pending: ids.slice(0, 50) }))
+
+  rejects(() => store.includePending(work.id, [ids[50]!]), /at most 50/)
+  assert.equal(store.snapshot().includes.length, 50)
+})
+
+test('releases, dismisses and restores pending entries', (t) => {
+  const { store } = setup(t)
+  const { work: source, changed, skipped } = leftovers(store)
+  const work = store.createWork(workInput({ title: 'Follow up', pending: [changed.id, skipped.id] }))
+
+  rejects(() => store.dismissPending(changed.id), /is in the work “Follow up”/)
+  rejects(() => store.dismissPending(skipped.id), /is in the work “Follow up”/)
+
+  store.releasePending(changed.id)
+  assert.equal(store.events(work.id, 1)[0]!.type, 'pending-released')
+  const events = store.events(work.id).length
+  store.releasePending(changed.id)
+  store.releasePending('nope')
+  assert.equal(store.events(work.id).length, events)
+
+  store.dismissPending(changed.id)
+  store.dismissPending(changed.id)
+  assert.ok(decisionOf(store, changed.id).dismissedAt)
+  assert.equal(store.events(source.id, 1)[0]!.type, 'decision-dismissed')
+  rejects(() => store.includePending(work.id, [changed.id]), /was dismissed/)
+  store.restorePending(changed.id)
+  assert.equal(decisionOf(store, changed.id).dismissedAt, undefined)
+  assert.equal(store.events(source.id, 1)[0]!.type, 'decision-restored')
+
+  const agreed = store.recordUserDecision(work.id, { what: 'Keep REST', why: 'Known' })
+  rejects(() => store.dismissPending(agreed.id), /is not pending/)
+  rejects(() => store.restorePending(agreed.id), /is not pending/)
+})
+
+test('what the user leaves out is born resolved and can be restored', (t) => {
+  const { store } = setup(t)
+  const { task } = shortWork(store, 'Running')
+  store.discardTask(task.id, 'Not needed', 'When asked')
+  const [entry] = store.snapshot().notDone
+
+  assert.equal(entry!.dismissedAt, entry!.createdAt)
+  rejects(() => store.createWork(workInput({ pending: [entry!.id] })), /was dismissed/)
+  store.restorePending(entry!.id)
+  store.createWork(workInput({ pending: [entry!.id] }))
+  assert.equal(store.snapshot().includes.length, 1)
+})
+
+test('closing a work keeps what it did and frees the rest', (t) => {
+  const { store } = setup(t)
+  const { changed, skipped } = leftovers(store)
+  const { work, task, session } = shortWork(store, 'Follow up', [changed.id, skipped.id])
+  store.submitTask(session, { evidence: evidenceFor(task.criteria), decisions: 'none' })
+  store.recordTaskResult(task.id, { passed: true, note: '' })
+
+  rejects(() => store.closeWork(work.id, ['nope']), /does not take up the pending item nope/)
+  assert.equal(store.snapshot().includes.length, 2)
+  store.closeWork(work.id, [changed.id])
+
+  const [done, ...others] = store.snapshot().includes
+  assert.deepEqual([done!.entryId, done!.workId, others.length], [changed.id, work.id, 0])
+  assert.ok(done!.doneAt)
+  assert.equal(store.events(work.id, 1)[0]!.type, 'work-closed')
+  assert.equal(store.events(work.id, 2)[1]!.type, 'pending-released')
+  rejects(() => store.releasePending(changed.id), /cannot be released/)
+  rejects(() => store.dismissPending(changed.id), /is in the work “Follow up”/)
+  rejects(() => store.createWork(workInput({ pending: [changed.id] })), /already in the work “Follow up”/)
+  store.createWork(workInput({ title: 'Third', pending: [skipped.id] }))
+
+  // A change after it was done is pending again; the done one stays as history.
+  const again = store.replaceDecision(changed.id, { what: 'Use ulid', why: 'Sortable' })
+  assert.ok(again.pendingAt)
+  assert.equal(store.snapshot().includes[0]!.entryId, changed.id)
+})
+
+test('a work that still has to apply a decision takes up the one that replaces it', (t) => {
+  const { store } = setup(t)
+  const { changed, skipped } = leftovers(store)
+  const { work, task, session } = shortWork(store, 'Follow up', [changed.id, skipped.id])
+  store.submitTask(session, {
+    evidence: evidenceFor(task.criteria), decisions: 'none', pendingDone: [changed.id],
+  })
+
+  const next = store.replaceDecision(changed.id, { what: 'Use ulid', why: 'Sortable' })
+
+  assert.ok(next.pendingAt)
+  assert.deepEqual(store.snapshot().includes, [
+    { entryId: next.id, workId: work.id },
+    { entryId: skipped.id, workId: work.id },
+  ])
+  // Nobody is implementing now; once the task is back, its session is told.
+  const messages = () => store.snapshot().messages.filter((message) => message.text.includes('changed a pending item'))
+  assert.equal(messages().length, 0)
+  store.recordTaskResult(task.id, { passed: false, note: 'Broken' })
+  const last = store.replaceDecision(next.id, { what: 'Use ksuid', why: 'Shorter' })
+  assert.deepEqual(messages().map((message) => [message.workId, message.tileId]), [[work.id, session.tileId]])
+  assert.ok(messages()[0]!.text.includes(`New id: ${last.id}`))
+})
+
+test('a task reports the pending entries it did', (t) => {
+  const { store } = setup(t)
+  const { changed, skipped } = leftovers(store)
+  const { work, task, session } = shortWork(store, 'Follow up', [changed.id, skipped.id])
+  const submit = (pendingDone?: string[]) => store.submitTask(session, {
+    evidence: evidenceFor(task.criteria), decisions: 'none', ...(pendingDone ? { pendingDone } : {}),
+  })
+  const reported = () => store.snapshot().includes.map((include) => include.reportedBy)
+  const sendBack = () => store.recordTaskResult(task.id, { passed: false, note: 'Broken' })
+
+  rejects(() => submit([changed.id, 'nope']), /has no open pending item nope/)
+  assert.deepEqual(reported(), [undefined, undefined])
+  submit([changed.id, skipped.id])
+  assert.deepEqual(reported(), [task.id, task.id])
+
+  sendBack()
+  submit()
+  assert.deepEqual(reported(), [task.id, task.id])
+  sendBack()
+  store.resumeTask(task.id)
+  submit([skipped.id])
+  assert.deepEqual(reported(), [undefined, task.id])
+
+  sendBack()
+  store.discardTask(task.id, 'Out of scope', 'Later')
+  assert.deepEqual(reported(), [undefined, undefined])
+  assert.equal(store.snapshot().includes.length, 2)
+  assert.equal(work.id, store.snapshot().includes[0]!.workId)
+})
+
+test('fills in what is pending and resolved when migrating a version 2 database', (t) => {
+  const { databasePath } = setup(t)
+  const oldPath = `${databasePath}.v2`
+  const old = openWorkDatabase(oldPath, WORK_MIGRATIONS.slice(0, 2))
+  const addWork = (id: string, phase: string, updatedAt: string) => old.prepare(
+    `INSERT INTO works (id, work_key, title, objective, criteria, flow, phase, design, created_at, updated_at)
+     VALUES (?, ?, 't', 'o', '[]', 'short', ?, '{}', '1', ?)`,
+  ).run(id, id, phase, updatedAt)
+  const addTask = (id: string, number: number, stage: string, updatedAt: string) => old.prepare(
+    `INSERT INTO tasks (id, work_id, number, workspace_id, title, description, criteria, depends_on, stage,
+     evidence, rounds, failed_rounds, created_at, updated_at)
+     VALUES (?, 'open', ?, 'api', 't', '', '[]', '[]', ?, '[]', '[]', 0, '1', ?)`,
+  ).run(id, number, stage, updatedAt)
+  const addDecision = (id: string, workId: string, taskId: string | null, state = 'accepted', replacedBy: string | null = null) => {
+    old.prepare(
+      `INSERT INTO decisions (id, work_id, task_id, stage, what, why, if_wrong, author, state, replaced_by, created_at)
+       VALUES (?, ?, ?, 'implement', 'w', 'y', '', 'user', ?, ?, '5')`,
+    ).run(id, workId, taskId, state, replacedBy)
+  }
+  const addChange = (id: string, workId: string, taskId: string | null) => {
+    addDecision(`before-${id}`, workId, taskId, 'replaced', id)
+    addDecision(id, workId, taskId)
+  }
+  addWork('open', 'tasks', '9')
+  addWork('closed', 'done', '2')
+  addWork('closed-later', 'discarded', '9')
+  addTask('T-1', 1, 'done', '2')
+  addTask('T-2', 2, 'discarded', '9')
+  addTask('T-3', 3, 'implement', '2')
+  addChange('after-task', 'open', 'T-1')
+  addChange('before-task-end', 'open', 'T-2')
+  addChange('task-running', 'open', 'T-3')
+  addChange('after-work', 'closed', null)
+  addChange('before-work-end', 'closed-later', null)
+  addDecision('not-a-change', 'closed', null)
+  for (const author of ['user', 'agent']) {
+    old.prepare(
+      `INSERT INTO not_done (id, work_id, stage, what, reason, resume_when, author, created_at)
+       VALUES (?, 'open', 'implement', 'w', 'r', 'v', ?, '5')`,
+    ).run(author, author)
+  }
+  old.close()
+
+  const store = createWorkStore({ databasePath: oldPath })
+  const snapshot = store.snapshot()
+  assert.deepEqual(
+    snapshot.decisions.filter((decision) => decision.pendingAt !== undefined)
+      .map((decision) => [decision.id, decision.pendingAt]),
+    [['after-task', '5'], ['after-work', '5']],
+  )
+  assert.deepEqual(
+    snapshot.notDone.map((entry) => [entry.id, entry.dismissedAt]),
+    [['user', '5'], ['agent', undefined]],
+  )
+  assert.deepEqual(snapshot.includes, [])
+  assert.ok(existsSync(`${oldPath}.v2.bak`))
+  // Before the temporary folder is removed.
+  store.close()
 })

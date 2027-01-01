@@ -1,6 +1,7 @@
 import type { AgentActiveSession } from '@shared/types'
 import {
   WORK_LIMITS,
+  decisionBefore,
   isTaskFinished,
   isTaskStopped,
   openQuestionsOf,
@@ -8,6 +9,7 @@ import {
   pendingForUser,
   type Work,
   type WorkDecision,
+  type WorkInclude,
   type WorkMessage,
   type WorkNotDone,
   type WorkPending,
@@ -167,30 +169,6 @@ export function entryWorkspaceIds(snapshot: WorkSnapshot, entry: WorkDecision | 
   return snapshot.works.find((work) => work.id === entry.workId)?.workspaceIds ?? []
 }
 
-export interface DecisionFollowUp {
-  /** What has to be created to put a changed decision into practice. */
-  kind: 'task' | 'work'
-  /** Why it is needed; a key of `work.decisions`. */
-  reason: 'taskFinished' | 'workFinished' | 'noTask'
-  /** False when an unfinished task can still pick the change up. */
-  suggested: boolean
-}
-
-/** Null when the session that took the decision is told about the change and applies it. */
-export function decisionFollowUp(
-  snapshot: WorkSnapshot,
-  decision: Pick<WorkDecision, 'workId' | 'taskId'>,
-): DecisionFollowUp | null {
-  const work = snapshot.works.find((candidate) => candidate.id === decision.workId)
-  if (!work) return null
-  if (!isWorkActive(work)) return { kind: 'work', reason: 'workFinished', suggested: true }
-  if (work.phase !== 'tasks') return null
-  const tasks = snapshot.tasks.filter((task) => task.workId === work.id)
-  if (decision.taskId === undefined) return { kind: 'task', reason: 'noTask', suggested: tasks.every(isTaskFinished) }
-  const task = tasks.find((candidate) => candidate.id === decision.taskId)
-  return task && !isTaskFinished(task) ? null : { kind: 'task', reason: 'taskFinished', suggested: true }
-}
-
 export function filterEntries<Entry extends WorkDecision | WorkNotDone>(
   snapshot: WorkSnapshot,
   entries: readonly Entry[],
@@ -210,22 +188,113 @@ function searchText(value: string): string {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 }
 
+/** True for a text that has every word of the query. */
+function queryMatcher(query: string): (text: string) => boolean {
+  const words = searchText(query).split(/\s+/).filter(Boolean)
+  return (text) => {
+    const searched = searchText(text)
+    return words.every((word) => searched.includes(word))
+  }
+}
+
+/** Why it was decided, or why it was left out. */
+export function entryReason(entry: WorkDecision | WorkNotDone): string {
+  return 'state' in entry ? entry.why : entry.reason
+}
+
+function entryText(snapshot: WorkSnapshot, entry: WorkDecision | WorkNotDone): string {
+  const work = snapshot.works.find((candidate) => candidate.id === entry.workId)
+  const task = snapshot.tasks.find((candidate) => candidate.id === entry.taskId)
+  const previous = 'state' in entry ? decisionBefore(snapshot, entry) : undefined
+  return [entry.what, entryReason(entry), previous?.what, work?.title, task?.id, task?.title].join('\n')
+}
+
+export function searchEntries<Entry extends WorkDecision | WorkNotDone>(
+  snapshot: WorkSnapshot,
+  entries: readonly Entry[],
+  query: string,
+): Entry[] {
+  const matches = queryMatcher(query)
+  return entries.filter((entry) => matches(entryText(snapshot, entry)))
+}
+
+/** A changed decision or something left undone: what can be pending. */
+export type PendingEntry =
+  | { kind: 'changed'; entry: WorkDecision }
+  | { kind: 'left-out'; entry: WorkNotDone }
+
+export type PendingKind = PendingEntry['kind']
+export type PendingStatus = 'pending' | 'in-work' | 'done' | 'dismissed'
+/** One choice of the Pending list: everything pending, one kind of it, or what is not pending anymore. */
+export type PendingShown = 'all' | PendingKind | Exclude<PendingStatus, 'pending'>
+
+export function includeOf(snapshot: WorkSnapshot, entryId: string): WorkInclude | undefined {
+  return snapshot.includes.find((include) => include.entryId === entryId)
+}
+
+/** Every changed decision and thing left undone, whatever happened with it. Latest first. */
+export function changedAndLeftOut(snapshot: WorkSnapshot): PendingEntry[] {
+  const changed: PendingEntry[] = snapshot.decisions
+    .filter((entry) => entry.pendingAt !== undefined && entry.state !== 'replaced')
+    .map((entry) => ({ kind: 'changed', entry }))
+  const leftOut: PendingEntry[] = snapshot.notDone.map((entry) => ({ kind: 'left-out', entry }))
+  return [...changed, ...leftOut].sort((left, right) => right.entry.createdAt.localeCompare(left.entry.createdAt))
+}
+
+export function pendingStatus(snapshot: WorkSnapshot, entry: WorkDecision | WorkNotDone): PendingStatus {
+  const include = includeOf(snapshot, entry.id)
+  if (include) return include.doneAt ? 'done' : 'in-work'
+  return entry.dismissedAt === undefined ? 'pending' : 'dismissed'
+}
+
+/** What no work has taken up and the user has not dismissed. Latest first. */
+export function pendingEntries(snapshot: WorkSnapshot): PendingEntry[] {
+  return changedAndLeftOut(snapshot).filter(({ entry }) => pendingStatus(snapshot, entry) === 'pending')
+}
+
+export function showPending(
+  snapshot: WorkSnapshot,
+  items: readonly PendingEntry[],
+  shown: PendingShown,
+): PendingEntry[] {
+  return items.filter(({ kind, entry }) => {
+    const status = pendingStatus(snapshot, entry)
+    if (shown === 'all' || shown === 'changed' || shown === 'left-out') {
+      return status === 'pending' && (shown === 'all' || kind === shown)
+    }
+    return status === shown
+  })
+}
+
+/** Without `workspaceIds` any workspace counts; with an empty list, none does. */
+export function filterPending(
+  snapshot: WorkSnapshot,
+  items: readonly PendingEntry[],
+  { workspaceIds, kind, query = '' }: { workspaceIds?: readonly string[]; kind?: PendingKind; query?: string },
+): PendingEntry[] {
+  const matches = queryMatcher(query)
+  return items.filter((item) => (
+    (!kind || item.kind === kind)
+    && (!workspaceIds || entryWorkspaceIds(snapshot, item.entry).some((id) => workspaceIds.includes(id)))
+    && matches(entryText(snapshot, item.entry))
+  ))
+}
+
 /** Done and discarded works that have every word of the query, latest first. */
 export function filterFinishedWorks(
   snapshot: WorkSnapshot,
   works: readonly Work[],
   { query, result }: { query: string; result: FinishedResultFilter },
 ): Work[] {
-  const words = searchText(query).split(/\s+/).filter(Boolean)
+  const matches = queryMatcher(query)
   return works
     .filter((work) => {
       if (result !== 'all' && work.phase !== result) return false
       const tasks = snapshot.tasks.filter((task) => task.workId === work.id)
-      const text = searchText([
+      return matches([
         work.title, work.key, work.objective, work.discardReason ?? '',
         ...tasks.flatMap((task) => [task.id, task.title]),
       ].join('\n'))
-      return words.every((word) => text.includes(word))
     })
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 }

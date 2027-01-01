@@ -18,6 +18,8 @@ export const WORK_LIMITS = {
   workspaces: 20,
   tasksPerDesign: 30,
   options: 6,
+  /** Pending entries one work can include. */
+  pendingPerWork: 50,
   /** Consecutive failed rounds after which a task stops and waits for the user. */
   failedRounds: 2,
 } as const
@@ -127,6 +129,10 @@ export interface WorkDecision {
   state: 'to-review' | 'accepted' | 'replaced'
   replacedBy?: string
   createdAt: string
+  /** Set on a decision of the user whose change no session applies: a work has to put it into practice. */
+  pendingAt?: string
+  /** Set by the user: the decision stays, and nothing has to be done about it. It can be restored. */
+  dismissedAt?: string
 }
 
 export interface WorkNotDone {
@@ -141,6 +147,20 @@ export interface WorkNotDone {
   createdAt: string
   /** Set by the user: nobody has to take it up. It can be restored. */
   dismissedAt?: string
+}
+
+/**
+ * A pending entry a work takes up: a changed decision or something left undone. The entry may come from
+ * another work and is in one work at a time.
+ */
+export interface WorkInclude {
+  /** Id of a WorkDecision or a WorkNotDone. */
+  entryId: string
+  workId: string
+  /** Task whose session said it did it. The user has the last word when the work closes. */
+  reportedBy?: string
+  /** Set when the work closes with the entry done. */
+  doneAt?: string
 }
 
 /** An agent session Yira opened for a work or one of its tasks. */
@@ -182,12 +202,13 @@ export interface WorkSnapshot {
   questions: WorkQuestion[]
   decisions: WorkDecision[]
   notDone: WorkNotDone[]
+  includes: WorkInclude[]
   sessions: WorkSession[]
   messages: WorkMessage[]
 }
 
 export const EMPTY_WORK_SNAPSHOT: WorkSnapshot = {
-  works: [], tasks: [], questions: [], decisions: [], notDone: [], sessions: [], messages: [],
+  works: [], tasks: [], questions: [], decisions: [], notDone: [], includes: [], sessions: [], messages: [],
 }
 
 // Inputs
@@ -198,6 +219,8 @@ export interface WorkCreateInput {
   criteria: string[]
   workspaceIds: string[]
   flow: WorkFlow
+  /** Ids of the pending entries the work takes up. In an update it replaces the whole list. */
+  pending?: string[]
 }
 
 export type WorkUpdateInput = Partial<Omit<WorkCreateInput, 'flow'>>
@@ -248,6 +271,49 @@ export function nextTaskStage(stage: WorkTaskStage, flow: WorkFlow): WorkTaskSta
 
 export function isTaskFinished(task: Pick<WorkTask, 'stage'>): boolean {
   return task.stage === 'done' || task.stage === 'discarded'
+}
+
+/** What a changed decision needs to be put into practice. */
+export interface DecisionFollowUp {
+  kind: 'task' | 'work'
+  /** Why it is needed; a key of `work.decisions`. */
+  reason: 'taskFinished' | 'workFinished' | 'noTask'
+  /** False when an unfinished task can still pick the change up. */
+  suggested: boolean
+}
+
+/** Null when the session that took the decision is told about the change and applies it. */
+export function decisionFollowUp(
+  snapshot: Pick<WorkSnapshot, 'works' | 'tasks'>,
+  decision: Pick<WorkDecision, 'workId' | 'taskId'>,
+): DecisionFollowUp | null {
+  const work = snapshot.works.find((candidate) => candidate.id === decision.workId)
+  if (!work) return null
+  if (work.phase === 'done' || work.phase === 'discarded') return { kind: 'work', reason: 'workFinished', suggested: true }
+  if (work.phase !== 'tasks') return null
+  const tasks = snapshot.tasks.filter((task) => task.workId === work.id)
+  if (decision.taskId === undefined) return { kind: 'task', reason: 'noTask', suggested: tasks.every(isTaskFinished) }
+  const task = tasks.find((candidate) => candidate.id === decision.taskId)
+  return task && !isTaskFinished(task) ? null : { kind: 'task', reason: 'taskFinished', suggested: true }
+}
+
+/** What the code follows today: changes that nobody applied yet are skipped. */
+export function appliedDecision(
+  snapshot: Pick<WorkSnapshot, 'decisions' | 'includes'>,
+  decision: WorkDecision,
+): WorkDecision {
+  if (!decision.pendingAt) return decision
+  if (snapshot.includes.some((include) => include.entryId === decision.id && include.doneAt !== undefined)) return decision
+  return decisionBefore(snapshot, decision) ?? decision
+}
+
+/** What the code follows before a change. */
+export function decisionBefore(
+  snapshot: Pick<WorkSnapshot, 'decisions' | 'includes'>,
+  decision: Pick<WorkDecision, 'id'>,
+): WorkDecision | undefined {
+  const previous = snapshot.decisions.find((candidate) => candidate.replacedBy === decision.id)
+  return previous && appliedDecision(snapshot, previous)
 }
 
 /** Ids of the unfinished tasks this one waits for. */

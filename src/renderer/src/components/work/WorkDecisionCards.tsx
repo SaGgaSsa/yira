@@ -1,12 +1,10 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { WORK_LIMITS, type Work, type WorkDecision, type WorkNotDone } from '@shared/work'
-import { decisionFollowUp, entryWorkspaceIds, formatWorkTime } from '@/utils/workView'
+import { WORK_LIMITS, decisionFollowUp, type Work, type WorkDecision, type WorkNotDone } from '@shared/work'
+import { entryWorkspaceIds, formatWorkTime, includeOf } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
-import { ChangeDecisionForm, CreateWorkButton, useApplyDecision } from './entries'
-import { SectionLabel, WorkspaceChip, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
-
-export const linkClass = 'text-left text-text-primary underline decoration-border-visible underline-offset-4 hover:decoration-text-primary focus-visible:outline-2 focus-visible:outline-accent'
+import { ChangeDecisionForm, IncludedIn, useApplyDecision } from './entries'
+import { SectionLabel, WorkspaceChip, linkClass, workButtonClass, workFieldClass, type WorkViewContext } from './shared'
 
 /** How a card takes part in the selection and the roving focus of the list. */
 export interface CardSelection {
@@ -15,20 +13,86 @@ export interface CardSelection {
   onCurrent: () => void
 }
 
-function Card({ id, current, cardRef, onCurrent, children }: CardSelection & {
+/** Keys typed inside a form belong to it. A checkbox takes none of them. */
+function comesFromForm(event: React.KeyboardEvent): boolean {
+  for (let node = event.target as Node | null; node && node !== event.currentTarget; node = node.parentNode) {
+    const element = node as Element
+    if (/^(form|textarea|select)$/i.test(element.tagName)) return true
+    if (/^input$/i.test(element.tagName) && element.getAttribute('type') !== 'checkbox') return true
+  }
+  return false
+}
+
+/** Selection and roving focus of a column of cards, moved with the arrows. */
+export function useCardList(rows: readonly { id: string }[]) {
+  const [selectedId, setSelectedId] = useState('')
+  const cards = useRef(new Map<string, HTMLLIElement>())
+  const pendingFocus = useRef('')
+  const selected = rows.find((row) => row.id === selectedId) ?? rows[0]
+
+  useEffect(() => {
+    const card = cards.current.get(pendingFocus.current)
+    if (!card) return
+    pendingFocus.current = ''
+    card.focus({ preventScroll: true })
+    card.scrollIntoView?.({ block: 'nearest' })
+  })
+
+  /** The focus lands once the card is rendered, which may take a later render. */
+  const focusCard = (id: string) => {
+    pendingFocus.current = id
+    setSelectedId(id)
+  }
+
+  return {
+    selectedId: selected?.id,
+    focusCard,
+    /** Focuses a card that stays where it is. */
+    focusNow: (id: string) => cards.current.get(id)?.focus({ preventScroll: true }),
+    /** For a card that leaves the list: the one after it, or else the one before. */
+    focusNeighbour: (id: string) => {
+      const index = rows.findIndex((row) => row.id === id)
+      const next = rows[index + 1] ?? rows[index - 1]
+      if (next) focusCard(next.id)
+    },
+    reset: () => setSelectedId(''),
+    handleKeys: (event: React.KeyboardEvent, shortcuts: Record<string, (() => void) | undefined> = {}) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || !selected || comesFromForm(event)) return
+      const move = (step: number) => {
+        const next = rows[rows.indexOf(selected) + step]
+        if (next) focusCard(next.id)
+      }
+      const action = { ArrowDown: () => move(1), ArrowUp: () => move(-1), ...shortcuts }[event.key]
+      if (!action) return
+      event.preventDefault()
+      action()
+    },
+    selection: (id: string): CardSelection => ({
+      current: id === selected?.id,
+      cardRef: (element) => {
+        if (element) cards.current.set(id, element)
+        else cards.current.delete(id)
+      },
+      onCurrent: () => setSelectedId(id),
+    }),
+  }
+}
+
+export function Card({ id, current, checked, cardRef, onCurrent, children }: CardSelection & {
   id: string
+  /** For cards that can be checked, whose accent border says they are. */
+  checked?: boolean
   children: React.ReactNode
 }): React.ReactElement {
+  const border = checked ?? current ? 'border-accent' : current ? 'border-border-visible' : 'border-border'
   return (
     <li
       ref={cardRef}
       data-work-entry={id}
       tabIndex={current ? 0 : -1}
       aria-current={current || undefined}
-      // The scroll margin keeps the card clear of the sticky bar.
-      className={`flex scroll-mt-20 flex-col gap-3.5 rounded-xl border bg-bg-secondary px-6 py-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-        current ? 'border-accent' : 'border-border'
-      }`}
+      // The scroll margins keep the card clear of the sticky bars.
+      className={`flex scroll-mb-24 scroll-mt-20 flex-col gap-3.5 rounded-xl border bg-bg-secondary px-6 py-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${border}`}
       onFocus={onCurrent}
       onClick={onCurrent}
     >
@@ -37,7 +101,7 @@ function Card({ id, current, cardRef, onCurrent, children }: CardSelection & {
   )
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }): React.ReactElement {
+export function Field({ label, children }: { label: string; children: React.ReactNode }): React.ReactElement {
   return (
     <p className="whitespace-pre-wrap break-words text-base text-text-primary">
       <span className="text-text-secondary">{label}: </span>
@@ -47,9 +111,10 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 /** Task or work, workspaces, stage and time an entry comes from. */
-function EntrySource({ context, entry, children }: {
+export function EntrySource({ context, entry, hideStage, children }: {
   context: WorkViewContext
   entry: WorkDecision | WorkNotDone
+  hideStage?: boolean
   children?: React.ReactNode
 }): React.ReactElement {
   const { t } = useTranslation()
@@ -66,7 +131,7 @@ function EntrySource({ context, entry, children }: {
         <button type="button" className={`${linkClass} min-w-0 break-words`} onClick={() => context.openWork(work.id)}>{work.title}</button>
       )}
       {entryWorkspaceIds(context.snapshot, entry).map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
-      <span>{t(`work.stages.${entry.stage}`)}</span>
+      {!hideStage && <span>{t(`work.stages.${entry.stage}`)}</span>}
       <span className="tabular-nums">{formatWorkTime(entry.createdAt)}</span>
     </div>
   )
@@ -90,6 +155,7 @@ export function DecisionCard({ context, decision, showState, changing, onChangin
   const toReview = decision.state === 'to-review'
   // A change that was only recorded can still be put into practice later.
   const followUp = previous && !replaced ? decisionFollowUp(context.snapshot, decision) : null
+  const include = includeOf(context.snapshot, decision.id)
   const mainClass = selection.current ? workButtonClass.primary : workButtonClass.secondary
 
   return (
@@ -137,47 +203,13 @@ export function DecisionCard({ context, decision, showState, changing, onChangin
               <button type="button" className={mainClass} onClick={onAgree}>{t('work.decisions.agree')}</button>
             )}
             <button type="button" className={workButtonClass.secondary} onClick={() => onChanging(true)}>{t('work.change')}</button>
-            {previous && followUp && (
+            {include ? <IncludedIn context={context} include={include} /> : previous && followUp && decision.dismissedAt === undefined && (
               <button type="button" className={toReview ? workButtonClass.secondary : mainClass} onClick={() => apply(previous, decision)}>
                 {t(followUp.kind === 'task' ? 'work.decisions.createTask' : 'work.decisions.createWork')}
               </button>
             )}
           </div>
         ))}
-      </div>
-    </Card>
-  )
-}
-
-export function NotDoneCard({ context, entry, onDismiss, onRestore, ...selection }: CardSelection & {
-  context: WorkViewContext
-  entry: WorkNotDone
-  onDismiss: () => void
-  onRestore: () => void
-}): React.ReactElement {
-  const { t } = useTranslation()
-  const dismissed = entry.dismissedAt !== undefined
-  return (
-    <Card id={entry.id} {...selection}>
-      <h2 className={`whitespace-pre-wrap break-words text-base font-semibold ${dismissed ? 'text-text-secondary' : 'text-text-display'}`}>
-        {entry.what}
-      </h2>
-      {entry.reason && <Field label={t('work.decisions.reason')}>{entry.reason}</Field>}
-      {entry.resumeWhen && <Field label={t('work.decisions.resumeWhen')}>{entry.resumeWhen}</Field>}
-      <div className="flex flex-wrap items-center gap-3">
-        <EntrySource context={context} entry={entry}>
-          {dismissed && <span>{t('work.decisions.dismissed')}</span>}
-        </EntrySource>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {dismissed ? (
-            <button type="button" className={workButtonClass.secondary} onClick={onRestore}>{t('work.decisions.restore')}</button>
-          ) : (
-            <>
-              <button type="button" className={workButtonClass.secondary} onClick={onDismiss}>{t('work.decisions.dismiss')}</button>
-              <CreateWorkButton context={context} entry={entry} variant={selection.current ? 'primary' : 'secondary'} />
-            </>
-          )}
-        </div>
       </div>
     </Card>
   )

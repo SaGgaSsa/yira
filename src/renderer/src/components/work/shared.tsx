@@ -12,12 +12,16 @@ export interface NewWorkDraft {
   title: string
   objective: string
   workspaceIds: string[]
+  /** Pending entries already marked. */
+  pendingIds?: string[]
 }
 
 export interface NewTaskDraft {
   title: string
   description: string
   workspaceId?: string
+  /** Pending entry the task applies. */
+  pendingId?: string
 }
 
 /** What to show first in the page of a work. */
@@ -40,6 +44,8 @@ export interface WorkViewContext {
   onOpenSession: (workspaceId: string, tileId: string) => void
   openWork: (workId: string, focus?: WorkFocus) => void
   openList: () => void
+  /** Opens the page that asks which pending entries were done, to finish the work. */
+  finishWork: (workId: string) => void
   /** Opens the new work form already filled. */
   createWorkFrom: (draft: NewWorkDraft) => void
 }
@@ -55,6 +61,8 @@ export const workButtonClass = {
   small: `shrink-0 rounded-full border border-border-visible px-3 py-1 text-sm text-text-primary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`,
   icon: `inline-flex size-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-display ${focusClass}`,
 }
+
+export const linkClass = 'text-left text-text-primary underline decoration-border-visible underline-offset-4 hover:decoration-text-primary focus-visible:outline-2 focus-visible:outline-accent'
 
 export const workFieldClass = `w-full rounded-lg border border-border-visible bg-bg-secondary px-3 py-2 text-base text-text-display disabled:opacity-60 ${focusClass}`
 
@@ -311,6 +319,11 @@ export function MarkDoneButton({ context, work, disabled, describedBy }: {
 }): React.ReactElement {
   const { t } = useTranslation()
   const markDone = async () => {
+    // With pending entries in it, the work is finished on a page that asks about them.
+    if (context.snapshot.includes.some((include) => include.workId === work.id && !include.doneAt)) {
+      context.finishWork(work.id)
+      return
+    }
     const confirmed = await requestConfirm({
       title: t('work.prompt.closeTitle'),
       message: t('work.prompt.closeMessage', { title: work.title }),

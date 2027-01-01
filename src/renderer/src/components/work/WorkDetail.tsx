@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WORK_STAGES, type Work, type WorkStage, type WorkTaskStage } from '@shared/work'
 import { taskStatus } from '@/utils/workView'
-import { CreateWorkButton, DecisionActions } from './entries'
+import { CreateWorkButton, DecisionActions, IncludedEntries } from './entries'
 import { SegmentedControl } from '../settings/controls'
 import { WorkPageHeader, WorkPageLayout, WorkspaceChip, type WorkFocus, type WorkViewContext } from './shared'
 import { WorkDetailAside } from './WorkDetailAside'
@@ -97,6 +97,9 @@ export function WorkDetail({ context, work, focus }: {
             </details>
           </Line>
         )}
+        {stage === 'define' && context.snapshot.includes.some((include) => include.workId === work.id) && (
+          <Line label={t('work.backlog.title')}><IncludedEntries context={context} workId={work.id} /></Line>
+        )}
         {stage === 'design' && work.design.status === 'approved' && (
           <Line label={t('work.detail.delivered')}>
             {t('work.detail.deliveredDesign', { count: work.design.tasks.length })}
@@ -121,7 +124,7 @@ export function WorkDetail({ context, work, focus }: {
           <Line
             key={entry.id}
             label={t('work.detail.notDone')}
-            action={entry.dismissedAt === undefined && <CreateWorkButton context={context} entry={entry} />}
+            action={<CreateWorkButton context={context} entry={entry} />}
           >
             {entry.what}
             <p className="text-sm text-text-secondary">

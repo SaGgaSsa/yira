@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WORK_LIMITS, WORK_STAGES, type Work, type WorkFlow, type WorkStage } from '@shared/work'
-import { splitLines, startBlocker } from '@/utils/workView'
+import { changedAndLeftOut, filterPending, includeOf, splitLines, startBlocker } from '@/utils/workView'
 import { MultiSelectMenu } from '../SelectMenu'
 import {
   DiscardWorkButton,
@@ -13,6 +13,7 @@ import {
   type NewWorkDraft,
   type WorkViewContext,
 } from './shared'
+import { WorkPendingTable } from './WorkPendingTable'
 
 const ACTORS: Record<WorkStage, string> = {
   define: 'actorDefine',
@@ -36,13 +37,27 @@ export function WorkCreateForm({ context, work, initial }: {
   const [workspaceIds, setWorkspaceIds] = useState<string[]>(work?.workspaceIds ?? initial?.workspaceIds ?? [])
   const [flow, setFlow] = useState<WorkFlow>(work?.flow ?? context.defaults.defaultFlow)
   const [saving, setSaving] = useState(false)
+  const [marked, setMarked] = useState<readonly string[]>(() => work
+    ? context.snapshot.includes.filter((include) => include.workId === work.id).map((include) => include.entryId)
+    : initial?.pendingIds ?? [])
+  // The ones marked beforehand go first; marking another does not move the rows.
+  const [first] = useState(() => new Set(marked))
+  // Free entries, and the ones this work already has.
+  const available = changedAndLeftOut(context.snapshot).filter(({ entry }) => {
+    const include = includeOf(context.snapshot, entry.id)
+    return include ? include.workId === work?.id : entry.dismissedAt === undefined
+  })
+  const offered = filterPending(context.snapshot, available, { workspaceIds })
+    .sort((left, right) => Number(first.has(right.entry.id)) - Number(first.has(left.entry.id)))
+  // What left the chosen workspaces stays marked, but is not sent.
+  const pending = offered.map(({ entry }) => entry.id).filter((id) => marked.includes(id))
   const criteria = splitLines(criteriaText)
   const blocker = startBlocker({ title, objective, criteria, workspaceIds })
   // Criteria are only needed to start.
   const savable = Boolean(title.trim() && objective.trim()) && workspaceIds.length > 0
 
   const submit = async (start: boolean) => {
-    const fields = { title: title.trim(), objective: objective.trim(), criteria, workspaceIds }
+    const fields = { title: title.trim(), objective: objective.trim(), criteria, workspaceIds, pending }
     let workId = work?.id
     setSaving(true)
     const saved = await context.run(async () => {
@@ -81,6 +96,9 @@ export function WorkCreateForm({ context, work, initial }: {
             {t(`work.create.${blocker}`, { count: WORK_LIMITS.listItems })}
           </p>
         )}
+        {pending.length > 0 && (
+          <p className="text-sm text-text-secondary">{t('work.backlog.includes', { count: pending.length })}</p>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {work && <DiscardWorkButton context={context} workId={work.id} />}
           <button
@@ -117,14 +135,8 @@ export function WorkCreateForm({ context, work, initial }: {
       </label>
       <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
         {t('work.create.objective')}
-        <textarea className={`${workFieldClass} font-normal`} rows={initial ? 8 : 4} value={objective} maxLength={WORK_LIMITS.text} onChange={(event) => setObjective(event.target.value)} />
+        <textarea className={`${workFieldClass} font-normal`} rows={initial?.objective.includes('\n') ? 8 : 4} value={objective} maxLength={WORK_LIMITS.text} onChange={(event) => setObjective(event.target.value)} />
       </label>
-      <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
-        {t('work.create.criteria')}
-        <span className="text-sm font-normal text-text-secondary">{t('work.create.criteriaHint')}</span>
-        <textarea className={`${workFieldClass} font-normal`} rows={4} value={criteriaText} onChange={(event) => setCriteriaText(event.target.value)} />
-      </label>
-
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-base font-semibold text-text-display">{t('work.create.workspaces')}</legend>
         {context.workspaces.length === 0 ? (
@@ -158,6 +170,20 @@ export function WorkCreateForm({ context, work, initial }: {
         )}
         <p className="text-sm text-text-secondary">{t('work.create.workspacesHint')}</p>
       </fieldset>
+
+      <WorkPendingTable
+        context={context}
+        items={offered}
+        hasWorkspaces={workspaceIds.length > 0}
+        checked={marked}
+        onToggle={(id, checked) => setMarked((current) => checked ? [...current, id] : current.filter((candidate) => candidate !== id))}
+      />
+
+      <label className="flex flex-col gap-2 text-base font-semibold text-text-display">
+        {t('work.create.criteria')}
+        <span className="text-sm font-normal text-text-secondary">{t('work.create.criteriaHint')}</span>
+        <textarea className={`${workFieldClass} font-normal`} rows={4} value={criteriaText} onChange={(event) => setCriteriaText(event.target.value)} />
+      </label>
 
       <fieldset className="shrink-0">
         <legend className="mb-2 text-base font-semibold text-text-display">{t('work.create.flow')}</legend>

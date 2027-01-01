@@ -1,15 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentActiveSession } from '@shared/types'
-import { EMPTY_WORK_SNAPSHOT, type Work, type WorkSnapshot, type WorkTask } from '@shared/work'
+import {
+  EMPTY_WORK_SNAPSHOT,
+  decisionFollowUp,
+  type Work,
+  type WorkDecision,
+  type WorkNotDone,
+  type WorkSnapshot,
+  type WorkTask,
+} from '@shared/work'
 import {
   MESSAGE_GRACE_MS,
   approvalBlocker,
-  decisionFollowUp,
+  changedAndLeftOut,
   errorText,
   filterEntries,
   filterFinishedWorks,
+  filterPending,
   liveWorkSessions,
+  pendingEntries,
+  showPending,
   startBlocker,
   taskStatus,
   undeliveredMessages,
@@ -150,4 +161,51 @@ test('searches finished works by words and result, latest first', () => {
   assert.deepEqual(ids('cli-2'), ['w'])
   assert.deepEqual(ids('form'), ['w'])
   assert.deepEqual(ids('form', 'discarded'), [])
+})
+
+test('pending is what was changed or left out and no work or dismissal has taken, latest first', () => {
+  const decision = (id: string, createdAt: string, extra: Partial<WorkDecision> = {}): WorkDecision => ({
+    id, workId: 'w', stage: 'define', what: id, why: 'Because', ifWrong: '', author: 'user', state: 'accepted', createdAt, ...extra,
+  })
+  const leftOut = (id: string, createdAt: string, extra: Partial<WorkNotDone> = {}): WorkNotDone => ({
+    id, workId: 'w', stage: 'define', what: id, reason: 'Later', resumeWhen: '', author: 'user', createdAt, ...extra,
+  })
+  const data: WorkSnapshot = {
+    ...snapshot,
+    works: [{ id: 'w', title: 'Alta de clientes', workspaceIds: ['web', 'legacy'] } as Work],
+    decisions: [
+      decision('to-review', '9', { state: 'to-review', author: 'agent' }),
+      decision('agreed', '8'),
+      decision('before', '1', { state: 'replaced', replacedBy: 'changed', what: 'Diálogo nativo' }),
+      decision('changed', '5', { pendingAt: '5' }),
+      decision('changed-twice', '2', { pendingAt: '2', state: 'replaced' }),
+    ],
+    notDone: [
+      leftOut('export', '6', { taskId: 'CLI-2' }),
+      leftOut('taken', '4'),
+      leftOut('finished', '3'),
+      leftOut('dropped', '7', { dismissedAt: '7' }),
+    ],
+    includes: [{ entryId: 'taken', workId: 'x' }, { entryId: 'finished', workId: 'x', doneAt: '1' }],
+  }
+  const ids = (items: ReturnType<typeof pendingEntries>) => items.map(({ entry }) => entry.id)
+
+  assert.deepEqual(pendingEntries(data).map(({ kind, entry }) => [kind, entry.id]), [['left-out', 'export'], ['changed', 'changed']])
+  const all = changedAndLeftOut(data)
+  assert.deepEqual(ids(showPending(data, all, 'changed')), ['changed'])
+  assert.deepEqual(ids(showPending(data, all, 'in-work')), ['taken'])
+  assert.deepEqual(ids(showPending(data, all, 'done')), ['finished'])
+  assert.deepEqual(ids(showPending(data, all, 'dismissed')), ['dropped'])
+
+  const free = pendingEntries(data)
+  const filtered = (filter: Parameters<typeof filterPending>[2]) => ids(filterPending(data, free, filter))
+  // The entry of a task belongs only to its workspace; the rest, to all of the work.
+  assert.deepEqual(filtered({ workspaceIds: ['legacy'] }), ['changed'])
+  assert.deepEqual(filtered({ workspaceIds: ['web', 'other'] }), ['export', 'changed'])
+  assert.deepEqual(filtered({ workspaceIds: [] }), [])
+  assert.deepEqual(filtered({ kind: 'left-out' }), ['export'])
+  assert.deepEqual(filtered({ query: 'dialogo NATIVO' }), ['changed'])
+  assert.deepEqual(filtered({ query: 'because clientes' }), ['changed'])
+  assert.deepEqual(filtered({ query: 'later form' }), ['export'])
+  assert.deepEqual(filtered({ query: 'nothing' }), [])
 })

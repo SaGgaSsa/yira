@@ -50,12 +50,12 @@ const snapshot: WorkSnapshot = {
   }],
 }
 
-function fakeApi(data: WorkSnapshot, failure?: string) {
+function fakeApi(data: WorkSnapshot, failure?: string, results: Record<string, unknown> = {}) {
   const calls: unknown[][] = []
   const record = (name: string) => async (...args: unknown[]) => {
     calls.push([name, ...args])
     if (failure) throw new Error(failure)
-    return { workspaceId: 'legacy', tileId: 'tile-1', provider: 'claude' }
+    return results[name] ?? { workspaceId: 'legacy', tileId: 'tile-1', provider: 'claude' }
   }
   const api = new Proxy({} as Record<string, unknown>, {
     get: (target, name: string) => {
@@ -283,6 +283,7 @@ test('fills a new work from something left undone', async () => {
   await clickButton('Save')
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], 'createWork')
+  assert.deepEqual((calls[0][1] as { pending: string[] }).pending, ['n1'])
   await view.unmount()
 })
 
@@ -356,7 +357,7 @@ test('reviews decisions one after another, each with its whole text', async () =
   const { api, calls } = fakeApi({ ...snapshot, decisions: [decided, second] })
   const view = await mount(api)
   await clickButton('Decisions and discards2')
-  assert.match(view.text(), /To review 2All decisions 2Not done 0/)
+  assert.match(view.text(), /To review 2All decisions 2Pending 0/)
   assert.match(view.text(), /Keep the native dialogWhy: It was thereIf wrong: Low/)
   assert.match(view.text(), /Disable the buttonWhy: Fewer clicksIf wrong: Medium/)
 
@@ -420,65 +421,171 @@ test('goes from a replaced decision to the one in its place', async () => {
   await view.unmount()
 })
 
-test('shows why something was left out and offers a work for it', async () => {
-  const view = await mount(fakeApi({
-    ...snapshot,
-    notDone: [{
-      id: 'n1', workId: 'w', stage: 'define', what: 'Search by id', reason: 'Not in the first version',
-      resumeWhen: 'Someone asks', author: 'user', createdAt: '',
-    }],
-  }).api)
-  await clickButton('Decisions and discards0')
-  await clickButton('Not done 1')
-  assert.match(view.text(), /Search by idReason: Not in the first versionResume when: Someone asks/)
-  assert.equal(view.buttons('Create work').length, 1)
-  await view.unmount()
-})
-
 const leftUndone = {
   id: 'n1', workId: 'w', stage: 'define' as const, what: 'Search by id', reason: 'Not in the first version',
   resumeWhen: 'Someone asks', author: 'user' as const, createdAt: '2026-12-31T10:00:00.000Z',
 }
 const undoneLater = { ...leftUndone, id: 'n2', what: 'Export', createdAt: '2026-12-31T09:00:00.000Z' }
 
-test('dismisses something left undone and moves to the next one', async () => {
+/** Picks another choice in the list of the Pending tab; `current` is the text of its button. */
+async function showEntries(current: string, next: string): Promise<void> {
+  await clickButton(current)
+  await clickOption(next)
+}
+
+const inputs = () => Array.from(document.body.getElementsByTagName('input') as ArrayLike<HTMLInputElement>)
+
+/** The checkbox of a pending card, or of a row of the table of a new work. */
+function checkbox(name: string): HTMLInputElement {
+  const found = inputs().find((input) => input.getAttribute('aria-label') === name || input.getAttribute('id') === name)
+  assert.ok(found, `missing checkbox ${name}`)
+  return found
+}
+
+async function toggle(name: string): Promise<void> {
+  const field = checkbox(name)
+  Object.assign(field, { type: 'checkbox', checked: !field.checked })
+  field.dispatchEvent(new Event('click', { bubbles: true }))
+  await flushReact()
+}
+
+const searchField = (label: string) => inputs().find((input) => input.getAttribute('aria-label') === label)!
+
+test('dismisses a pending entry and moves to the next one', async () => {
   const { api, calls } = fakeApi({ ...snapshot, notDone: [leftUndone, undoneLater] })
   const view = await mount(api)
   await clickButton('Decisions and discards0')
-  await clickButton('Not done 2')
-  assert.equal(view.buttons('Show dismissed (0)').length, 0)
+  await clickButton('Pending 2')
+  assert.match(view.text(), /Search by idReason: Not in the first versionResume when: Someone asksLeft outCustomer signuplegacy/)
+  assert.equal(view.buttons('Create work').length, 0)
+  assert.equal(view.buttons('Record decision').length, 0)
 
   await clickButton('Dismiss')
-  assert.deepEqual(calls, [['dismissNotDone', 'n1']])
+  assert.deepEqual(calls, [['dismissPending', 'n1']])
   assert.equal(card('n2').getAttribute('aria-current'), 'true')
+  await fire('data-work-entry', 'n2', 'keydown', { key: 'ArrowUp' })
+  assert.equal(card('n1').getAttribute('aria-current'), 'true')
   await view.unmount()
 })
 
-test('keeps what was dismissed out of the count until asked for, and restores it', async () => {
-  const { api, calls } = fakeApi({ ...snapshot, notDone: [{ ...leftUndone, dismissedAt: '2026-12-31T11:00:00.000Z' }] })
+const replacedRule = {
+  ...decided, id: 'b1', state: 'replaced' as const, replacedBy: 'c1', what: 'Save with a warning',
+}
+const changedRule = {
+  ...decided, id: 'c1', what: 'Reject repeated ids', why: 'Data', author: 'user' as const, state: 'accepted' as const,
+  createdAt: '2026-12-31T12:00:00.000Z', pendingAt: '2026-12-31T12:00:00.000Z',
+}
+const formWork: Work = { ...work, id: 'f', key: 'WEB', title: 'Customer form', workspaceIds: ['web'], flow: 'full', phase: 'design' }
+const filtersLeft = { ...leftUndone, id: 'n3', workId: 'f', what: 'Keep filters' }
+const pendingData: WorkSnapshot = {
+  ...snapshot, questions: [], works: [work, formWork], decisions: [replacedRule, changedRule], notDone: [filtersLeft],
+}
+
+test('selects several pending entries, only counting the visible ones, and creates one work for them', async () => {
+  const { api, calls } = fakeApi(pendingData)
   const view = await mount(api)
   await clickButton('Decisions and discards0')
-  await clickButton('Not done 0')
-  assert.match(view.text(), /Nothing left out\./)
-  assert.doesNotMatch(view.text(), /Search by id/)
+  await clickButton('Pending 2')
+  assert.match(view.text(), /Reject repeated idsBefore: Save with a warningChangedCLI-1: Ruleslegacy/)
+  assert.doesNotMatch(view.text(), /selected/)
 
-  await clickButton('Show dismissed (1)')
-  assert.equal(view.buttons('Hide dismissed')[0]!.getAttribute('aria-expanded'), 'true')
-  assert.match(view.text(), /Search by id/)
-  assert.match(view.text(), /DismissedCustomer signup/)
-  assert.equal(view.buttons('Create work').length, 0)
-  assert.equal(view.buttons('Dismiss').length, 0)
-  await clickButton('Restore')
-  assert.deepEqual(calls, [['restoreNotDone', 'n1']])
+  await toggle('Reject repeated ids')
+  await toggle('Keep filters')
+  assert.match(view.text(), /2 selectedin legacy and web/)
+  await showEntries('All pending 2', 'Changed 1')
+  assert.match(view.text(), /1 selectedin legacy/)
+  await showEntries('Changed 1', 'All pending 2')
+  assert.match(view.text(), /2 selected/)
 
-  // Changing the view closes it.
-  await clickButton('All decisions 0')
-  await clickButton('Not done 0')
-  assert.equal(view.buttons('Show dismissed (1)').length, 1)
+  await clickButton('Create work')
+  const [title] = inputs()
+  assert.equal(title.value, '')
+  assert.equal(textareas()[0].defaultValue, 'Do the pending items included in this work.')
+  assert.ok(checkbox('work-pending-c1').checked && checkbox('work-pending-n3').checked)
+  assert.match(view.text(), /Includes 2 pending\./)
+  await typeIn(title, 'Follow-up')
+  await clickButton('Save')
+  const input = calls[0][1] as { pending: string[]; workspaceIds: string[] }
+  assert.deepEqual(input.pending, ['c1', 'n3'])
+  assert.deepEqual(input.workspaceIds, ['legacy', 'web'])
   await view.unmount()
 })
 
-test('follows a restored card with the focus once it is back in the list', async (t) => {
+test('creates a work for one selected change, or adds the selection to a work in progress', async () => {
+  const { api, calls } = fakeApi(pendingData)
+  const single = await mount(api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Pending 2')
+  await toggle('Reject repeated ids')
+  await clickButton('Create work')
+  assert.equal(inputs()[0].value, 'Reject repeated ids')
+  assert.match(textareas()[0].defaultValue, /Before: Save with a warning\n\nNow: Reject repeated ids\n\nWhy: Data/)
+  await single.unmount()
+
+  const view = await mount(api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Pending 2')
+  await toggle('Reject repeated ids')
+  await clickButton('Clear')
+  assert.doesNotMatch(view.text(), /selected/)
+  // No work in progress has both workspaces.
+  await toggle('Reject repeated ids')
+  await toggle('Keep filters')
+  assert.equal(view.buttons('Add to a work').length, 0)
+  await toggle('Keep filters')
+  await clickButton('Add to a work')
+  await clickOption('Customer signup')
+  assert.deepEqual(calls, [['includePending', 'w', ['c1']]])
+  // It goes to the work.
+  assert.equal(view.buttons('Add task').length, 1)
+  await view.unmount()
+})
+
+test('lists what is in a work, done or dismissed, and searches it', async () => {
+  const { api, calls } = fakeApi({
+    ...pendingData,
+    notDone: [filtersLeft, { ...leftUndone, dismissedAt: '2026-12-31T11:00:00.000Z' }],
+    includes: [{ entryId: 'c1', workId: 'f' }, { entryId: 'n3', workId: 'f', doneAt: '2026-12-31T11:00:00.000Z' }],
+  })
+  const view = await mount(api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Pending 0')
+  assert.match(view.text(), /Nothing pending\./)
+
+  await showEntries('All pending 0', 'In a work 1')
+  assert.match(view.text(), /In “Customer form”/)
+  assert.equal(inputs().filter((input) => input.type === 'checkbox').length, 0)
+  await clickButton('Take out')
+  assert.deepEqual(calls.pop(), ['releasePending', 'c1'])
+
+  await showEntries('In a work 1', 'Done 1')
+  assert.match(view.text(), /Done in “Customer form”/)
+
+  await showEntries('Done 1', 'Dismissed 1')
+  assert.match(view.text(), /Search by id/)
+  await typeIn(searchField('Search pending'), 'nothing like this')
+  assert.match(view.text(), /No results\./)
+  assert.match(view.text(), /Pending 0/)
+  await fire('aria-label', 'Search pending', 'keydown', { key: 'Escape' })
+  await clickButton('Restore')
+  assert.deepEqual(calls, [['restorePending', 'n1']])
+  await view.unmount()
+})
+
+test('searches the decisions and agrees only with the ones found', async () => {
+  const third = { ...decidedLater, id: 'd4', what: 'Disable the link' }
+  const { api, calls } = fakeApi({ ...snapshot, decisions: [decided, decidedLater, third] })
+  const view = await mount(api)
+  await clickButton('Decisions and discards3')
+  await typeIn(searchField('Search decisions'), 'DISABLE')
+  assert.doesNotMatch(view.text(), /native dialog/)
+  assert.match(view.text(), /To review 3All decisions 3/)
+  await clickButton('Agree with all')
+  assert.deepEqual(calls, [['acceptDecision', 'd2'], ['acceptDecision', 'd4']])
+  await view.unmount()
+})
+
+test('follows a restored card with the focus once it is pending again', async (t) => {
   let data: WorkSnapshot = {
     ...snapshot,
     notDone: [leftUndone, { ...undoneLater, dismissedAt: '2026-12-31T11:00:00.000Z' }],
@@ -494,18 +601,21 @@ test('follows a restored card with the focus once it is back in the list', async
   })
   // Restoring mounts the card again, so the new element is the one to watch.
   const createElement = document.createElement
-  const focused: Array<string | null> = []
+  const focused: string[] = []
   document.createElement = ((...args: Parameters<typeof createElement>) => {
     const element = createElement.apply(document, args)
-    element.focus = () => { focused.push(element.getAttribute('data-work-entry')) }
+    element.focus = () => {
+      const id = element.getAttribute('data-work-entry')
+      if (id) focused.push(id)
+    }
     return element
   }) as typeof createElement
   t.after(() => { document.createElement = createElement })
 
   const view = await mount(live)
   await clickButton('Decisions and discards0')
-  await clickButton('Not done 1')
-  await clickButton('Show dismissed (1)')
+  await clickButton('Pending 1')
+  await showEntries('All pending 1', 'Dismissed 1')
   await clickButton('Restore')
   assert.deepEqual(focused, [])
 
@@ -514,9 +624,126 @@ test('follows a restored card with the focus once it is back in the list', async
   await flushReact()
   assert.deepEqual(focused, ['n2'])
   assert.equal(card('n2').getAttribute('aria-current'), 'true')
-  assert.match(view.text(), /Not done 2/)
-  assert.equal(view.buttons('Hide dismissed').length, 0)
+  assert.match(view.text(), /Pending 2/)
+  assert.equal(view.buttons('All pending 2').length, 1)
   await view.unmount()
+})
+
+test('offers a new work the pending entries of its workspaces and keeps the marks', async () => {
+  const { api, calls } = fakeApi({ ...pendingData, decisions: [replacedRule, changedRule, { ...decidedLater, id: 'r1' }] })
+  const view = await mount(api)
+  await clickButton('New work')
+  assert.match(view.text(), /Choose the workspaces to see what is pending in them\./)
+
+  await clickButton('Choose workspaces')
+  await clickOption('legacy')
+  assert.match(view.text(), /All 1Changed 1Left out 00 selected/)
+  assert.match(view.text(), /Reject repeated idsBefore: Save with a warning/)
+  assert.doesNotMatch(view.text(), /Keep filters|Disable the button/)
+  await toggle('work-pending-c1')
+  await clickOption('web')
+  await toggle('work-pending-n3')
+  assert.match(view.text(), /Includes 2 pending\./)
+
+  // Out of the chosen workspaces it is not sent, but it stays marked.
+  await fire('aria-label', 'Remove legacy', 'click')
+  assert.match(view.text(), /Includes 1 pending\./)
+  await clickOption('legacy')
+  assert.match(view.text(), /Includes 2 pending\./)
+
+  await typeIn(searchField('Search pending'), 'filters')
+  assert.doesNotMatch(view.text(), /Reject repeated ids/)
+  await typeIn(searchField('Search pending'), 'nothing like this')
+  assert.match(view.text(), /No results\./)
+  assert.match(view.text(), /Includes 2 pending\./)
+
+  await typeIn(inputs()[0], 'Signup')
+  await typeIn(textareas()[0], 'Sign up')
+  await clickButton('Save')
+  assert.deepEqual((calls[0][1] as { pending: string[] }).pending, ['c1', 'n3'])
+  await view.unmount()
+})
+
+test('sends the whole list of pending entries when a work being defined is saved', async () => {
+  const { api, calls } = fakeApi({
+    ...pendingData,
+    works: [{ ...work, phase: 'define' }, formWork],
+    notDone: [leftUndone],
+    includes: [{ entryId: 'n1', workId: 'w' }],
+  })
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.ok(checkbox('work-pending-n1').checked)
+  assert.equal(checkbox('work-pending-c1').checked, false)
+  await toggle('work-pending-c1')
+  await clickButton('Save')
+  assert.equal(calls[0][0], 'updateWork')
+  // The one it had goes first.
+  assert.deepEqual((calls[0][2] as { pending: string[] }).pending, ['n1', 'c1'])
+  await view.unmount()
+})
+
+/** The last one, which is the confirmation when a dialog is open. */
+async function clickLast(label: string): Promise<void> {
+  const button = Array.from(document.body.getElementsByTagName('button') as ArrayLike<Element>)
+    .filter((candidate) => candidate.textContent === label).at(-1)
+  assert.ok(button, `missing button ${label}`)
+  button.dispatchEvent(new Event('click', { bubbles: true }))
+  await flushReact()
+}
+
+test('asks which pending entries were done before finishing a work', async () => {
+  const finished = { ...snapshot, questions: [], tasks: [{ ...task, stage: 'done' as const }] }
+  const { api, calls } = fakeApi({
+    ...finished,
+    decisions: [replacedRule, changedRule],
+    notDone: [leftUndone],
+    includes: [{ entryId: 'c1', workId: 'w', reportedBy: 'CLI-1' }, { entryId: 'n1', workId: 'w' }],
+  })
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.match(view.text(), /Reject repeated idsReported by CLI-1/)
+
+  await clickButton('Mark as done')
+  assert.match(view.text(), /Were these pending items done\?/)
+  assert.match(view.text(), /Reject repeated idsCLI-1 reported it as done\.Search by idNo task reported it\./)
+  await clickButton('Cancel')
+  assert.doesNotMatch(view.text(), /Were these/)
+  assert.deepEqual(calls, [])
+
+  await clickButton('Mark as done')
+  await clickButton('Mark as done')
+  assert.deepEqual(calls, [['closeWork', 'w', ['c1']]])
+  await view.unmount()
+
+  // Without pending entries it only asks for confirmation.
+  const plain = fakeApi(finished)
+  const other = await mount(plain.api, { initialWorkId: 'w' })
+  await clickButton('Mark as done')
+  assert.doesNotMatch(other.text(), /Were these/)
+  await clickLast('Mark as done')
+  assert.deepEqual(plain.calls, [['closeWork', 'w']])
+  await other.unmount()
+})
+
+test('names the work that has an entry instead of offering another one', async () => {
+  const view = await mount(fakeApi({
+    ...pendingData,
+    notDone: [leftUndone],
+    includes: [{ entryId: 'n1', workId: 'f' }],
+  }).api, { initialWorkId: 'w' })
+  assert.equal(view.buttons('Create work').length, 0)
+  await clickButton('In “Customer form”')
+  assert.match(view.text(), /Your approval/)
+  await view.unmount()
+
+  const done = await mount(fakeApi({
+    ...pendingData,
+    works: [{ ...work, phase: 'done' }, formWork],
+    includes: [{ entryId: 'c1', workId: 'f', doneAt: '2026-12-31T11:00:00.000Z' }],
+  }).api)
+  await clickButton('Decisions and discards0')
+  assert.equal(done.buttons('Done in “Customer form”').length, 1)
+  assert.equal(done.buttons('Create work').length, 0)
+  await done.unmount()
 })
 
 test('keeps a dismissed item in the history of its work, without offering a work for it', async () => {
@@ -535,9 +762,14 @@ async function changeDecision(what: string): Promise<void> {
   await typeIn(why, 'Clearer')
 }
 
+const applied = {
+  ...decided, id: 'd9', what: 'Use our dialog', why: 'Clearer', author: 'user' as const, state: 'accepted' as const,
+  createdAt: '2026-12-31T08:00:00.000Z', pendingAt: '2026-12-31T08:00:00.000Z',
+}
+
 test('changing a decision of a finished work starts the work that applies it', async () => {
-  const finished = { ...snapshot, works: [{ ...work, phase: 'done' as const }], questions: [], decisions: [decided] }
-  const { api, calls } = fakeApi(finished)
+  const finished = { ...snapshot, works: [{ ...work, phase: 'done' as const }], questions: [], decisions: [decided, applied] }
+  const { api, calls } = fakeApi(finished, undefined, { replaceDecision: applied })
   const view = await mount(api)
   await clickButton('Decisions and discards1')
   await changeDecision('Use our dialog')
@@ -549,13 +781,16 @@ test('changing a decision of a finished work starts the work that applies it', a
   const [objective] = Array.from(document.body.getElementsByTagName('textarea') as ArrayLike<HTMLTextAreaElement>)
   assert.match(objective.defaultValue, /Before: Keep the native dialog\n\nNow: Use our dialog\n\nWhy: Clearer/)
   await clickButton('Save')
-  assert.deepEqual((calls.at(-1)?.[1] as unknown as { workspaceIds: string[] }).workspaceIds, ['legacy'])
+  const input = calls.at(-1)?.[1] as unknown as { workspaceIds: string[]; pending: string[] }
+  assert.deepEqual([input.workspaceIds, input.pending], [['legacy'], ['d9']])
   await view.unmount()
 })
 
 test('changing a decision of a finished task creates another task, and of an open one tells its session', async () => {
   const tasks = [{ ...task, stage: 'done' as const }, snapshot.tasks[1]]
-  const { api, calls } = fakeApi({ ...snapshot, tasks, questions: [], decisions: [decided] })
+  const { api, calls } = fakeApi({ ...snapshot, tasks, questions: [], decisions: [decided] }, undefined, {
+    replaceDecision: applied,
+  })
   const view = await mount(api)
   await clickButton('Decisions and discards1')
   await changeDecision('Use our dialog')
@@ -566,6 +801,8 @@ test('changing a decision of a finished task creates another task, and of an ope
   await fire('aria-label', 'New task', 'submit')
   const created = calls[1][1] as { title: string; workspaceId: string; criteria: string[] }
   assert.deepEqual([calls[1][0], created.title, created.workspaceId, created.criteria.length], ['createTask', 'Use our dialog', 'legacy', 2])
+  // The task takes the change up, so it is not pending anymore.
+  assert.deepEqual(calls[2], ['includePending', 'w', ['d9']])
   await view.unmount()
 
   const open = await mount(fakeApi({ ...snapshot, decisions: [decided] }).api)
@@ -574,6 +811,31 @@ test('changing a decision of a finished task creates another task, and of an ope
   assert.match(open.text(), /gets the change and applies it/)
   assert.equal(open.buttons('Save and continue').length, 0)
   await open.unmount()
+})
+
+test('a task for a change that is not pending takes nothing up', async () => {
+  const { api, calls } = fakeApi({
+    ...snapshot,
+    questions: [],
+    decisions: [{ ...replacedRule, taskId: undefined }, { ...changedRule, taskId: undefined, pendingAt: undefined }],
+  })
+  const view = await mount(api)
+  await clickButton('Decisions and discards0')
+  await clickButton('Create task')
+  await fire('aria-label', 'New task', 'submit')
+  assert.deepEqual(calls.map(([name]) => name), ['createTask'])
+  await view.unmount()
+})
+
+test('changing a pending decision of a work in progress says that work gets it', async () => {
+  const view = await mount(fakeApi({
+    ...pendingData, works: [{ ...work, phase: 'done' }, formWork], includes: [{ entryId: 'c1', workId: 'f' }],
+  }).api)
+  await clickButton('Decisions and discards0')
+  await fire('data-work-entry', 'c1', 'keydown', { key: 'c' })
+  assert.match(view.text(), /The work “Customer form” includes it and gets the change\./)
+  assert.equal(view.buttons('Save and continue').length, 0)
+  await view.unmount()
 })
 
 test('starts from the defaults chosen in Settings', async () => {

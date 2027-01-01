@@ -2,7 +2,7 @@ import React from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Work } from '@shared/work'
 import { approvalBlocker, liveWorkSessions } from '@/utils/workView'
-import { CreateWorkButton, DecisionActions } from './entries'
+import { CreateWorkButton, DecisionActions, IncludedEntries } from './entries'
 import {
   DiscardWorkButton,
   QuestionAnswers,
@@ -101,6 +101,12 @@ export function WorkDesignReview({ context, work }: {
         <ul className="list-disc pl-4 text-base text-text-primary">
           {work.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}
         </ul>
+        {context.snapshot.includes.some((include) => include.workId === work.id) && (
+          <>
+            <h3 className="text-base font-semibold text-text-display">{t('work.backlog.title')}</h3>
+            <IncludedEntries context={context} workId={work.id} />
+          </>
+        )}
       </section>
       <div className="mt-auto flex justify-end">
         <DiscardWorkButton context={context} workId={work.id} />
@@ -238,7 +244,7 @@ export function WorkDesignReview({ context, work }: {
                   {entry.dismissedAt !== undefined && `${t('work.decisions.dismissed')} · `}
                   {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
                 </p>
-                {entry.dismissedAt === undefined && <CreateWorkButton context={context} entry={entry} />}
+                <CreateWorkButton context={context} entry={entry} />
               </li>
             ))}
           </ul>

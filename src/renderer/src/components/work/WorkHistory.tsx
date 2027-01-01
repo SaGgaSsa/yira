@@ -1,15 +1,15 @@
 import React, { useState } from 'react'
-import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Work } from '@shared/work'
 import { filterFinishedWorks, formatWorkTime, type FinishedResultFilter } from '@/utils/workView'
 import { SegmentedControl } from '../settings/controls'
 import { SectionLabel, WorkspaceChip, type WorkViewContext } from './shared'
+import { WorkSearchField } from './WorkSearchField'
 
-const headClass = 'nd-label px-3 py-2 text-left font-normal text-text-secondary'
-const cellClass = 'px-3 py-2.5 align-top text-sm text-text-secondary'
+export const headClass = 'nd-label px-3 py-2 text-left font-normal text-text-secondary'
+export const cellClass = 'px-3 py-2.5 align-top text-sm text-text-secondary'
 /** Columns left out when the area is narrow. */
-const wideOnly = 'hidden @4xl:table-cell'
+export const wideOnly = 'hidden @4xl:table-cell'
 
 function HistoryRow({ context, work }: { context: WorkViewContext; work: Work }): React.ReactElement {
   const { t } = useTranslation()
@@ -67,7 +67,6 @@ export function WorkHistory({ context, works }: {
   const [result, setResult] = useState<FinishedResultFilter>('all')
   const rows = filterFinishedWorks(context.snapshot, works, { query, result })
   const done = works.filter((work) => work.phase === 'done').length
-  const searchLabel = t('work.list.searchLabel')
 
   return (
     <section aria-label={t('work.list.historyLabel')} className="mt-4 flex shrink-0 flex-col gap-2 first:mt-0">
@@ -83,23 +82,7 @@ export function WorkHistory({ context, works }: {
           ]}
           onChange={setResult}
         />
-        <label className="relative ml-auto block w-72 max-w-full">
-          <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-disabled" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || !query) return
-              event.preventDefault()
-              event.stopPropagation()
-              setQuery('')
-            }}
-            placeholder={searchLabel}
-            aria-label={searchLabel}
-            className="w-full rounded-full border border-border-visible bg-bg-primary py-2 pl-9 pr-3 text-sm text-text-display outline-hidden placeholder:text-text-disabled focus:border-text-secondary"
-          />
-        </label>
+        <WorkSearchField className="ml-auto w-72" label={t('work.list.searchLabel')} value={query} onChange={setQuery} />
       </div>
 
       {rows.length === 0 ? (
