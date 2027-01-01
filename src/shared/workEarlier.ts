@@ -10,17 +10,20 @@ export function entryWorkspaceIds(
   return snapshot.works.find((work) => work.id === entry.workId)?.workspaceIds ?? []
 }
 
-/** An accepted decision, unless what it was about was discarded before it was done. */
+/**
+ * A decision that holds for others: accepted, unless what it was about was discarded before it was done; or still to review, once
+ * its task is done.
+ */
 function stands(snapshot: Pick<WorkSnapshot, 'works' | 'tasks'>, decision: WorkDecision): boolean {
-  if (decision.state !== 'accepted') return false
+  if (decision.areas === undefined || decision.state === 'replaced') return false
   const task = snapshot.tasks.find((candidate) => candidate.id === decision.taskId)
   if (task?.stage === 'done') return true
-  if (task?.stage === 'discarded') return false
+  if (decision.state !== 'accepted' || task?.stage === 'discarded') return false
   return snapshot.works.find((work) => work.id === decision.workId)?.phase !== 'discarded'
 }
 
 /**
- * What other works already settled in the workspaces of this one: accepted decisions, and things left
+ * What other works already settled in the workspaces of this one: decisions that hold for others and stand, and things left
  * out or dismissed that no work did later. Latest first.
  */
 export function earlierEntries(

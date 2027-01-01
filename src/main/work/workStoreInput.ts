@@ -1,8 +1,10 @@
 import {
   isTaskStopped,
   pendingDependencies,
+  WORK_AREAS,
   WORK_LIMITS,
   type Work,
+  type WorkArea,
   type WorkAuthor,
   type WorkDecisionInput,
   type WorkDesign,
@@ -45,6 +47,18 @@ export function list(value: unknown, label: string, max: number = WORK_LIMITS.li
 
 export function textList(value: unknown, label: string, max?: number): string[] {
   return list(value, label, max).map((item) => requiredText(item, `Each item of ${label}`))
+}
+
+const isArea = (value: unknown): value is WorkArea => (WORK_AREAS as readonly unknown[]).includes(value)
+
+/** The areas an agent gave, each once. An empty list says the same as no list. */
+export function areaList(value: unknown): WorkArea[] | undefined {
+  if (value === undefined || value === null) return undefined
+  const areas = Array.isArray(value) ? [...new Set<unknown>(value)] : undefined
+  if (!areas || areas.length > WORK_LIMITS.areas || !areas.every(isArea)) {
+    throw new WorkError(`areas must list at most ${WORK_LIMITS.areas} of: ${WORK_AREAS.join(', ')}.`)
+  }
+  return areas.length > 0 ? areas : undefined
 }
 
 export function record(value: unknown, label: string): Record<string, unknown> {

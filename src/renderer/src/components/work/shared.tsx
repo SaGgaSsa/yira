@@ -83,7 +83,7 @@ export function WorkspaceChip({ name }: { name: string }): React.ReactElement {
   )
 }
 
-/** Task or work, workspaces, stage and time an entry comes from. */
+/** Task or work, workspaces, stage, areas and time an entry comes from. */
 export function EntrySource({ context, entry, hideStage, hideTime, children }: {
   context: WorkViewContext
   entry: WorkDecision | WorkNotDone
@@ -106,6 +106,9 @@ export function EntrySource({ context, entry, hideStage, hideTime, children }: {
       )}
       {entryWorkspaceIds(context.snapshot, entry).map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
       {!hideStage && <span>{t(`work.stages.${entry.stage}`)}</span>}
+      {'state' in entry && entry.areas && entry.areas.length > 0 && (
+        <span>{t('work.decisions.areas', { areas: entry.areas.join(', ') })}</span>
+      )}
       {!hideTime && <span className="tabular-nums">{formatWorkTime(entry.createdAt)}</span>}
     </div>
   )

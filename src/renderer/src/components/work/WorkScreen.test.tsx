@@ -356,11 +356,13 @@ const decided = {
 const decidedLater = { ...decided, id: 'd2', what: 'Disable the button', createdAt: '2026-12-31T09:00:00.000Z' }
 
 test('reviews decisions one after another, each with its whole text', async () => {
-  const second = { ...decidedLater, why: 'Fewer clicks', ifWrong: 'Medium' }
+  const second = { ...decidedLater, why: 'Fewer clicks', ifWrong: 'Medium', areas: ['ui' as const, 'ux' as const] }
   const { api, calls } = fakeApi({ ...snapshot, decisions: [decided, second] })
   const view = await mount(api)
   await clickButton('Decisions and discards2')
   assert.match(view.text(), /To review 2All decisions 2Pending 0/)
+  assert.equal(view.text().match(/Area: /g)?.length, 1)
+  assert.match(view.text(), /Area: ui, ux/)
   assert.match(view.text(), /Keep the native dialogWhy: It was thereIf wrong: Low/)
   assert.match(view.text(), /Disable the buttonWhy: Fewer clicksIf wrong: Medium/)
 
