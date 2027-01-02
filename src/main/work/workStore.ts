@@ -640,8 +640,15 @@ export function createWorkStore(
         author: 'user',
         state: 'accepted',
       })
-      const message = `Yira: the user answered ${question.id}.\n\nQuestion: ${question.text}\nAnswer: ${reply}\n\nContinue with the work that was waiting for it.`
-      for (const target of read.answerTargets(work.id, number)) queueMessage(work.id, target, message, number)
+      const message = `Yira: the user answered ${question.id}.\n\nQuestion: ${question.text}\nAnswer: ${reply}\n\n`
+      const questions = read.questionsOf(work.id)
+      for (const target of read.answerTargets(work.id, number)) {
+        const open = target.taskId === undefined ? [] : openQuestionsOf(target.taskId, questions)
+        const next = open.length > 0
+          ? `Still without an answer: ${open.map(({ id }) => id).join(', ')}. Do not build what depends on them.`
+          : 'Continue with the work that was waiting for it.'
+        queueMessage(work.id, target, message + next, number)
+      }
       addEvent(work.id, 'question-answered', 'user', `${question.id}: ${reply}`)
       return read.requireQuestion(question.id)
     }),

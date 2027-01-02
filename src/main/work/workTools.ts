@@ -269,7 +269,7 @@ const COMMON_INSTRUCTIONS = [
   'This session is part of a Yira work. Yira keeps its shared record; use these tools so nothing is lost.',
   '- Call work_context before anything else, and again after the conversation is compacted.',
   '- Technical and reversible: decide, record it with decision_record right then, and continue. Give it areas if a later task on the subject would need to know it.',
-  '- Never decide alone what changes what the people who use it see or do, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force of this work: use ask_user and continue with the rest. Check the open questions first and use same_as.',
+  '- Never decide alone what changes what the people who use it see or do, the scope, a contract between workspaces, something expensive or irreversible, or what contradicts a decision in force of this work: use ask_user. Check the open questions first and use same_as.',
   '- Before deciding, check decisions_search. Pass an id in follows, or in goes_against if you differ on something technical and reversible; what changes what its users see is still asked.',
   '- Never claim as verified what you did not check or only a person can judge.',
   '- Skip nothing silently: record it with not_done_record.',
@@ -279,12 +279,22 @@ const COMMON_INSTRUCTIONS = [
 
 const STAGE_INSTRUCTIONS: Partial<Record<WorkSession['stage'], string>> = {
   design: '- This is the design session: read the workspaces and do not modify files. Finish with design_submit.',
-  implement: '- Work only in the workspace of this session. Finish with task_submit.',
+  implement: [
+    '- Work only in the workspace of this session. Finish with task_submit.',
+    '- Before editing, read the code and ask together everything the user has to decide. If the answers change what you build, end your turn without editing: they arrive here. Never build on an assumed answer, not even the recommended one.',
+  ].join('\n'),
   test: '- Test the task in this workspace without modifying files. Finish with check_submit.',
   review: '- Review the task in this workspace without modifying files. Finish with check_submit.',
 }
 
 const TRIAL_INSTRUCTIONS = '- Test the task in your own copy of the code, against your environment only, without modifying files. Finish with test_submit.'
+
+/** An implementation builds on the answers, so it waits for them; the other stages have more to look at meanwhile. */
+function afterAsking(stage: WorkSession['stage']): string {
+  return stage === 'implement'
+    ? 'Ask now whatever else the user has to decide. Then, if the answers change what you build, end your turn without editing; do not assume the recommended option. Do not poll: each answer arrives as a message.'
+    : 'Continue with everything that does not depend on it; do not wait or poll. The answer arrives as a message, or in work_context.'
+}
 
 // Argument validation
 
@@ -870,7 +880,7 @@ async function runTool(
       if (args.same_as !== undefined) {
         if (args.question !== undefined) throw new WorkError('Pass "same_as" or a new question, not both.')
         const joined = deps.store.joinQuestion(session, readText(args, 'same_as', WORK_LIMITS.title))
-        return `This session now waits for ${joined.id} too. Continue with what does not depend on it.`
+        return `This session now waits for ${joined.id} too. ${afterAsking(session.stage)}`
       }
       const question = deps.store.addQuestion(session, {
         text: readText(args, 'question', WORK_LIMITS.text),
@@ -879,7 +889,7 @@ async function runTool(
         ...(args.recommended === undefined ? {} : { recommended: readText(args, 'recommended', WORK_LIMITS.text) }),
         ...readAreas(args),
       })
-      return `Question ${question.id} sent to the user. Continue with everything that does not depend on it; do not wait or poll. The answer arrives as a message, or in work_context.`
+      return `Question ${question.id} sent to the user. ${afterAsking(session.stage)}`
     }
     case 'not_done_record': {
       const entry = deps.store.addNotDone(session, {

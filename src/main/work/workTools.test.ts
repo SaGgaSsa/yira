@@ -155,6 +155,20 @@ test('keeps the schemas closed and the instructions short enough for Claude', ()
   }
 })
 
+test('only an implementation stops for the answers it builds on', async () => {
+  const question = { question: 'Q?', context: 'C', options: [] }
+  const implementing = setup(session('implement', 'CLI-2'))
+  assert.match(implementing.provider.instructions(scope), /Never build on an assumed answer/)
+  for (const args of [question, { same_as: 'P1' }]) {
+    assert.match(await implementing.call('ask_user', args), /end your turn without editing/)
+  }
+  for (const stage of ['design', 'test', 'review'] as const) {
+    const { provider, call } = setup(session(stage, stage === 'design' ? undefined : 'CLI-2'))
+    assert.doesNotMatch(provider.instructions(scope), /assumed answer/)
+    assert.match(await call('ask_user', question), /Continue with everything that does not depend on it/)
+  }
+})
+
 test('work_context gives a task what it needs', () => {
   const text = formatWorkContext(snapshot(), session('implement', 'CLI-2'), workspaces)
 
