@@ -306,6 +306,22 @@ test('one answer serves every session waiting on a shared question', (t) => {
   assert.deepEqual(store.pendingMessages().map((message) => message.tileId), ['two'])
 })
 
+test('an answer names the questions its task still waits for', (t) => {
+  const { store } = setup(t)
+  const { work, tasks } = withTasks(store, [designTask(1), designTask(2, { workspaceId: 'web' })])
+  const one = openSession(store, work.id, 'implement', 'one', tasks[0])
+  const two = openSession(store, work.id, 'implement', 'two', tasks[1])
+  store.addQuestion(one, { text: 'Which id?', context: '', options: [] })
+  store.addQuestion(one, { text: 'Which size?', context: '', options: [] })
+  store.addQuestion(two, { text: 'Which color?', context: '', options: [] })
+
+  store.answerQuestion('P1', 'uuid')
+  store.answerQuestion('P2', '50')
+  const [first, second] = store.pendingMessages().map((message) => message.text)
+  assert.ok(first!.endsWith('Still without an answer: P2. Do not build what depends on them.'))
+  assert.ok(second!.endsWith('Continue with the work that was waiting for it.'))
+})
+
 test('keeps how to try a task and what only the user can judge until it goes back', (t) => {
   const { store } = setup(t)
   const { work, tasks } = withTasks(store, [designTask(1, { criteria: ['Feels fast'] })])
