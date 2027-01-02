@@ -8,6 +8,7 @@ import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { WorkApi } from '@shared/workApi'
 import { initializeI18n } from '../../i18n'
 import { clickButton, flushReact, installTestDom, pressKey } from '../../testing/testDom'
+import type { WorkRoute } from '../../utils/workRoute'
 import type { WorkScreenProps } from './WorkScreen'
 
 const document = installTestDom()
@@ -74,13 +75,20 @@ function fakeApi(data: WorkSnapshot, failure?: string, results: Record<string, u
   return { api, calls }
 }
 
-async function mount(api: WorkApi, props: Partial<WorkScreenProps> = {}) {
+function RoutedScreen({ initialWorkId, ...props }: Omit<WorkScreenProps, 'route' | 'onRouteChange'> & { initialWorkId?: string }) {
+  const [route, setRoute] = React.useState<WorkRoute>(
+    initialWorkId ? { name: 'work', workId: initialWorkId } : { name: 'list' },
+  )
+  return <WorkScreen {...props} route={route} onRouteChange={setRoute} />
+}
+
+async function mount(api: WorkApi, props: Partial<React.ComponentProps<typeof RoutedScreen>> = {}) {
   const container = document.createElement('div') as HTMLElement
   document.body.appendChild(container as never)
   const root = ReactDOM.createRoot(container)
   root.render(
     <>
-      <WorkScreen
+      <RoutedScreen
         api={api}
         workspaces={workspaces}
         sessions={[]}

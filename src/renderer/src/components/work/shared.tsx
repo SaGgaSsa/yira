@@ -13,28 +13,9 @@ import { BotAvatar } from '../botVisuals'
 import { SelectMenu, type SelectMenuOption } from '../SelectMenu'
 import { requestConfirm, requestPrompt } from '../AppDialogHost'
 import { findLiveSession, formatWorkTime, undeliveredMessages, type WorkTone } from '@/utils/workView'
+import type { NewWorkDraft, WorkFocus } from '@/utils/workRoute'
 
-export interface NewWorkDraft {
-  title: string
-  objective: string
-  workspaceIds: string[]
-  /** Pending entries already marked. */
-  pendingIds?: string[]
-}
-
-export interface NewTaskDraft {
-  title: string
-  description: string
-  workspaceId?: string
-  /** Pending entry the task applies. */
-  pendingId?: string
-}
-
-/** What to show first in the page of a work. */
-export interface WorkFocus {
-  taskId?: string
-  newTask?: NewTaskDraft
-}
+export type { NewTaskDraft, NewWorkDraft, WorkFocus } from '@/utils/workRoute'
 
 /** What every Work page needs. */
 export interface WorkViewContext {

@@ -27,6 +27,7 @@ import { useAgentsView } from './hooks/useAgentsView'
 import { useAgentSessionSnapshot } from './hooks/useAgentSessionSnapshot'
 import { useAgentSessionTiles } from './hooks/useAgentSessionTiles'
 import { useBots } from '@/hooks/useBots'
+import { useBackNavigation } from './hooks/useBackNavigation'
 import { leaveUnsavedChanges } from './hooks/useUnsavedChanges'
 import { BotCallConfirmHost } from './components/BotCallConfirmHost'
 import { useTheme } from './hooks/useTheme'
@@ -46,6 +47,7 @@ import { useWindowWidth } from './hooks/useWindowWidth'
 import { resolveSidebarCollapsedForActivity } from './utils/emptyWorkspaceView'
 import { getEnabledAgentProviders } from './utils/effectiveAgent'
 import { resolveMainView, resolvePanelLayout, type OverlayView } from './utils/layoutState'
+import type { WorkRoute } from './utils/workRoute'
 import { isAgentListFocused } from './utils/agentListFocus'
 import { isShortcutCaptureTarget, matchesShortcut } from './utils/shortcutResolver'
 import { useUpdateStore } from './store/updateStore'
@@ -289,6 +291,7 @@ function AppContent(): React.ReactElement {
   const [expandedActiveWorkspaceIds, setExpandedActiveWorkspaceIds] = useState<Set<string>>(new Set())
   // Focus view also hides the workspace panel without changing its saved state.
   const [workspacePanelHiddenByFocus, setWorkspacePanelHiddenByFocus] = useState(false)
+  const [workRoute, setWorkRoute] = useState<WorkRoute>({ name: 'list' })
   const mainView = resolveMainView({
     hasWorkspace: Boolean(activeWorkspaceId),
     overlayView,
@@ -548,6 +551,7 @@ function AppContent(): React.ReactElement {
   }, [agentsView.closeSessionDialog, setShowNotePicker, setShowProfilePicker])
 
   const {
+    targetWorkspaceId,
     saveToDisk,
     clearAutosave,
     resetWorkspaceStore,
@@ -625,6 +629,29 @@ function AppContent(): React.ReactElement {
     setOverlayView(viewBeforeSettingsRef.current.overlayView)
     setHomeOpen(viewBeforeSettingsRef.current.homeOpen)
   }, [])
+
+  useBackNavigation(
+    mainView === 'workspace'
+      ? { view: mainView, workspaceId: targetWorkspaceId || activeWorkspaceId }
+      : mainView === 'work' ? { view: mainView, route: workRoute } : { view: mainView },
+    {
+      isAvailable: (place) => {
+        if (place.view === 'work') return workSettings.enabled
+        // Going back never starts a workspace that was closed meanwhile.
+        return place.view !== 'workspace' || (sessionActiveWorkspaceIds.has(place.workspaceId)
+          && workspaceMetadata.some(({ id }) => id === place.workspaceId))
+      },
+      show: (place) => {
+        agentsView.closeSessionDialog()
+        setHomeOpen(place.view === 'home')
+        setOverlayView(place.view === 'home' || place.view === 'workspace' ? null : place.view)
+        if (place.view === 'work') setWorkRoute(place.route)
+        if (place.view !== 'workspace') return
+        const workspace = workspaceMetadata.find(({ id }) => id === place.workspaceId)
+        if (workspace) switchWorkspace(workspace)
+      },
+    },
+  )
 
   const closePicker = useCallback(() => {
     closeProfilePicker()
@@ -1906,6 +1933,7 @@ function AppContent(): React.ReactElement {
         onToggleWork={() => {
           agentsView.closeSessionDialog()
           setHomeOpen(false)
+          if (mainView !== 'work') setWorkRoute({ name: 'list' })
           setOverlayView((view) => view === 'work' ? null : 'work')
         }}
         readingMode={terminalReadingMode}
@@ -2145,6 +2173,8 @@ function AppContent(): React.ReactElement {
                 bots={bots}
                 defaults={workSettings}
                 onOpenSession={openAgentsViewSession}
+                route={workRoute}
+                onRouteChange={setWorkRoute}
               />
             </Suspense>
           )}

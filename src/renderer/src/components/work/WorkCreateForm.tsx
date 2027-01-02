@@ -4,6 +4,7 @@ import { ENVIRONMENT_LIMITS, environmentsForWorkspaces } from '@shared/environme
 import { WORK_LIMITS, WORK_STAGES, type Work, type WorkFlow, type WorkStage } from '@shared/work'
 import { WORK_BOT_STAGES, type WorkStageBot, type WorkStageBots } from '@shared/workBots'
 import { usePromptImages } from '@/hooks/usePromptImages'
+import { leaveUnsavedChanges, useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { changedAndLeftOut, filterPending, includeOf, splitLines, startBlocker } from '@/utils/workView'
 import { PromptImageStrip } from '../PromptImageStrip'
 import { MultiSelectMenu } from '../SelectMenu'
@@ -83,6 +84,8 @@ export function WorkCreateForm({ context, work, initial }: {
   const chosenEnvironments = environments.filter((environment) => environmentIds.includes(environment.id))
   const criteria = splitLines(criteriaText)
   const blocker = startBlocker({ title, objective, criteria, workspaceIds })
+  const [opened] = useState({ title, objective, criteriaText })
+  useUnsavedChanges(title !== opened.title || objective !== opened.objective || criteriaText !== opened.criteriaText)
   // Criteria are only needed to start.
   const savable = Boolean(title.trim() && objective.trim()) && workspaceIds.length > 0
 
@@ -219,7 +222,7 @@ export function WorkCreateForm({ context, work, initial }: {
 
   return (
     <WorkPageLayout
-      header={<WorkPageHeader onBack={context.openList} title={t(work ? 'work.create.editTitle' : 'work.create.newTitle')} />}
+      header={<WorkPageHeader onBack={() => leaveUnsavedChanges(context.openList)} title={t(work ? 'work.create.editTitle' : 'work.create.newTitle')} />}
       aside={actors}
       asideLabel={t('work.create.actors')}
     >

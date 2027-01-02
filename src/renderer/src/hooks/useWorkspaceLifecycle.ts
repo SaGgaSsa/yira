@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { createEmptyGridWorkspaceState, normalizeGridWorkspaceState } from '@shared/gridWorkspaceState'
 import type { TerminalSessionTarget } from '@shared/terminalSessionIdentity'
@@ -89,6 +89,8 @@ export function useWorkspaceLifecycle({
   const restoreWorkspaceState = useCanvasStore((s) => s.restoreWorkspaceState)
   const restoreGridWorkspaceState = useCanvasStore((s) => s.restoreGridWorkspaceState)
   const workspaceTransitionRef = useRef(0)
+  // Known from the start of the switch, while the previous workspace is still loaded.
+  const [targetWorkspaceId, setTargetWorkspaceId] = useState('')
 
   // Leaves the store without a workspace. The skip flag must be set before the store changes.
   const resetWorkspaceStore = useCallback(() => {
@@ -117,6 +119,7 @@ export function useWorkspaceLifecycle({
     if (!workspace) return
 
     setHomeOpen(false)
+    setTargetWorkspaceId(workspace.id)
 
     const transitionId = ++workspaceTransitionRef.current
 
@@ -282,6 +285,7 @@ export function useWorkspaceLifecycle({
   }, [clearAutosave, restoreGridWorkspaceState, restoreWorkspaceState, saveToDisk, setWorkspaceMetadata, skipNextAutosave])
 
   return {
+    targetWorkspaceId,
     saveToDisk,
     clearAutosave,
     resetWorkspaceStore,

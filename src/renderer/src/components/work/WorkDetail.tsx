@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WORK_STAGES, type Work, type WorkStage, type WorkTaskStage } from '@shared/work'
+import { rememberWorkView, workViewOf, type WorkDetailView } from '@/utils/workRoute'
 import { taskStatus } from '@/utils/workView'
 import { CreateWorkButton, DecisionActions, IncludedEntries } from './entries'
 import { SegmentedControl } from '../settings/controls'
@@ -30,11 +31,6 @@ const STAGE_TASKS: Record<WorkStage, readonly WorkTaskStage[]> = {
   review: ['review'],
   close: ['done', 'discarded'],
 }
-
-type DetailView = 'stages' | 'progress'
-
-/** Last view the user chose, kept while the app runs. */
-let rememberedView: DetailView = 'stages'
 
 function Section({ title, children }: {
   title: string
@@ -73,10 +69,6 @@ export function WorkDetail({ context, work, focus }: {
 }): React.ReactElement {
   const { t } = useTranslation()
   const [addingTask, setAddingTask] = useState(focus?.newTask !== undefined)
-  // A task is read under the graph; its form is among the stages.
-  const [chosenView, setChosenView] = useState<DetailView>(focus?.taskId ? 'progress' : focus?.newTask ? 'stages' : rememberedView)
-  // The task to answer, chosen from the stages.
-  const [answeredTaskId, setAnsweredTaskId] = useState<string>()
   const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
   // A design session still open after the approval can ask; no task has these, so they are answered here.
   const looseQuestions = work.phase === 'tasks'
@@ -85,16 +77,13 @@ export function WorkDetail({ context, work, focus }: {
     ))
     : []
   const reached = work.phase === 'tasks' || work.phase === 'done'
-  const view: DetailView = tasks.length > 0 ? chosenView : 'stages'
-  const chooseView = (next: DetailView) => {
-    rememberedView = next
-    setChosenView(next)
+  const view: WorkDetailView = tasks.length > 0 ? workViewOf(focus) : 'stages'
+  const chooseView = (next: WorkDetailView) => {
+    rememberWorkView(next)
+    context.openWork(work.id, { view: next })
   }
   // A jump to the questions of a task, not a chosen view: it is not remembered.
-  const answerTask = (taskId: string) => {
-    setAnsweredTaskId(taskId)
-    setChosenView('progress')
-  }
+  const answerTask = (taskId: string) => context.openWork(work.id, { taskId })
 
   const isPassed = (stage: WorkStage): boolean => {
     if (work.phase === 'done') return stage !== 'design' || work.design.status === 'approved'
@@ -246,7 +235,7 @@ export function WorkDetail({ context, work, focus }: {
     </WorkPageHeader>
   )
 
-  if (view === 'progress') return <WorkProgress context={context} work={work} header={header} initialTaskId={answeredTaskId ?? focus?.taskId} />
+  if (view === 'progress') return <WorkProgress key={focus?.taskId} context={context} work={work} header={header} initialTaskId={focus?.taskId} />
 
   return (
     <WorkPageLayout
