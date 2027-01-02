@@ -8,6 +8,7 @@ import { DEFAULT_USER_SETTINGS } from '@shared/types'
 import type { WorkApi } from '@shared/workApi'
 import { initializeI18n } from '../../i18n'
 import { clickButton, flushReact, installTestDom, pressKey } from '../../testing/testDom'
+import type { WorkRoute } from '../../utils/workRoute'
 import type { WorkScreenProps } from './WorkScreen'
 
 const document = installTestDom()
@@ -74,13 +75,20 @@ function fakeApi(data: WorkSnapshot, failure?: string, results: Record<string, u
   return { api, calls }
 }
 
-async function mount(api: WorkApi, props: Partial<WorkScreenProps> = {}) {
+function RoutedScreen({ initialWorkId, ...props }: Omit<WorkScreenProps, 'route' | 'onRouteChange'> & { initialWorkId?: string }) {
+  const [route, setRoute] = React.useState<WorkRoute>(
+    initialWorkId ? { name: 'work', workId: initialWorkId } : { name: 'list' },
+  )
+  return <WorkScreen {...props} route={route} onRouteChange={setRoute} />
+}
+
+async function mount(api: WorkApi, props: Partial<React.ComponentProps<typeof RoutedScreen>> = {}) {
   const container = document.createElement('div') as HTMLElement
   document.body.appendChild(container as never)
   const root = ReactDOM.createRoot(container)
   root.render(
     <>
-      <WorkScreen
+      <RoutedScreen
         api={api}
         workspaces={workspaces}
         sessions={[]}
@@ -116,22 +124,24 @@ test('explains what a work is when there is none', async () => {
   await view.unmount()
 })
 
-test('lists what waits for the user and the stage columns, and answers a question', async () => {
-  const { api, calls } = fakeApi(snapshot)
+test('lists the stage columns without the questions, answered from the card of their task', async () => {
+  const { api, calls } = fakeApi({ ...snapshot, questions: [{ ...snapshot.questions[0], context: 'Two rows share it.' }] })
   const view = await mount(api)
 
-  assert.match(view.text(), /1 waiting for you/)
-  assert.match(view.text(), /Blocks CLI-1 in legacy\./)
+  assert.doesNotMatch(view.text(), /waiting for you|Repeated id\?|not delivered/)
   assert.match(view.text(), /Not applicable/)
   assert.match(view.text(), /Later: CLI-2, waits for CLI-1/)
 
+  await clickButton('CLI-1legacyRulesWaits for 1 answer')
+  assert.match(view.text(), /Repeated id\?Two rows share it\./)
   await clickButton('Reject(recommended)')
   assert.deepEqual(calls, [['answerQuestion', 'P1', 'Reject']])
   await view.unmount()
 })
 
 test('shows a failed action until it is closed', async () => {
-  const view = await mount(fakeApi(snapshot, 'Question already answered').api)
+  const view = await mount(fakeApi(snapshot, 'Question already answered').api, { initialWorkId: 'w' })
+  await clickButton('Answer 1 question')
   await clickButton('Warn')
   assert.match(view.text(), /Question already answered/)
 
@@ -154,6 +164,64 @@ test('opens an agent for a task and goes to its session, but not for a blocked o
   assert.deepEqual(calls, [['openSession', { workId: 'w', taskId: 'CLI-1', provider: 'claude' }]])
   assert.deepEqual(opened, [['legacy', 'tile-1']])
   await view.unmount()
+})
+
+test('goes from a task in the stages to answer in Progress and back, without changing the chosen view', async () => {
+  const { api } = fakeApi({ ...snapshot, questions: [{ ...snapshot.questions[0], context: 'Two rows share it.' }] })
+  const view = await mount(api, { initialWorkId: 'w' })
+  assert.doesNotMatch(view.text(), /Repeated id\?|Two rows share it\./)
+  assert.equal(view.buttons('Answer 1 question').length, 1)
+
+  await clickButton('Answer 1 question')
+  assert.match(view.text(), /Unlocks/)
+  assert.match(view.text(), /Repeated id\?Two rows share it\./)
+  await view.unmount()
+
+  // It was a jump: the next time the work opens in the view chosen before.
+  const again = await mount(api, { initialWorkId: 'w' })
+  assert.doesNotMatch(again.text(), /Unlocks/)
+  await clickButton('Answer 1 question')
+  await clickButton('Stages')
+  assert.doesNotMatch(again.text(), /Unlocks/)
+  assert.equal(again.buttons('Answer 1 question').length, 1)
+  await again.unmount()
+})
+
+test('answers among the stages a question that belongs to no task', async () => {
+  const { api, calls } = fakeApi({ ...snapshot, questions: [{ ...snapshot.questions[0], taskIds: [] }] })
+  const view = await mount(api, { initialWorkId: 'w' })
+  await clickButton('Warn')
+  assert.deepEqual(calls, [['answerQuestion', 'P1', 'Warn']])
+  await view.unmount()
+})
+
+const folds = () => document.body.getElementsByTagName('details').length
+
+test('shows each stage without folding it, and folds only finished tasks', async () => {
+  const defined: Work = { ...work, criteria: ['Nobody signs up twice'] }
+  // The task of a short work repeats its definition.
+  const only: WorkTask = { ...task, description: defined.objective, criteria: defined.criteria }
+  const open = await mount(fakeApi({ ...snapshot, works: [defined], tasks: [only], questions: [] }).api, { initialWorkId: 'w' })
+  assert.equal(folds(), 0)
+  assert.equal(open.text().split(defined.objective).length, 2)
+  assert.equal(open.text().split('Nobody signs up twice').length, 2)
+  assert.match(open.text(), /ObjectiveSign customers upCriteriaNobody signs up twice/)
+  assert.match(open.text(), /No evidence delivered yet\./)
+  await open.unmount()
+
+  const approved: Work = {
+    ...defined, flow: 'full',
+    design: { status: 'approved', summary: 'One endpoint', contract: 'POST /customers', tasks: [], missingWorkspaces: [] },
+  }
+  const done = await mount(fakeApi({
+    ...snapshot, works: [approved], tasks: [{ ...only, stage: 'done' }], questions: [], decisions: [decided],
+    notDone: [{ ...leftUndone, stage: 'implement', taskId: 'CLI-1' }],
+  }).api, { initialWorkId: 'w' })
+  assert.equal(folds(), 1)
+  assert.match(done.text(), /SummaryOne endpointHow they connectPOST \/customers/)
+  assert.match(done.text(), /DecisionsKeep the native dialogCLI-1/)
+  assert.match(done.text(), /Not doneSearch by idCLI-1Reason: Not in the first versionResume when: Someone asks/)
+  await done.unmount()
 })
 
 test('records a passed check and asks for a note to send a task back', async () => {
@@ -237,7 +305,8 @@ test('lists an answer that did not reach its session and sends it anyway', async
   }
   const view = await mount(api, { sessions: [session] })
 
-  assert.match(view.text(), /1 waiting for you/)
+  assert.match(view.text(), /1 message not delivered/)
+  await clickButton('See work')
   assert.match(view.text(), /Answer not delivered/)
   await clickButton('Send anyway')
   assert.deepEqual(calls, [['deliverMessage', 'm1']])
@@ -769,7 +838,7 @@ test('keeps a dismissed item in the history of its work, without offering a work
   const view = await mount(fakeApi({
     ...snapshot, notDone: [{ ...leftUndone, dismissedAt: '2026-12-31T11:00:00.000Z' }],
   }).api, { initialWorkId: 'w' })
-  assert.match(view.text(), /Search by idDismissed · Reason: Not in the first version/)
+  assert.match(view.text(), /Search by idDismissedReason: Not in the first version/)
   assert.equal(view.buttons('Create work').length, 0)
   await view.unmount()
 })
@@ -1411,19 +1480,13 @@ test('removes the last image of a work, also when it has no preview', async () =
   await view.unmount()
 })
 
-test('reads the images of a work once shown and opens one large', async () => {
+test('reads the images of a work and opens one large', async () => {
   const { api, calls } = fakeApi(
     { ...EMPTY_WORK_SNAPSHOT, works: [{ ...withImage, phase: 'tasks' }] },
     undefined,
     { readImage: DATA_URL },
   )
   const view = await mount(api, { initialWorkId: 'w' })
-  assert.deepEqual(calls, [])
-
-  const details = document.body.getElementsByTagName('details')[0] as HTMLDetailsElement
-  Object.assign(details, { open: true })
-  details.dispatchEvent(new Event('toggle', { bubbles: true }))
-  await flushReact()
   assert.deepEqual(calls, [['readImage', 'w', 2]])
 
   await fire('aria-label', 'Open image 2', 'click')

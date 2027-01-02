@@ -10,7 +10,7 @@ import {
   type WorkStage,
   type WorkTask,
 } from '@shared/work'
-import { liveWorkSessions, taskRound, taskStatus } from '@/utils/workView'
+import { liveWorkSessions, taskRound, taskStatus, undeliveredMessages } from '@/utils/workView'
 import { WorkspaceChip, workButtonClass, workToneClass, type WorkViewContext } from './shared'
 
 export const workLaneColumns = 'grid grid-cols-[minmax(0,.82fr)_minmax(0,.82fr)_minmax(0,1.32fr)_minmax(0,1.08fr)_minmax(0,1.08fr)_minmax(0,.7fr)] gap-3'
@@ -57,6 +57,7 @@ function TaskCard({ context, task }: { context: WorkViewContext; task: WorkTask 
 export function WorkLane({ context, work }: { context: WorkViewContext; work: Work }): React.ReactElement {
   const { t } = useTranslation()
   const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
+  const undelivered = undeliveredMessages(context.snapshot, context.sessions, context.now, work.id).length
   const inTasks = work.phase === 'tasks'
   const empty = <p className="text-sm text-text-secondary"><span aria-hidden="true">{t('work.none')}</span><span className="sr-only">{t('work.notYet')}</span></p>
   const skipped = <Note>{t('work.list.notApplicable')}</Note>
@@ -126,6 +127,7 @@ export function WorkLane({ context, work }: { context: WorkViewContext; work: Wo
         <h3 className="min-w-0 break-words text-base font-semibold text-text-display">{work.title}</h3>
         {work.workspaceIds.map((id) => <WorkspaceChip key={id} name={context.workspaceName(id)} />)}
         <span className="flex-1" />
+        {undelivered > 0 && <span className="text-sm text-warning">{t('work.list.undelivered', { count: undelivered })}</span>}
         <button type="button" className={workButtonClass.small} onClick={() => context.openWork(work.id)}>
           {t(`work.list.${action}`)}
         </button>

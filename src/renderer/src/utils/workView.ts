@@ -6,13 +6,11 @@ import {
   isTaskStopped,
   openQuestionsOf,
   pendingDependencies,
-  pendingForUser,
   type Work,
   type WorkDecision,
   type WorkInclude,
   type WorkMessage,
   type WorkNotDone,
-  type WorkPending,
   type WorkQuestion,
   type WorkSession,
   type WorkSnapshot,
@@ -156,11 +154,6 @@ export function isWorkActive(work: Pick<Work, 'phase'>): boolean {
 
 export function worksInWorkspace(works: readonly Work[], workspaceId: string): Work[] {
   return works.filter((work) => !workspaceId || work.workspaceIds.includes(workspaceId))
-}
-
-export function pendingInWorkspace(snapshot: WorkSnapshot, workspaceId: string): WorkPending[] {
-  const ids = new Set(worksInWorkspace(snapshot.works, workspaceId).map((work) => work.id))
-  return pendingForUser(snapshot).filter((pending) => ids.has(pending.workId))
 }
 
 export function approvalBlocker(

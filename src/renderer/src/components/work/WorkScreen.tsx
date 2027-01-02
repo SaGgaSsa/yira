@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentActiveSession, AgentProvider, WorkSettings } from '@shared/types'
@@ -9,7 +9,8 @@ import { useWork } from '@/hooks/useWork'
 import { useSettingsStore } from '@/store/settingsStore'
 import { filterEntries, isWorkActive, worksInWorkspace } from '@/utils/workView'
 import { SelectMenu } from '../SelectMenu'
-import { BackButton, workButtonClass, type NewWorkDraft, type WorkFocus, type WorkViewContext } from './shared'
+import { workViewOf, type WorkFocus, type WorkRoute } from '@/utils/workRoute'
+import { BackButton, workButtonClass, type WorkViewContext } from './shared'
 import { WorkCreateForm } from './WorkCreateForm'
 import { WorkDecisions } from './WorkDecisions'
 import { WorkDesignReview } from './WorkDesignReview'
@@ -27,15 +28,10 @@ export interface WorkScreenProps {
   /** Choices preselected in the forms. */
   defaults: Omit<WorkSettings, 'enabled'>
   onOpenSession: (workspaceId: string, tileId: string) => void
-  initialWorkId?: string
+  /** Kept outside, so going back to Work finds the page it was on. */
+  route: WorkRoute
+  onRouteChange: (route: WorkRoute) => void
 }
-
-type WorkRoute =
-  | { name: 'list' }
-  | { name: 'decisions' }
-  | { name: 'new'; draft?: NewWorkDraft }
-  | { name: 'work'; workId: string; focus?: WorkFocus }
-  | { name: 'finish'; workId: string }
 
 const NO_BOTS: readonly BotDefinition[] = []
 
@@ -47,25 +43,22 @@ export function WorkScreen({
   bots = NO_BOTS,
   defaults,
   onOpenSession,
-  initialWorkId,
+  route,
+  onRouteChange: setRoute,
 }: WorkScreenProps): React.ReactElement {
   const { t } = useTranslation()
   const { snapshot, now, loading, error, run, dismissError } = useWork(api)
-  const [route, setRoute] = useState<WorkRoute>(
-    () => initialWorkId ? { name: 'work', workId: initialWorkId } : { name: 'list' },
-  )
   const [workspaceId, setWorkspaceId] = useState('')
   const [workId, setWorkId] = useState('')
   const [stage, setStage] = useState<WorkStage | ''>('')
   const environments = useSettingsStore((state) => state.environments)
   const dbxEnabled = useSettingsStore((state) => state.dbx.enabled)
 
-  useEffect(() => {
-    if (initialWorkId) setRoute({ name: 'work', workId: initialWorkId })
-  }, [initialWorkId])
-
-  const openWork = useCallback((id: string, focus?: WorkFocus) => setRoute({ name: 'work', workId: id, focus }), [])
-  const openList = useCallback(() => setRoute({ name: 'list' }), [])
+  // The view is settled here, so going back to a work finds the one it had.
+  const openWork = useCallback((id: string, focus?: WorkFocus) => {
+    setRoute({ name: 'work', workId: id, focus: { ...focus, view: workViewOf(focus) } })
+  }, [setRoute])
+  const openList = useCallback(() => setRoute({ name: 'list' }), [setRoute])
 
   const context: WorkViewContext = {
     now,
@@ -105,7 +98,9 @@ export function WorkScreen({
       if (work.phase === 'define') return <WorkCreateForm key={work.id} context={context} work={work} />
       if (work.phase === 'design') return <WorkDesignReview key={work.id} context={context} work={work} />
       if (route.name === 'finish' && work.phase === 'tasks') return <WorkFinish key={work.id} context={context} work={work} />
-      return <WorkDetail key={work.id} context={context} work={work} focus={route.name === 'work' ? route.focus : undefined} />
+      const focus = route.name === 'work' ? route.focus : undefined
+      // The form of a new task starts from its draft.
+      return <WorkDetail key={`${work.id} ${focus?.newTask?.title ?? ''}`} context={context} work={work} focus={focus} />
     }
     if (snapshot.works.length === 0) {
       return (

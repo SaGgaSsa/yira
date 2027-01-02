@@ -13,28 +13,9 @@ import { BotAvatar } from '../botVisuals'
 import { SelectMenu, type SelectMenuOption } from '../SelectMenu'
 import { requestConfirm, requestPrompt } from '../AppDialogHost'
 import { findLiveSession, formatWorkTime, undeliveredMessages, type WorkTone } from '@/utils/workView'
+import type { NewWorkDraft, WorkFocus } from '@/utils/workRoute'
 
-export interface NewWorkDraft {
-  title: string
-  objective: string
-  workspaceIds: string[]
-  /** Pending entries already marked. */
-  pendingIds?: string[]
-}
-
-export interface NewTaskDraft {
-  title: string
-  description: string
-  workspaceId?: string
-  /** Pending entry the task applies. */
-  pendingId?: string
-}
-
-/** What to show first in the page of a work. */
-export interface WorkFocus {
-  taskId?: string
-  newTask?: NewTaskDraft
-}
+export type { NewTaskDraft, NewWorkDraft, WorkFocus } from '@/utils/workRoute'
 
 /** What every Work page needs. */
 export interface WorkViewContext {
@@ -62,11 +43,16 @@ export interface WorkViewContext {
 }
 
 const focusClass = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-const pillClass = `inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`
+const buttonClass = `border px-3.5 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`
+const pillClass = `inline-flex shrink-0 items-center gap-1.5 rounded-full ${buttonClass}`
+/** An option of a question can take several lines, so it is not a pill and its text flows. */
+const answerClass = `max-w-full break-words rounded-2xl text-left text-text-primary hover:bg-hover-bg ${buttonClass}`
 
 export const workButtonClass = {
   primary: `${pillClass} border-accent bg-accent font-semibold text-text-inverse disabled:border-border-visible disabled:bg-bg-tertiary disabled:text-text-secondary`,
   secondary: `${pillClass} border-border-visible text-text-primary hover:bg-hover-bg`,
+  /** Goes to what waits for the user. */
+  warning: `${pillClass} border-warning text-warning hover:bg-warning/10`,
   danger: `${pillClass} border-danger/50 text-danger hover:bg-danger/10`,
   /** Secondary actions inside a row or a card. */
   small: `shrink-0 rounded-full border border-border-visible px-3 py-1 text-sm text-text-primary transition-colors hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-60 ${focusClass}`,
@@ -300,7 +286,7 @@ export function SessionLauncher({ context, work, stage, workspaceId, input, labe
 }
 
 /** A pending question with its options as buttons. */
-export function QuestionAnswers({ context, question }: {
+function QuestionAnswers({ context, question }: {
   context: WorkViewContext
   question: WorkQuestion
 }): React.ReactElement {
@@ -319,17 +305,34 @@ export function QuestionAnswers({ context, question }: {
           <button
             key={option}
             type="button"
-            className={`${workButtonClass.secondary} max-w-full text-left ${recommended ? 'border-warning' : ''}`}
+            className={`${answerClass} ${recommended ? 'border-warning' : 'border-border-visible'}`}
             onClick={() => { void answer(option) }}
           >
             {option}
-            {recommended && <span className="text-sm text-warning">({t('work.pending.recommended')})</span>}
+            {recommended && <span className="ml-1.5 text-warning">({t('work.pending.recommended')})</span>}
           </button>
         )
       })}
       <button type="button" className={workButtonClass.small} onClick={() => { void other() }}>
         {t('work.pending.otherAnswer')}
       </button>
+    </div>
+  )
+}
+
+/** An open question with its whole context, where it is answered. */
+export function QuestionCard({ context, question, children }: {
+  context: WorkViewContext
+  question: WorkQuestion
+  /** Secondary text about the question. */
+  children?: React.ReactNode
+}): React.ReactElement {
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4">
+      <h3 className="break-words text-base font-semibold text-text-display">{question.text}</h3>
+      {question.context && <p className="whitespace-pre-wrap break-words text-base text-text-primary">{question.context}</p>}
+      {children && <p className="text-sm text-text-secondary">{children}</p>}
+      <QuestionAnswers context={context} question={question} />
     </div>
   )
 }

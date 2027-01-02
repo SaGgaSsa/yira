@@ -16,8 +16,15 @@ import { WorkReportCard } from './WorkReport'
 import { WorkTrials, trialRows } from './WorkTrials'
 
 /** Description, criteria with their evidence and past rounds. The text size comes from the container. */
-export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElement {
+export function TaskDetailsBody({ task, work }: {
+  task: WorkTask
+  /** Given where its definition is already on screen, so it is not repeated. */
+  work?: Work
+}): React.ReactElement {
   const { t } = useTranslation()
+  const sameCriteria = task.evidence.length === 0
+    && work?.criteria.length === task.criteria.length
+    && work.criteria.every((criterion, index) => criterion === task.criteria[index])
   // Evidence that matches no criterion is listed after the criteria.
   const extra = task.evidence.filter((entry) => !task.criteria.includes(entry.criterion))
   const rows = [
@@ -30,7 +37,7 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
 
   return (
     <div className="flex flex-col gap-4 text-text-primary">
-      {task.description && (
+      {task.description && task.description !== work?.objective && (
         <section className="flex flex-col gap-1">
           <h3 className="font-semibold text-text-display">{t('work.task.description')}</h3>
           <p className="whitespace-pre-wrap break-words">{task.description}</p>
@@ -43,8 +50,8 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
         </section>
       )}
       <section className="flex flex-col gap-2">
-        <h3 className="font-semibold text-text-display">{t('work.task.criteriaEvidence')}</h3>
-        {rows.length > 0 && (
+        {!sameCriteria && <h3 className="font-semibold text-text-display">{t('work.task.criteriaEvidence')}</h3>}
+        {!sameCriteria && rows.length > 0 && (
           <ul className="flex flex-col gap-3">
             {rows.map(({ criterion, evidence }, index) => (
               <li key={index} className="flex flex-col gap-1 border-l-2 border-border-visible pl-3">
@@ -59,7 +66,7 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
             ))}
           </ul>
         )}
-        {task.evidence.length === 0 && <p>{t('work.task.noEvidence')}</p>}
+        {task.evidence.length === 0 && <p className="text-sm text-text-secondary">{t('work.task.noEvidence')}</p>}
       </section>
       {task.rounds.length > 0 && (
         <section className="flex flex-col gap-1">
@@ -108,24 +115,26 @@ export function TaskDetailsBody({ task }: { task: WorkTask }): React.ReactElemen
   )
 }
 
-export function TaskDetails({ task }: { task: WorkTask }): React.ReactElement {
+/** Finished tasks fold theirs, so Done does not grow without end. */
+export function TaskDetails({ work, task }: { work: Work; task: WorkTask }): React.ReactElement {
   const { t } = useTranslation()
-  const checking = task.stage === 'test' || task.stage === 'review'
+  const body = <TaskDetailsBody work={work} task={task} />
+  if (!isTaskFinished(task)) return <div className="text-base">{body}</div>
   return (
-    <details className="text-sm text-text-secondary" open={checking || undefined}>
+    <details className="text-sm text-text-secondary">
       <summary className="cursor-pointer">{t('work.task.details')}</summary>
-      <div className="mt-2 pb-2 text-base">
-        <TaskDetailsBody task={task} />
-      </div>
+      <div className="mt-2 pb-2 text-base">{body}</div>
     </details>
   )
 }
 
 /** What the user can do with a task right now; nothing once it or its work is finished. */
-export function TaskActions({ context, work, task }: {
+export function TaskActions({ context, work, task, leading }: {
   context: WorkViewContext
   work: Work
   task: WorkTask
+  /** First in the row of actions. */
+  leading?: React.ReactNode
 }): React.ReactElement | null {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
@@ -184,6 +193,7 @@ export function TaskActions({ context, work, task }: {
 
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
+      {leading}
       {session && (
         <button
           type="button"

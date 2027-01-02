@@ -2,10 +2,11 @@ import React, { useState } from 'react'
 import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WORK_STAGES, type Work, type WorkStage, type WorkTaskStage } from '@shared/work'
+import { rememberWorkView, workViewOf, type WorkDetailView } from '@/utils/workRoute'
 import { taskStatus } from '@/utils/workView'
 import { CreateWorkButton, DecisionActions, IncludedEntries } from './entries'
 import { SegmentedControl } from '../settings/controls'
-import { WorkPageHeader, WorkPageLayout, WorkspaceChip, type WorkFocus, type WorkViewContext } from './shared'
+import { QuestionCard, WorkPageHeader, WorkPageLayout, WorkspaceChip, type WorkFocus, type WorkViewContext } from './shared'
 import { WorkDetailAside } from './WorkDetailAside'
 import { WorkImages } from './WorkImages'
 import { WorkProgress } from './WorkProgress'
@@ -31,22 +32,33 @@ const STAGE_TASKS: Record<WorkStage, readonly WorkTaskStage[]> = {
   close: ['done', 'discarded'],
 }
 
-type DetailView = 'stages' | 'progress'
-
-/** Last view the user chose, kept while the app runs. */
-let rememberedView: DetailView = 'stages'
-
-function Line({ label, children, action }: {
-  label: string
+function Section({ title, children }: {
+  title: string
   children: React.ReactNode
-  action?: React.ReactNode
 }): React.ReactElement {
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-base">
-      <span className="w-24 shrink-0 text-sm text-text-secondary">{label}</span>
-      <div className="min-w-0 flex-[1_1_220px] break-words text-text-primary">{children}</div>
-      {action}
-    </div>
+    <section className="flex flex-col gap-2">
+      <h3 className="text-base font-semibold text-text-display">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+/** A decision or something left undone, with its actions beside the text. */
+function EntryRow({ what, details, children }: {
+  what: string
+  details: React.ReactNode
+  /** Direct children of the row, so the ones that take a whole line can wrap. */
+  children: React.ReactNode
+}): React.ReactElement {
+  return (
+    <li className="flex flex-wrap items-start gap-x-4 gap-y-1">
+      <div className="min-w-0 flex-[1_1_280px] break-words">
+        <p className="whitespace-pre-wrap text-base text-text-primary">{what}</p>
+        <div className="text-sm text-text-secondary">{details}</div>
+      </div>
+      {children}
+    </li>
   )
 }
 
@@ -57,17 +69,21 @@ export function WorkDetail({ context, work, focus }: {
 }): React.ReactElement {
   const { t } = useTranslation()
   const [addingTask, setAddingTask] = useState(focus?.newTask !== undefined)
-  // The images are not read until what was delivered is shown.
-  const [definitionShown, setDefinitionShown] = useState(false)
-  // A task is read under the graph; its form is among the stages.
-  const [chosenView, setChosenView] = useState<DetailView>(focus?.taskId ? 'progress' : focus?.newTask ? 'stages' : rememberedView)
   const tasks = context.snapshot.tasks.filter((task) => task.workId === work.id)
+  // A design session still open after the approval can ask; no task has these, so they are answered here.
+  const looseQuestions = work.phase === 'tasks'
+    ? context.snapshot.questions.filter((question) => (
+      question.workId === work.id && question.answer === undefined && question.taskIds.length === 0
+    ))
+    : []
   const reached = work.phase === 'tasks' || work.phase === 'done'
-  const view: DetailView = tasks.length > 0 ? chosenView : 'stages'
-  const chooseView = (next: DetailView) => {
-    rememberedView = next
-    setChosenView(next)
+  const view: WorkDetailView = tasks.length > 0 ? workViewOf(focus) : 'stages'
+  const chooseView = (next: WorkDetailView) => {
+    rememberWorkView(next)
+    context.openWork(work.id, { view: next })
   }
+  // A jump to the questions of a task, not a chosen view: it is not remembered.
+  const answerTask = (taskId: string) => context.openWork(work.id, { taskId })
 
   const isPassed = (stage: WorkStage): boolean => {
     if (work.phase === 'done') return stage !== 'design' || work.design.status === 'approved'
@@ -91,57 +107,84 @@ export function WorkDetail({ context, work, focus }: {
     return (
       <>
         {stage === 'define' && (
-          <Line label={t('work.detail.delivered')}>
-            {t('work.detail.deliveredDefine', { count: work.criteria.length })}
-            <details
-              className="text-base text-text-secondary"
-              onToggle={(event) => {
-                if (event.currentTarget.open) setDefinitionShown(true)
-              }}
-            >
-              <summary className="cursor-pointer">{t('work.detail.showDelivered')}</summary>
-              <p className="mt-1 whitespace-pre-wrap">{work.objective}</p>
-              {definitionShown && <WorkImages context={context} work={work} />}
-              <ul className="list-disc pl-4">{work.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
-            </details>
-          </Line>
+          <>
+            <Section title={t('work.detail.objective')}>
+              <p className="whitespace-pre-wrap break-words text-base text-text-primary">{work.objective}</p>
+              <WorkImages context={context} work={work} />
+            </Section>
+            {work.criteria.length > 0 && (
+              <Section title={t('work.task.criteria')}>
+                <ul className="list-disc break-words pl-4 text-base text-text-primary">
+                  {work.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}
+                </ul>
+              </Section>
+            )}
+          </>
         )}
         {stage === 'define' && context.snapshot.includes.some((include) => include.workId === work.id) && (
-          <Line label={t('work.backlog.title')}><IncludedEntries context={context} workId={work.id} /></Line>
+          <Section title={t('work.backlog.title')}><IncludedEntries context={context} workId={work.id} /></Section>
         )}
         {stage === 'design' && work.design.status === 'approved' && (
-          <Line label={t('work.detail.delivered')}>
-            {t('work.detail.deliveredDesign', { count: work.design.tasks.length })}
-            <details className="text-base text-text-secondary">
-              <summary className="cursor-pointer">{t('work.detail.showDelivered')}</summary>
-              <p className="mt-1 whitespace-pre-wrap">{work.design.summary}</p>
-              <p className="mt-2 whitespace-pre-wrap font-mono">{work.design.contract}</p>
-            </details>
-          </Line>
+          <>
+            {work.design.summary && (
+              <Section title={t('work.design.summary')}>
+                <p className="whitespace-pre-wrap break-words text-base text-text-primary">{work.design.summary}</p>
+              </Section>
+            )}
+            {work.design.contract && (
+              <Section title={t('work.design.contract')}>
+                <p className="whitespace-pre-wrap break-words font-mono text-base text-text-primary">{work.design.contract}</p>
+              </Section>
+            )}
+          </>
         )}
-        {stageTasks.map((task) => <WorkTaskRow key={task.id} context={context} work={work} task={task} />)}
-        {decisions.map((decision) => (
-          <Line
-            key={decision.id}
-            label={t(decision.author === 'user' ? 'work.detail.youDecided' : 'work.detail.agentDecided')}
-            action={<DecisionActions context={context} decision={decision} />}
-          >
-            {decision.taskId ? `${decision.taskId}: ${decision.what}` : decision.what}
-          </Line>
-        ))}
-        {notDone.map((entry) => (
-          <Line
-            key={entry.id}
-            label={t('work.detail.notDone')}
-            action={<CreateWorkButton context={context} entry={entry} />}
-          >
-            {entry.what}
-            <p className="text-sm text-text-secondary">
-              {entry.dismissedAt !== undefined && `${t('work.decisions.dismissed')} · `}
-              {t('work.decisions.reason')}: {entry.reason} · {t('work.decisions.resumeWhen')}: {entry.resumeWhen}
-            </p>
-          </Line>
-        ))}
+        {stageTasks.length > 0 && (
+          <div className="flex flex-col gap-3">
+            {stageTasks.map((task) => (
+              <WorkTaskRow key={task.id} context={context} work={work} task={task} onAnswer={answerTask} />
+            ))}
+          </div>
+        )}
+        {decisions.length > 0 && (
+          <Section title={t('work.detail.decisions')}>
+            <ul className="flex flex-col gap-3">
+              {decisions.map((decision) => {
+                const meta = [decision.taskId, decision.author === 'user' && t('work.detail.youDecided')]
+                  .filter(Boolean).join(' · ')
+                return (
+                  <EntryRow key={decision.id} what={decision.what} details={meta && <p>{meta}</p>}>
+                    <DecisionActions context={context} decision={decision} />
+                  </EntryRow>
+                )
+              })}
+            </ul>
+          </Section>
+        )}
+        {notDone.length > 0 && (
+          <Section title={t('work.detail.notDone')}>
+            <ul className="flex flex-col gap-3">
+              {notDone.map((entry) => {
+                const meta = [entry.taskId, entry.dismissedAt !== undefined && t('work.decisions.dismissed')]
+                  .filter(Boolean).join(' · ')
+                return (
+                  <EntryRow
+                    key={entry.id}
+                    what={entry.what}
+                    details={(
+                      <>
+                        {meta && <p>{meta}</p>}
+                        <p>{t('work.decisions.reason')}: {entry.reason}</p>
+                        <p>{t('work.decisions.resumeWhen')}: {entry.resumeWhen}</p>
+                      </>
+                    )}
+                  >
+                    <CreateWorkButton context={context} entry={entry} />
+                  </EntryRow>
+                )
+              })}
+            </ul>
+          </Section>
+        )}
         {stage === 'close' && work.phase === 'tasks' && (
           <p className="text-sm text-text-secondary">{t('work.detail.closeWhen')}</p>
         )}
@@ -192,7 +235,7 @@ export function WorkDetail({ context, work, focus }: {
     </WorkPageHeader>
   )
 
-  if (view === 'progress') return <WorkProgress context={context} work={work} header={header} initialTaskId={focus?.taskId} />
+  if (view === 'progress') return <WorkProgress key={focus?.taskId} context={context} work={work} header={header} initialTaskId={focus?.taskId} />
 
   return (
     <WorkPageLayout
@@ -204,6 +247,8 @@ export function WorkDetail({ context, work, focus }: {
         <WorkTaskForm context={context} work={work} draft={focus?.newTask} onClose={() => setAddingTask(false)} />
       )}
 
+      {looseQuestions.map((question) => <QuestionCard key={question.id} context={context} question={question} />)}
+
       <ol className="flex flex-col">
         {WORK_STAGES.map((stage, index) => {
           const skipped = work.flow === 'short' && (stage === 'design' || stage === 'review')
@@ -214,17 +259,17 @@ export function WorkDetail({ context, work, focus }: {
             ? waits ? 'text-warning' : 'text-accent'
             : passed ? 'text-text-display' : 'text-text-secondary'
           return (
-            <li key={stage} className="flex flex-col gap-2 border-t border-border py-3 first:border-t-0 first:pt-0 @4xl:flex-row @4xl:gap-4" data-work-stage={stage}>
+            <li key={stage} className="flex flex-col gap-2 border-t border-border py-5 first:border-t-0 first:pt-0 @4xl:flex-row @4xl:gap-4" data-work-stage={stage}>
               <div className="flex gap-3 @4xl:w-48 @4xl:shrink-0">
                 <span className="w-4 shrink-0 pt-0.5 tabular-nums text-sm text-text-secondary">
                   {passed ? <Check size={14} className="text-success" aria-hidden="true" /> : index + 1}
                 </span>
                 <div className="min-w-0">
-                  <h2 className={`text-base font-semibold ${color}`}>{t(`work.stages.${stage}`)}</h2>
+                  <h2 className={`text-lg font-semibold ${color}`}>{t(`work.stages.${stage}`)}</h2>
                   {!skipped && <p className="text-sm text-text-secondary">{t(`work.detail.${ACTORS[stage]}`)}</p>}
                 </div>
               </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-3">{stageBody(stage, skipped)}</div>
+              <div className="flex min-w-0 max-w-[110ch] flex-1 flex-col gap-5 text-base">{stageBody(stage, skipped)}</div>
             </li>
           )
         })}

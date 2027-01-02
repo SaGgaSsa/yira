@@ -7,7 +7,7 @@ import { longestPath, unblockRanking } from '@/utils/workGraphAnalysis'
 import { taskStatus } from '@/utils/workView'
 import {
   MarkDoneButton,
-  QuestionAnswers,
+  QuestionCard,
   SectionLabel,
   UndeliveredMessages,
   WorkspaceChip,
@@ -45,16 +45,12 @@ function Summary({ context, work, graph }: {
         <section className="flex min-w-0 flex-col gap-3">
           <h2 className="text-base font-semibold text-text-display">{t('work.progress.unblocks')}</h2>
           {ranking.map(({ question, blocks, behind }) => (
-            <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
-              <h3 className="break-words text-base font-semibold text-text-display">{question.text}</h3>
-              <p className="text-sm text-text-secondary">
-                {blocks.length === 0
-                  ? t('work.progress.blocksNone')
-                  : t('work.progress.blocks', { tasks: blocks.join(', ') })}
-                {behind.length > 0 && ` ${t('work.progress.behind', { tasks: behind.join(', ') })}`}
-              </p>
-              <QuestionAnswers context={context} question={question} />
-            </div>
+            <QuestionCard key={question.id} context={context} question={question}>
+              {blocks.length === 0
+                ? t('work.progress.blocksNone')
+                : t('work.progress.blocks', { tasks: blocks.join(', ') })}
+              {behind.length > 0 && ` ${t('work.progress.behind', { tasks: behind.join(', ') })}`}
+            </QuestionCard>
           ))}
         </section>
       )}
@@ -157,12 +153,7 @@ function Selected({ context, work, graph, node, onClear }: {
                 </div>
               )
             })}
-            {questions.map((question) => (
-              <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
-                <h3 className="break-words text-base text-text-display">{question.text}</h3>
-                <QuestionAnswers context={context} question={question} />
-              </div>
-            ))}
+            {questions.map((question) => <QuestionCard key={question.id} context={context} question={question} />)}
           </section>
           <section className={sectionClass}>
             <SectionLabel>{t('work.progress.unlocks')}</SectionLabel>
