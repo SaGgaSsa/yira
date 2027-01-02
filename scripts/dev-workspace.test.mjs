@@ -142,7 +142,7 @@ test('turns Work on and seeds a work in each phase, only in a profile without wo
     const phases = database.prepare('SELECT phase FROM works ORDER BY phase').all().map(({ phase }) => phase)
     const future = database.prepare('SELECT count(*) AS total FROM events WHERE at > ?').get(new Date().toISOString())
     database.close()
-    assert.deepEqual(phases, ['define', 'design', 'discarded', 'done', 'tasks'])
+    assert.deepEqual(phases, ['define', 'design', 'discarded', 'done', 'tasks', 'tasks'])
     assert.equal(future.total, 0)
 
     await assert.rejects(seedDevWorks(dataDirectory), /Already exists/)

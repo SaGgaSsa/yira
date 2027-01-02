@@ -5,11 +5,9 @@ import { SelectMenu } from '../SelectMenu'
 import { WORK_LIMITS, workStageOf, type Work } from '@shared/work'
 import { WORK_BOT_STAGES } from '@shared/workBots'
 import { isWorkActive } from '@/utils/workView'
-import { useQuestionSource } from './WorkPendingList'
 import {
   DiscardWorkButton,
   MarkDoneButton,
-  QuestionAnswers,
   UndeliveredMessages,
   WorkspaceChip,
   workButtonClass,
@@ -97,7 +95,6 @@ export function WorkDetailAside({ context, work, onAddTask }: {
   onAddTask: () => void
 }): React.ReactElement {
   const { t } = useTranslation()
-  const questionSource = useQuestionSource(context)
   const [extra, setExtra] = useState('')
   const active = work.phase === 'tasks'
   const questions = context.snapshot.questions.filter((question) => question.workId === work.id && question.answer === undefined)
@@ -112,19 +109,6 @@ export function WorkDetailAside({ context, work, onAddTask }: {
   }
   return (
     <>
-      {active && questions.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-base font-semibold text-warning">{t('work.detail.questions', { count: questions.length })}</h2>
-          {questions.map((question) => (
-            <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
-              <h3 className="break-words text-base font-semibold text-text-display">{question.text}</h3>
-              {question.context && <p className="break-words text-sm text-text-secondary">{question.context}</p>}
-              <p className="text-sm text-text-secondary">{questionSource(question)}</p>
-              <QuestionAnswers context={context} question={question} />
-            </div>
-          ))}
-        </section>
-      )}
       {active && <UndeliveredMessages context={context} workId={work.id} />}
       <section className="flex flex-col items-start gap-3">
         <h2 className="text-base font-semibold text-text-display">{t('work.detail.workspaces')}</h2>

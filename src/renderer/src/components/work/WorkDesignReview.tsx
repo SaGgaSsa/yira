@@ -5,7 +5,7 @@ import { approvalBlocker, liveWorkSessions } from '@/utils/workView'
 import { CreateWorkButton, DecisionActions, IncludedEntries } from './entries'
 import {
   DiscardWorkButton,
-  QuestionAnswers,
+  QuestionCard,
   SectionLabel,
   SessionLauncher,
   UndeliveredMessages,
@@ -123,18 +123,6 @@ export function WorkDesignReview({ context, work }: {
         </div>
         {design.status === 'submitted' && sessionControl}
       </section>
-      {questions.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="text-base font-semibold text-warning">{t('work.detail.questions', { count: questions.length })}</h2>
-          {questions.map((question) => (
-            <div key={question.id} className="flex flex-col gap-2 rounded-lg border border-warning/40 p-3">
-              <h3 className="text-base font-semibold text-text-display">{question.text}</h3>
-              {question.context && <p className="text-sm text-text-secondary">{question.context}</p>}
-              <QuestionAnswers context={context} question={question} />
-            </div>
-          ))}
-        </section>
-      )}
       <UndeliveredMessages context={context} workId={work.id} />
       <WorkEnvironments context={context} work={work} />
       <WorkBotsSection context={context} work={work} />
@@ -173,6 +161,13 @@ export function WorkDesignReview({ context, work }: {
       asideLabel={t('work.design.approvalTitle')}
     >
       <p className="text-base text-text-secondary">{t('work.design.intro')}</p>
+
+      {questions.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-base font-semibold text-warning">{t('work.detail.questions', { count: questions.length })}</h2>
+          {questions.map((question) => <QuestionCard key={question.id} context={context} question={question} />)}
+        </section>
+      )}
 
       {design.missingWorkspaces.map((missing) => {
         const workspace = context.workspaceName(missing.workspaceId)

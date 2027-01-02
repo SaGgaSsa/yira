@@ -200,6 +200,60 @@ function seedWorks(databasePath: string): void {
       })
     })
 
+    // Short, stopped by several questions with long answers, and with decisions and things left out.
+    const managing = store.createWork({
+      title: 'Administrar la app desde una sesión',
+      objective: 'Poder crear y cambiar bots y workspaces hablando con un agente, sin pasar por Ajustes.\n\nYa se puede hacer editando los archivos por afuera, pero la idea es que sea parte de la app.',
+      criteria: ['Las pruebas automáticas pasan, con nuevas para este cambio', 'Se probó en la app, con los pasos y el resultado'],
+      workspaceIds: [DEVELOPMENT],
+      flow: 'short',
+    })
+    store.startWork(managing.id)
+    const [managingTask] = tasksOf(managing.id)
+    implement(managingTask!, (session) => {
+      store.addQuestion(session, {
+        text: 'Cuando una sesión cambia un bot o un workspace, ¿quién te pide confirmación?',
+        context: 'Hoy pregunta el propio agente según su modo de permisos. En un modo que no pregunta, con la primera opción los cambios se aplican directo y solo se frenan los borrados. Con la segunda aparece un diálogo por cada cambio.',
+        options: [
+          'Crear y editar: según los permisos del agente. Borrar: siempre confirma la app en un diálogo',
+          'La app confirma siempre en un diálogo, también al crear y editar',
+          'Siempre según los permisos del agente, sin diálogos',
+        ],
+        recommended: 'Crear y editar: según los permisos del agente. Borrar: siempre confirma la app en un diálogo',
+        areas: ['ux', 'security'],
+      })
+      store.addQuestion(session, {
+        text: '¿Qué puede administrar la sesión en esta primera versión?',
+        context: 'Borrar un workspace cierra sus terminales y elimina sus notas guardadas; no toca la carpeta del proyecto.',
+        options: ['Ver, crear, editar y borrar', 'Ver, crear y editar, sin borrar'],
+        recommended: 'Ver, crear, editar y borrar',
+        areas: ['ux'],
+      })
+      store.addQuestion(session, {
+        text: '¿Cómo se le da este acceso a un bot?',
+        context: 'Cada bot ya tiene una lista de interruptores con lo que puede usar. El acceso nuevo iría ahí, apagado de fábrica.',
+        options: ['Un solo interruptor, más una plantilla lista para usar', 'Un solo interruptor, sin plantilla', 'Un interruptor para bots y otro para workspaces'],
+        recommended: 'Un solo interruptor, más una plantilla lista para usar',
+        areas: ['ui', 'ux'],
+      })
+      store.addDecision(session, {
+        what: 'La administración se suma a las herramientas que ya reciben las sesiones de bots, en lugar de un comando aparte o de editar los archivos de configuración.',
+        why: 'Esas herramientas ya tienen permisos por bot y avisan a las ventanas abiertas.',
+        ifWrong: 'Bajo: las operaciones quedan separadas y se podrían ofrecer por otra vía.',
+        areas: ['api', 'code'],
+      })
+      store.addDecision(session, {
+        what: 'Una sesión no puede borrar su propio bot ni su propio workspace.',
+        why: 'Cortaría la sesión que lo pide.',
+        ifWrong: 'Bajo: es una validación.',
+      })
+      store.addNotDone(session, {
+        what: 'Combinar los cambios cuando el usuario tiene el mismo bot a medio editar en Ajustes.',
+        reason: 'Se conserva lo que el usuario estaba editando, y al guardar pisa el cambio de la sesión.',
+        resumeWhen: 'Pasa en el uso real.',
+      })
+    })
+
     store.createWork({
       title: 'Atajos de teclado configurables',
       objective: 'Elegir las teclas de las acciones más usadas.',
